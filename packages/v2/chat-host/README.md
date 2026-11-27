@@ -292,3 +292,17 @@ A parked sibling can resume after reopen without repeating validation or rejecti
 formatting. Changing this policy requires a new application program identity.
 Duplicate call IDs, schema exceptions, changed stored bindings and failures after
 admission still raise errors through their existing paths.
+
+## Retained conversations
+
+`createChatConversation(runtime, options)` exposes scoped `submit`, `answer`,
+`continue`, `interactions`, and `read` operations. Install domain validation with
+`conversation.around(...)` before invoking `conversation.operations`. The store
+owns atomic reservation; submission repairs journal admission on identical retries.
+Only completed predecessors permit a successor. Callers own route authorization,
+conversation keys, pinned programs, and the storage connection lifetime.
+
+`readChatTurnView` uses `program.decode` and declared elicit context schemas to
+project accepted history and owned descendant questions. It returns raw tool results
+and never acquires a Guest or binds execution. Reads span separate journal snapshots;
+they do not promise an atomic snapshot of the whole tree.

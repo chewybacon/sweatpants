@@ -1,7 +1,13 @@
-import type { Operation, Outcome } from "@standard-durability/core";
+import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import type { Acceptance, OwnedChild, OwnedJournal, ResolutionGrant } from "@sweatpan.ts/durable";
+import type {
+  Acceptance,
+  OwnedChild,
+  OwnedJournal,
+  ResolutionGrant,
+  JournalReader,
+} from "@sweatpan.ts/durable";
 import type { GuestWork } from "@sweatpan.ts/execution";
 import type {
   ChildHostingResult,
@@ -11,7 +17,7 @@ import type {
   Hosting,
 } from "@sweatpan.ts/hosting";
 import type { ChatToolCall, ChatToolDefinition } from "@sweatpan.ts/providers";
-import type { Stream } from "@sweatpan.ts/runtime";
+import type { Stream, Runtime } from "@sweatpan.ts/runtime";
 import type {
   ToolInteraction,
   ToolInteractionContract,
@@ -25,7 +31,7 @@ import type {
   ChatSampling,
   ChatToolResult,
 } from "@sweatpan.ts/chat";
-import type { Runtime } from "@sweatpan.ts/runtime";
+import type { ChatView } from "@sweatpan.ts/protocols";
 
 /** A routing or schema error before authored tool execution. */
 export type ChatToolRejection =
@@ -213,4 +219,93 @@ export interface RecordedChatExecution<R, Y> extends ChatExecution<R, Y> {
   history(): Operation<readonly ChatHistoryMessage[], Y>;
   /** Newest accepted sample, read backward from the current accepted frontier. */
   latestSample(): Operation<RecordedChatSample | undefined, Y>;
+}
+
+/** One retained reservation, including replayable admission input. */
+export interface ChatConversationTurnRecord {
+  readonly execution: string;
+  readonly program: string;
+  readonly ordinal: number;
+  readonly command: string;
+  readonly prompt: string;
+  readonly previous: string | null;
+  readonly input: unknown;
+}
+
+/** Conversation catalog with atomic reservation and checked root ownership. */
+export interface ChatConversationStore<Y> {
+  /** Reuse identical commands; otherwise prepare outside the atomic predecessor reservation. */
+  reserveTurn(request: {
+    readonly conversation: string;
+    readonly program: string;
+    readonly command: string;
+    readonly prompt: string;
+    readonly after: string | null;
+    readonly prepareInput: (
+      previous: ChatConversationTurnRecord | undefined,
+    ) => Operation<unknown, Y>;
+  }): Operation<ChatConversationTurnRecord, Y>;
+  /** Read retained turns in ordinal order without executing them. */
+  listTurns(
+    conversation: string,
+  ): Operation<
+    readonly Pick<ChatConversationTurnRecord, "execution" | "ordinal" | "command" | "prompt">[],
+    Y
+  >;
+  /** Reject roots outside this conversation or pinned to a different program. */
+  openTurnJournal(
+    conversation: string,
+    execution: string,
+    program: string,
+  ): Operation<OwnedJournal<ChatLoopResult, CapabilityRequest, unknown, string, unknown, Y>, Y>;
+}
+
+/** Scoped conversation commands and strictly observational reads. */
+export interface ChatConversationMethods<Y> {
+  /** Reserve, repair admission, and advance; identical retries retain the same identity. */
+  submit(input: {
+    readonly command: string;
+    readonly prompt: string;
+    readonly after: string | null;
+  }): Operation<{ readonly execution: string; readonly ordinal: number }, Y>;
+  /** Validate and accept the exact descendant grant before advancing its root. */
+  answer(input: {
+    readonly root: string;
+    readonly execution: string;
+    readonly grant: ResolutionGrant;
+    readonly value: unknown;
+  }): Operation<void, Y>;
+  /** Advance an owned root without admitting a new turn. */
+  continue(root: string): Operation<void, Y>;
+  /** Discover currently open descendant interactions without running Guest work. */
+  interactions(root: string): Operation<readonly ToolInteraction[], Y>;
+  /** Project all retained turns without binding execution or sampling. */
+  read(): Operation<ChatView, Y>;
+}
+
+/** Composable conversation operations and scoped middleware. */
+export type ChatConversation<Y> = Api<ChatConversationMethods<Y>, Y>;
+
+/** Construction-time capabilities; caller owns resource lifetime and authorization. */
+export interface ChatConversationOptions<Y> {
+  readonly name: string;
+  readonly conversation: string;
+  readonly thread: string;
+  readonly program: ChatProgram<ChatLoopResult>;
+  readonly systemMessage: ChatHistoryMessage;
+  readonly tools: readonly ToolInteractionContract[];
+  readonly store: ChatConversationStore<Y>;
+  /** Bind execution to an ownership-checked root; construction must not run work. */
+  bindTurn(
+    journal: OwnedJournal<ChatLoopResult, CapabilityRequest, unknown, string, unknown, Y>,
+  ): Pick<ChatExecution<ChatLoopResult, Y>, "run" | "answer" | "interactions">;
+}
+
+/** Pinned program and declarations for read-only journal projection. */
+export interface ReadChatTurnViewOptions<Y> {
+  readonly program: ChatProgram<ChatLoopResult>;
+  readonly root: string;
+  readonly prompt: string;
+  readonly reader: JournalReader<unknown, unknown, unknown, unknown, unknown, Y>;
+  readonly tools: readonly ToolInteractionContract[];
 }

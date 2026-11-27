@@ -1,23 +1,25 @@
+import { Text } from "@astryxdesign/core/Text";
+import { booking } from "./contracts.ts";
+import { bookFlight } from "../tools/book-flight.ts";
+import type { HttpChatEnvironment } from "@sweatpan.ts/chat-client";
 import { ChatDemoPage } from "../chat/ChatDemoPage.tsx";
-import { createDemoClient } from "../chat/client.ts";
-import { decodeFlightInput } from "../tools/book-flight.ts";
+
 import { flightUI } from "./flight-ui.tsx";
+const config = { endpoint: "/api/flight-chat", tools: [bookFlight] };
 const plugins = [flightUI];
-const createClient = (send?: typeof fetch) =>
-  createDemoClient(
-    {
-      endpoint: "/api/flight-chat",
-      storageKey: "yo-chat:flight-conversations:1",
-      viewEvent: "flight-chat-view",
-      decodeInput: decodeFlightInput,
-    },
-    send,
-  );
-export function FlightChat({ fetch }: { fetch?: typeof globalThis.fetch }) {
+export function FlightChat({
+  fetch,
+  environment,
+}: {
+  fetch?: typeof globalThis.fetch;
+  environment?: HttpChatEnvironment;
+}) {
   return (
     <ChatDemoPage
       fetch={fetch}
-      createClient={createClient}
+      config={config}
+      environment={environment}
+      renderResult={(value) => <FlightResult value={value} />}
       plugins={plugins}
       showToolLabel={false}
       title="Flight Booking"
@@ -34,5 +36,15 @@ export function FlightChat({ fetch }: { fetch?: typeof globalThis.fetch }) {
         { label: "SFO to Seattle", prompt: "I need to fly from San Francisco to Seattle" },
       ]}
     />
+  );
+}
+
+function FlightResult({ value }: { value: unknown }) {
+  const result = booking.parse(value);
+  return (
+    <Text>
+      {result.flight.airline} {result.flight.flightNumber} · Seat {result.seat} · {result.ticket}.{" "}
+      {result.travelTip}
+    </Text>
   );
 }

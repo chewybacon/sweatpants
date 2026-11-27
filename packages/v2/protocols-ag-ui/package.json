@@ -26,6 +26,7 @@
   "dependencies": {
     "@ag-ui/core": "1.0.4",
     "@standard-durability/core": "workspace:*",
+    "@sweatpan.ts/protocols": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*"
   },
   "devDependencies": {

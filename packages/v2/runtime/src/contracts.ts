@@ -61,6 +61,13 @@ export interface AttemptProducer<Event, End, Y> {
   events(offset?: number): Stream<Event, void, Y>;
 }
 
+/** A single-use producer that also accepts an external cancellation signal.
+ * Aborting ends this attempt and joins cleanup; it does not cancel a durable command.
+ * Reading events never starts production. Offsets refer to this attempt only. */
+export interface StreamingRun<Result, Event, Y> extends AttemptProducer<Event, Result, Y> {
+  run(signal?: AbortSignal): Operation<Result, Y>;
+}
+
 /** Acquisition-scope owner of native attempts. No admission, queue or retry policy. */
 export interface Session<Input, Event, End, Y> {
   /** Construct and start one producer. Returning acknowledges attempt creation,

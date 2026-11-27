@@ -1,8 +1,7 @@
-import { useChat } from "@sweatpan.tsx/chat";
 import type { ReactNode } from "react";
 import type { ConversationPart } from "@sweatpan.ts/chat-client";
 import type { FileQuestionContract } from "./file-conversation-view.ts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ConversationQuestion, ConversationAnswerReceipt } from "./file-conversation-view.ts";
 import type { createConversationViewer } from "./conversation-viewer.ts";
 
@@ -99,7 +98,11 @@ export function FileQuestion({ question, answer }: FileQuestionProps) {
 /** Thin React consumer of the headless viewer. Caller owns the viewer and server
  * execution. Unmount never closes their lifetime; reconnect is explicit and read-only. */
 export function FileConversationPanel({ viewer }: { readonly viewer: Viewer }) {
-  const { view, status } = useChat(viewer);
+  const { view, status } = useSyncExternalStore(
+    viewer.subscribe,
+    viewer.getSnapshot,
+    viewer.getSnapshot,
+  );
   const loading = status === "idle" || status === "loading";
   useEffect(() => {
     void viewer.refresh().catch(() => undefined);

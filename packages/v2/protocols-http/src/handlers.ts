@@ -1,23 +1,17 @@
-import type { DatabaseSync } from "node:sqlite";
 import {
   createReadableStream,
   createSession,
   type Runtime,
   type Stream,
 } from "@sweatpan.ts/runtime";
-import type { ChatSampling } from "@sweatpan.ts/chat";
-import { chatCommand, type ChatCommand } from "../chat/contract.ts";
-import { createDemoRun } from "./chat-run.ts";
-import type { ChatDemo } from "./chat-demo.ts";
+import { chatCommand, type ChatCommand } from "@sweatpan.ts/protocols";
+import type { ChatHttpHandlers, ChatHttpHandlersOptions } from "./contracts.ts";
 
-/** The route chooses request ownership explicitly. Cancelling another reader of
- * the run itself has no effect on its owner. No background execution is implied. */
-export function createDemoHandlers<Y>(
-  demo: ChatDemo,
+/** Serve a request-owned chat attempt as a lazy SSE response. */
+export function createChatHttpHandlers<Y>(
   runtime: Runtime<Y>,
-  openDatabase: () => DatabaseSync,
-  sampling: (publish: (text: string) => void) => Promise<ChatSampling<Y>>,
-) {
+  options: ChatHttpHandlersOptions<Y>,
+): ChatHttpHandlers {
   async function handle({ request, params }: { request: Request; params: { thread: string } }) {
     const thread = params.thread;
     if (!/^[a-zA-Z0-9_-]{1,200}$/.test(thread)) {
@@ -37,15 +31,15 @@ export function createDemoHandlers<Y>(
     if (parsed && !parsed.success) {
       return Response.json({ error: "Invalid command" }, { status: 400 });
     }
-    const command = parsed?.data;
+    const command = parsed?.data ?? null;
     const encoder = new TextEncoder();
     // The request owns production; the web reader only pulls delivery.
     // Start inside the delivery scope so an unread/cancelled response starts no work.
     const source: Stream<Uint8Array, void, Y> = {
       *[Symbol.iterator]() {
-        const session = yield* createSession(runtime, (input: ChatCommand | undefined) => {
-          const run = createDemoRun(demo, runtime, openDatabase, sampling, thread, input);
-          return { run: () => run.run(request.signal), events: run.events };
+        const session = yield* createSession(runtime, (input: ChatCommand | null) => {
+          const run = options.createRun(thread, input);
+          return { run: () => run.run(request.signal), events: (offset) => run.events(offset) };
         });
         const attempt = yield* session.send(command);
         const events = yield* attempt.events();
@@ -55,9 +49,13 @@ export function createDemoHandlers<Y>(
             if (item.done) {
               return item;
             }
+            const data = JSON.stringify(item.value);
+            if (data === undefined) {
+              throw new TypeError("Chat run event has no JSON representation");
+            }
             return {
               done: false as const,
-              value: encoder.encode(`data: ${JSON.stringify(item.value)}\n\n`),
+              value: encoder.encode(`data: ${data}\n\n`),
             };
           },
         };

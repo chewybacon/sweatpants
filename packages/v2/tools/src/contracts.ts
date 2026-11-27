@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
@@ -23,6 +25,8 @@ import type {
   HostedResult,
   Hosting,
 } from "@sweatpan.ts/hosting";
+
+export type ToolSampleEffect = typeof toolSample;
 
 /** Authored operations available inside an evaluator-owned tool body. */
 export interface ToolContext<
@@ -122,6 +126,20 @@ export interface ToolBuilder<
   elicits<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
   ): ToolBuilder<S, D, Next>;
+  /** Grant structured sampling only to this evaluator. The host installs its sampler. */
+  samples(): {
+    execute<R>(
+      body: <Y>(
+        input: StandardSchemaV1.InferOutput<S>,
+        ctx: ToolContext<D, L, Y> & {
+          sample<T extends z.ZodType>(request: {
+            prompt: string;
+            schema: T;
+          }): Operation<z.output<T>, CapabilityRequest>;
+        },
+      ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+    ): ToolDefinition<S, D & { sample: ToolSampleEffect }, L, R>;
+  };
   /** Finish the declaration, inferring the terminal result from the body. */
   execute<R>(body: ToolDefinition<S, D, L, R>["body"]): ToolDefinition<S, D, L, R>;
 }

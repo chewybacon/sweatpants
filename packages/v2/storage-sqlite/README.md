@@ -131,3 +131,13 @@ pages, reopen and format rejection under both runtimes. ONI's actual inspector
 acceptance additionally checks completed children, occupied pending attempts,
 round attribution, filtering, redaction and page boundaries. This is in-process
 SQLite evidence, not process-crash durability or a live game test.
+
+## Conversation catalog
+
+`createSqliteConversationStore({ connection, serializer })` implements the portable
+chat-host store contract using `chat_turns`. Use collision-free conversation keys
+(such as `JSON.stringify([appId, thread])`) to isolate apps sharing a database.
+Input preparation runs before a synchronous reservation transaction; the transaction
+rechecks command identity and the latest predecessor before inserting. Admission is
+separate and repaired by `createChatConversation` on an identical retry. The caller
+owns and closes the connection. This table does not migrate legacy `card_chat_turns`.

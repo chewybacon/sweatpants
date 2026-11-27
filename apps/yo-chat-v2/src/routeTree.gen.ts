@@ -15,6 +15,7 @@ import { Route as ChatFlightRouteImport } from './routes/chat.flight'
 import { Route as ChatCardsRouteImport } from './routes/chat.cards'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
 import { Route as ApiFlightChatThreadRouteImport } from './routes/api.flight-chat.$thread'
+import { Route as ApiChatThreadRouteImport } from './routes/api.chat.$thread'
 import { Route as ApiCardsExecutionRouteImport } from './routes/api.cards.$execution'
 import { Route as ApiCardChatThreadRouteImport } from './routes/api.card-chat.$thread'
 
@@ -48,6 +49,11 @@ const ApiFlightChatThreadRoute = ApiFlightChatThreadRouteImport.update({
   path: '/api/flight-chat/$thread',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiChatThreadRoute = ApiChatThreadRouteImport.update({
+  id: '/api/chat/$thread',
+  path: '/api/chat/$thread',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCardsExecutionRoute = ApiCardsExecutionRouteImport.update({
   id: '/api/cards/$execution',
   path: '/api/cards/$execution',
@@ -67,6 +73,7 @@ export interface FileRoutesByFullPath {
   '/examples/tool-rpc': typeof ExamplesToolRpcRoute
   '/api/card-chat/$thread': typeof ApiCardChatThreadRoute
   '/api/cards/$execution': typeof ApiCardsExecutionRoute
+  '/api/chat/$thread': typeof ApiChatThreadRoute
   '/api/flight-chat/$thread': typeof ApiFlightChatThreadRoute
 }
 export interface FileRoutesByTo {
@@ -77,6 +84,7 @@ export interface FileRoutesByTo {
   '/examples/tool-rpc': typeof ExamplesToolRpcRoute
   '/api/card-chat/$thread': typeof ApiCardChatThreadRoute
   '/api/cards/$execution': typeof ApiCardsExecutionRoute
+  '/api/chat/$thread': typeof ApiChatThreadRoute
   '/api/flight-chat/$thread': typeof ApiFlightChatThreadRoute
 }
 export interface FileRoutesById {
@@ -88,6 +96,7 @@ export interface FileRoutesById {
   '/examples/tool-rpc': typeof ExamplesToolRpcRoute
   '/api/card-chat/$thread': typeof ApiCardChatThreadRoute
   '/api/cards/$execution': typeof ApiCardsExecutionRoute
+  '/api/chat/$thread': typeof ApiChatThreadRoute
   '/api/flight-chat/$thread': typeof ApiFlightChatThreadRoute
 }
 export interface FileRouteTypes {
@@ -100,6 +109,7 @@ export interface FileRouteTypes {
     | '/examples/tool-rpc'
     | '/api/card-chat/$thread'
     | '/api/cards/$execution'
+    | '/api/chat/$thread'
     | '/api/flight-chat/$thread'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -110,6 +120,7 @@ export interface FileRouteTypes {
     | '/examples/tool-rpc'
     | '/api/card-chat/$thread'
     | '/api/cards/$execution'
+    | '/api/chat/$thread'
     | '/api/flight-chat/$thread'
   id:
     | '__root__'
@@ -120,6 +131,7 @@ export interface FileRouteTypes {
     | '/examples/tool-rpc'
     | '/api/card-chat/$thread'
     | '/api/cards/$execution'
+    | '/api/chat/$thread'
     | '/api/flight-chat/$thread'
   fileRoutesById: FileRoutesById
 }
@@ -131,6 +143,7 @@ export interface RootRouteChildren {
   ExamplesToolRpcRoute: typeof ExamplesToolRpcRoute
   ApiCardChatThreadRoute: typeof ApiCardChatThreadRoute
   ApiCardsExecutionRoute: typeof ApiCardsExecutionRoute
+  ApiChatThreadRoute: typeof ApiChatThreadRoute
   ApiFlightChatThreadRoute: typeof ApiFlightChatThreadRoute
 }
 
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFlightChatThreadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/chat/$thread': {
+      id: '/api/chat/$thread'
+      path: '/api/chat/$thread'
+      fullPath: '/api/chat/$thread'
+      preLoaderRoute: typeof ApiChatThreadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cards/$execution': {
       id: '/api/cards/$execution'
       path: '/api/cards/$execution'
@@ -203,6 +223,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExamplesToolRpcRoute: ExamplesToolRpcRoute,
   ApiCardChatThreadRoute: ApiCardChatThreadRoute,
   ApiCardsExecutionRoute: ApiCardsExecutionRoute,
+  ApiChatThreadRoute: ApiChatThreadRoute,
   ApiFlightChatThreadRoute: ApiFlightChatThreadRoute,
 }
 export const routeTree = rootRouteImport

@@ -45,9 +45,7 @@ multiple consumers or React StrictMode does not start work. Unmount only unsubsc
 leaving other React or non-React observers and server execution alive. Existing pending
 commands retain their original client when the provider changes.
 
-For explicit composition without context, the package also exports `useChat(client)`
-over the portable `ChatViewSource`. That lower-level hook returns only the snapshot.
-Application components normally import the zero-argument hook from their context module.
+Components using a shared, externally owned client import the zero-argument hook from their context module. A standalone viewer can subscribe directly with React’s `useSyncExternalStore`.
 React 19 is the supported peer.
 
 The file and flight acceptance consumers exercise these bindings with SQLite and both
@@ -172,3 +170,17 @@ render accepted results from `outcome`, and uncertainty from `delivery`/`error`.
 Unknown programs and effects render a status fallback without hiding other questions.
 An outlet renders nothing when placement selects another destination; the application
 must provide that destination's outlet.
+
+## HTTP chat sessions
+
+Use `useChat({ endpoint, tools })` for a threaded chat UI. It calls `useChatSession` once and adds ordered `messages`, `waiting`, `running`, and `canSend`. Render `messages` directly: pending prompts and streamed assistant progress are already included. For a custom UI over raw session state, call `useChatSession` instead, not both. To derive the same transcript from an existing session, call `projectChat(session)` from `@sweatpan.ts/chat-client` without opening another connection.
+
+`useChatSession({ endpoint, tools }, environment?)` captures one client for the component
+lifetime and returns reactive `loaded`, `busy`, `view`, `error`, `text`, `pending`,
+`threads`, and `current` state, plus `presentation` and bound `submit`, `select`, `retry`,
+`resume`, and `refresh` actions. Pass `chat.presentation` as `ToolUIProvider`'s source.
+Remount to change endpoint, tool declarations or environment.
+
+The hook uses `useSyncExternalStore`, connects on mount and disconnects on unmount.
+React StrictMode reconnects only read state; uncertain commands require explicit retry.
+`defaultHttpChatEnvironment` is re-exported for SSR-safe default service selection.

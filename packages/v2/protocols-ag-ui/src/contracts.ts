@@ -16,7 +16,7 @@ import type {
   TextMessageStartEvent,
 } from "@ag-ui/core";
 import type { Operation } from "@standard-durability/core";
-import type { Stream } from "@sweatpan.ts/runtime";
+import type { StreamingRun } from "@sweatpan.ts/runtime";
 
 /** Additional presentation events. Run lifecycle and streamed text remain adapter-owned. */
 export type AgUiPresentationEvent =
@@ -62,12 +62,5 @@ export interface AgUiRunOptions<R, V, Y> {
    * the projection; discovery, answer validation and continuation remain host-owned. */
   outcome?(result: R): RunFinishedEvent["outcome"];
 }
-export interface AgUiRun<R, V, Y> {
-  /** Explicit, single-use producer. Caller owns cancellation and joins cleanup.
-   * Finished denotes this attempt, which may leave a durable turn parked. */
-  run(signal?: AbortSignal): Operation<R, Y>;
-  /** Independent readers over this object's in-memory retained events. Offsets are
-   * attempt-local, not durable cursors. Reading never starts or cancels production.
-   * Retention lasts until the object is released; bound attempt length in the host. */
-  events(offset?: number): Stream<AgUiRunEvent<V>, void, Y>;
-}
+/** Single-owner attempt with independently readable AG-UI events. */
+export type AgUiRun<R, V, Y> = StreamingRun<R, AgUiRunEvent<V>, Y>;

@@ -45,6 +45,9 @@ export const pickSeat = defineEffect({
 });
 
 export const bookFlight = defineTool("yo-chat/flights/book/1")
+  .description(
+    "Search simulated flights and let the user select a flight and an available seat before issuing a demo ticket.",
+  )
   .parameters(route)
   .capabilities({ searchFlights, loadSeats, travelTip, issueTicket })
   .elicits({ pickFlight, pickSeat })
@@ -79,13 +82,3 @@ export const bookFlight = defineTool("yo-chat/flights/book/1")
     }
     return { ticket: ticket.value, flight, seat, route, travelTip: tip.value };
   });
-
-export function decodeFlightInput(effect: string, input: unknown) {
-  if (effect === pickFlight.id) {
-    return flightInput.parse(input);
-  }
-  if (effect === pickSeat.id) {
-    return seatInput.parse(input);
-  }
-  throw new Error("Unknown flight question");
-}

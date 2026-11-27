@@ -153,3 +153,78 @@ export interface ToolPresentationSource {
   getSnapshot(): readonly ToolPresentationQuestion[];
   subscribe(notify: () => void): () => void;
 }
+
+import type { ChatCommand, ChatTurnPartView, ChatView } from "@sweatpan.ts/protocols";
+import type { ToolInteractionContract } from "@sweatpan.ts/tools";
+
+/** A decoded frame can carry both a view and its confirmation. A view alone is not a receipt. */
+export type ChatStreamUpdate =
+  | { type: "text-start" }
+  | { type: "text-delta"; delta: string }
+  | { type: "view"; value: unknown }
+  | { type: "confirmed"; thread: string }
+  | { type: "error"; message: string };
+
+/** Interpret one parsed SSE data frame. Ignore unrelated events by returning an empty array. */
+export type ChatEventDecoder = (frame: unknown) => readonly ChatStreamUpdate[];
+
+/** Browser transport configuration. Tool declarations supply question context schemas. */
+export interface HttpChatClientConfig {
+  /** Defaults to the browser-safe AG-UI decoder. */
+  readonly decodeEvent?: ChatEventDecoder;
+  readonly endpoint: string;
+  readonly tools: readonly ToolInteractionContract[];
+}
+/** Minimal session persistence boundary; storage failures prevent command delivery. */
+export interface HttpChatStorage {
+  /** Read a retained session, or null when absent. */
+  getItem(key: string): string | null;
+  /** Persist a session before sending a mutation. */
+  setItem(key: string, value: string): void;
+}
+/** Explicit browser services; inject these for non-browser transports. */
+export interface HttpChatEnvironment {
+  readonly fetch: typeof globalThis.fetch;
+  readonly storage: HttpChatStorage;
+}
+/** Immutable external-store snapshot of a browser chat session. */
+export interface HttpChatState {
+  readonly loaded: boolean;
+  readonly busy: boolean;
+  readonly view: ChatView | undefined;
+  readonly error: string | undefined;
+  readonly text: string;
+  readonly pending: ChatCommand | undefined;
+  readonly threads: readonly { readonly thread: string; readonly title: string }[];
+  readonly current: string | undefined;
+}
+/** A recorded assistant part, a user prompt, or provisional assistant progress. */
+export type ChatMessageView =
+  | ChatTurnPartView
+  | { readonly type: "prompt" | "progress"; readonly id: string; readonly text: string };
+
+/** Explicit actions; retries are never triggered by mounting or refreshing. */
+export interface HttpChatActions {
+  /** Submit a new prompt when no command is uncertain and the predecessor completed. */
+  submit(this: void, prompt: string): Promise<void>;
+  /** Select a saved thread, or create one when omitted. Busy sessions cannot switch. */
+  select(this: void, thread?: string): Promise<void>;
+  /** Resend the exact retained body; inert when nothing is pending. */
+  retry(this: void): Promise<void>;
+  /** Explicitly continue the latest turn. */
+  resume(this: void): Promise<void>;
+  /** Read durable state without clearing uncertain delivery. */
+  refresh(this: void): Promise<void>;
+}
+/** Caller-owned client. Construction performs no I/O; disconnect aborts observation. */
+export interface HttpChatClient extends HttpChatActions {
+  /** Stable snapshot until a state change is published. */
+  getSnapshot(this: void): HttpChatState;
+  /** Subscribe without connecting. */
+  subscribe(this: void, notify: () => void): () => void;
+  readonly presentation: ToolPresentationSource;
+  /** Restore session and read the active thread. Repeated connects are inert. */
+  connect(this: void): Promise<void>;
+  /** Abort current transport and ignore late responses; retained commands survive. */
+  disconnect(this: void): void;
+}

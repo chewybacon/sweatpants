@@ -77,3 +77,9 @@ export interface SqliteHistoryReader {
    */
   read(options: { readonly after?: number; readonly limit: number }): readonly SqliteHistoryEntry[];
 }
+
+/** Caller-owned connection and codec for retained conversation turns. */
+export interface SqliteConversationStoreOptions {
+  readonly connection: SqliteConnection;
+  readonly serializer: Serializer;
+}

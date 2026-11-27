@@ -14,6 +14,7 @@ export const chooseCard = defineEffect({
   response: playingCard,
 });
 export const pickCard = defineTool("yo-chat/cards/pick/2")
+  .description("Draw random playing cards and let the user choose one using an interactive picker.")
   .parameters(z.object({ count: z.number().int().min(1).max(10).default(3) }))
   .capabilities({ draw: drawCards })
   .elicits({ chooseCard })

@@ -5,18 +5,31 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { createCardChatHandlers } from "../../../../../apps/yo-chat-v2/src/server/card-chat-handlers.ts";
-import { chatView, type ChatCommand } from "../../../../../apps/yo-chat-v2/src/chat/contract.ts";
+import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
+import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
+import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {
   it(`${runtime.name}: AG-UI interrupts reconstruct all pending questions and disappear after durable answers`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "ag-ui-interactions-"));
-    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const connections: DatabaseSync[] = [];
+    onTestFinished(() => {
+      for (const db of connections) {
+        expect(() => db.prepare("SELECT 1")).toThrow();
+      }
+      rmSync(directory, { recursive: true, force: true });
+    });
     let samples = 0;
-    const handlers = createCardChatHandlers(
+    const { handlers } = createAcceptanceChatApp(
       runtime,
-      () => new DatabaseSync(join(directory, "chat.sqlite")),
+      cardChatConfig,
+      () => {
+        const db = new DatabaseSync(join(directory, "chat.sqlite"));
+        connections.push(db);
+        return db;
+      },
       async () => ({
         *sample(request) {
           samples++;
@@ -49,6 +62,7 @@ forEachRuntime((runtime) => {
           };
         },
       }),
+      setupCardChat,
     );
     async function read(command?: ChatCommand) {
       const context = {
@@ -97,12 +111,15 @@ forEachRuntime((runtime) => {
     });
     expect(samples).toBe(1);
     for (const [index, question] of questions.entries()) {
+      if (question.state !== "open") {
+        throw new Error("Expected open question");
+      }
       const input = question.input as { cards: unknown[] };
       const answered = await read({
         type: "answer",
         root: question.root,
         execution: question.execution,
-        grant: question.grant!,
+        grant: question.grant,
         value: input.cards[0],
       });
       if (index === 0) {

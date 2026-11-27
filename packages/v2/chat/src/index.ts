@@ -6,6 +6,7 @@ export type {
   ChatContext,
   ChatCompactionRequest,
 } from "./contracts.ts";
+export { createProviderChatSampling } from "./provider-sampling.ts";
 export { prepareChatInference } from "./inference.ts";
 export { prepareChatCompaction, applyChatCompaction } from "./compaction.ts";
 export { createChatContext, createChatModel, createChatSampling } from "./apis.ts";

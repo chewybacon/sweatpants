@@ -1,7 +1,6 @@
-import { createContext, createElement, useContext, useMemo } from "react";
+import { createContext, createElement, useContext, useMemo, useSyncExternalStore } from "react";
 import type { ChatClient } from "@sweatpan.ts/chat-client";
 import type { ChatProviderProps, ChatState } from "./contracts.ts";
-import { useChat as useChatSource } from "./use-chat.ts";
 
 /** Declare once outside components. Each declaration isolates a typed conversation
  * context; each provider selects a caller-owned client without creating any work. */
@@ -15,7 +14,11 @@ export function createChatContext<V, Command, Receipt>() {
     if (!client) {
       throw new Error("useChat must be used within its ChatProvider");
     }
-    const snapshot = useChatSource(client);
+    const store = useMemo(
+      () => ({ subscribe: client.subscribe.bind(client), read: client.getSnapshot.bind(client) }),
+      [client],
+    );
+    const snapshot = useSyncExternalStore(store.subscribe, store.read, store.read);
     const actions = useMemo(
       () => ({ answer: client.answer.bind(client), refresh: client.refresh.bind(client) }),
       [client],

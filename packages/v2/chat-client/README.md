@@ -117,3 +117,23 @@ Snapshots stay referentially stable until changed, and subscribers are notified 
 publication. Immutable sources can instead be replaced by their owner, provided that
 replacement reaches consumers; they need no notifications for internal changes because
 they never change internally.
+
+## HTTP chat sessions
+
+`createHttpChatClient({ endpoint, tools }, environment)` owns a browser SSE connection,
+thread selection and explicit command retries. `tools` contains declarations (or projected
+contracts) for every displayed question's program; unknown contracts and invalid contexts
+fail closed. Inputs are decoded once per arriving view through Standard Schema, including
+asynchronous schemas. `presentation` plugs directly into `ToolUIProvider`.
+
+Call `connect()` to restore threads and read the selected conversation, and `disconnect()`
+to abort transport observation. Neither reconnect nor `refresh()` retries a mutation.
+`submit(prompt)`, `select(thread?)`, `resume()` and `retry()` are bound actions. A lost
+confirmation retains the exact serialized body and answer question ID; conflicting
+commands stay disabled until an explicit retry receives both a matching view and
+`RUN_FINISHED`. Server-side idempotency and authorization remain server responsibilities.
+
+The default environment resolves fetch and session storage at call time. SSR or denied
+storage access falls back to instance-local memory. Inject `{ fetch, storage }` to provide
+another transport or retention policy. Storage keys are `sweatpants:chat:` followed by the
+URI-encoded endpoint. Storage write failures stop delivery and leave the command pending.

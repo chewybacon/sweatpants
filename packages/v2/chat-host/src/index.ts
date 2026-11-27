@@ -20,3 +20,13 @@ export type {
   RecordedChatRecord,
   ChatHistorySource,
 } from "./contracts.ts";
+export { createChatConversation } from "./conversation.ts";
+export { readChatTurnView } from "./turn-view.ts";
+export type {
+  ChatConversationTurnRecord,
+  ChatConversationStore,
+  ChatConversationMethods,
+  ChatConversation,
+  ChatConversationOptions,
+  ReadChatTurnViewOptions,
+} from "./contracts.ts";

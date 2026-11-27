@@ -1,10 +1,12 @@
 import { EventType } from "@ag-ui/core";
 import { EventSchemas } from "@ag-ui/core/schemas";
 import { createReadableStream } from "@sweatpan.ts/runtime";
-import {
-  createCardChatRun,
-  type CardRunEvent,
-} from "../../../../../apps/yo-chat-v2/src/server/card-chat-run.ts";
+import type { AgUiRunEvent } from "@sweatpan.ts/protocols-ag-ui";
+import type { ChatView } from "@sweatpan.ts/protocols";
+import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
+import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
+type CardRunEvent = AgUiRunEvent<ChatView>;
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +17,6 @@ import { expect, it, onTestFinished } from "vitest";
 import type { ChatLoopRequest, ChatSampling } from "@sweatpan.ts/chat";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { CardChat } from "../../../../../apps/yo-chat-v2/src/card-chat/CardChat.tsx";
-import { createCardChatHandlers } from "../../../../../apps/yo-chat-v2/src/server/card-chat-handlers.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {
@@ -24,8 +25,9 @@ forEachRuntime((runtime) => {
     const directory = mkdtempSync(join(tmpdir(), "card-chat-"));
     const requests: ChatLoopRequest[] = [];
     const connections: DatabaseSync[] = [];
-    const handlers = createCardChatHandlers(
+    const { handlers } = createAcceptanceChatApp(
       runtime,
+      cardChatConfig,
       () => {
         const db = new DatabaseSync(join(directory, "chat.sqlite"));
         connections.push(db);
@@ -72,6 +74,7 @@ forEachRuntime((runtime) => {
             };
           },
         }) satisfies ChatSampling<never>,
+      setupCardChat,
     );
     let lose = true;
     const bodies: string[] = [];
@@ -119,7 +122,7 @@ forEachRuntime((runtime) => {
     expect(cards).toHaveLength(3);
     expect(new Set(cards).size).toBe(3);
     expect(requests).toHaveLength(1);
-    const retained = JSON.parse(sessionStorage.getItem("yo-chat:card-conversations:2")!);
+    const retained = JSON.parse(sessionStorage.getItem("sweatpants:chat:%2Fapi%2Fcard-chat")!);
     const read = await handlers.GET({
       request: new Request(`http://localhost/api/card-chat/${retained.current}`),
       params: { thread: retained.current },
@@ -212,8 +215,9 @@ forEachRuntime((runtime) => {
       connections.push(db);
       return db;
     };
-    const run = createCardChatRun(
+    const app = createAcceptanceChatApp(
       runtime,
+      cardChatConfig,
       open,
       async (publish) => ({
         *sample() {
@@ -240,9 +244,14 @@ forEachRuntime((runtime) => {
           };
         },
       }),
-      "stream-test",
-      { type: "message", command: crypto.randomUUID(), prompt: "Hello", after: null },
+      setupCardChat,
     );
+    const run = app.createRun("stream-test", {
+      type: "message",
+      command: crypto.randomUUID(),
+      prompt: "Hello",
+      after: null,
+    });
     const first = createReadableStream(runtime, run.events()).getReader();
     const second = createReadableStream(runtime, run.events()).getReader();
     expect(calls).toBe(0);
@@ -306,14 +315,15 @@ forEachRuntime((runtime) => {
     }
     expect(slow.slice(1)).toEqual(suffix);
     // A fresh request reconstructs accepted history without replaying transient deltas.
-    const reopened = createCardChatRun(
+    const reopened = createAcceptanceChatApp(
       runtime,
+      cardChatConfig,
       open,
       async () => {
         throw new Error("Read cannot resolve provider");
       },
-      "stream-test",
-    );
+      setupCardChat,
+    ).createRun("stream-test", null);
     const replay = createReadableStream(runtime, reopened.events()).getReader();
     const readOwner = runtime.start(() => reopened.run());
     const restored: CardRunEvent[] = [];
@@ -335,8 +345,9 @@ forEachRuntime((runtime) => {
   });
 
   it(`${runtime.name}: an aborted request closes the stream even before production begins`, async () => {
-    const handlers = createCardChatHandlers(
+    const { handlers } = createAcceptanceChatApp(
       runtime,
+      cardChatConfig,
       () => {
         throw new Error("Must not open");
       },
@@ -358,8 +369,9 @@ forEachRuntime((runtime) => {
     const directory = mkdtempSync(join(tmpdir(), "card-request-owner-"));
     const connections: DatabaseSync[] = [];
     let latePublish: ((text: string) => void) | undefined;
-    const handlers = createCardChatHandlers(
+    const { handlers } = createAcceptanceChatApp(
       runtime,
+      cardChatConfig,
       () => {
         const db = new DatabaseSync(join(directory, "chat.sqlite"));
         connections.push(db);

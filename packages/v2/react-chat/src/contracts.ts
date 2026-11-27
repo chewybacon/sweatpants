@@ -1,5 +1,12 @@
-import type { ReactNode } from "react";
-import type { ChatClient, ChatViewSnapshot } from "@sweatpan.ts/chat-client";
+import type { ReactNode, ComponentType } from "react";
+import type {
+  ChatClient,
+  ChatViewSnapshot,
+  ToolPresentationQuestion,
+  ToolPresentationSource,
+  HttpChatState,
+  HttpChatActions,
+} from "@sweatpan.ts/chat-client";
 
 /** The embedding application owns initial refresh, client and transport lifetime. */
 export interface ChatProviderProps<V, Command, Receipt> {
@@ -10,8 +17,7 @@ export interface ChatProviderProps<V, Command, Receipt> {
 export type ChatState<V, Command, Receipt> = ChatViewSnapshot<V> &
   Pick<ChatClient<V, Command, Receipt>, "answer" | "refresh">;
 
-import type { ComponentType } from "react";
-import type { Operation } from "@standard-durability/core";
+import type { Operation, Outcome } from "@standard-durability/core";
 import type { ElicitMetadata } from "@sweatpan.ts/tools";
 // The component owns its concrete reply type; never permits every response callback
 // here without widening the inferred result to unknown or any.
@@ -39,8 +45,6 @@ export interface ElicitViewsProps {
 }
 
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { Outcome } from "@standard-durability/core";
-import type { ToolPresentationQuestion, ToolPresentationSource } from "@sweatpan.ts/chat-client";
 
 /** Renderer props are inferred from the authored effect. Submitted values have the
  * handler-input type; accepted outcomes have the transformed authored-result type. */
@@ -79,3 +83,7 @@ export interface ToolOutletProps {
   readonly execution?: string;
   readonly question?: string;
 }
+
+/** Reactive session state, bound commands, and a ToolUIProvider-compatible source. */
+export type ChatSession = HttpChatState &
+  HttpChatActions & { readonly presentation: ToolPresentationSource };

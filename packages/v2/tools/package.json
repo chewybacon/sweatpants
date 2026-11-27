@@ -30,7 +30,8 @@
     "@sweatpan.ts/durable": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
-    "@sweatpan.ts/runtime": "workspace:*"
+    "@sweatpan.ts/runtime": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:"

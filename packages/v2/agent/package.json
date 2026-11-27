@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./node": {
+      "development": {
+        "types": "./src/node.ts",
+        "import": "./src/node.ts"
+      },
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
     }
   },
   "scripts": {
@@ -25,11 +33,18 @@
   },
   "dependencies": {
     "@standard-durability/core": "workspace:*",
+    "@sweatpan.ts/chat": "workspace:*",
     "@sweatpan.ts/chat-host": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/durable": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
+    "@sweatpan.ts/protocols": "workspace:*",
+    "@sweatpan.ts/protocols-ag-ui": "workspace:*",
+    "@sweatpan.ts/protocols-http": "workspace:*",
+    "@sweatpan.ts/providers-pi-ai": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
+    "@sweatpan.ts/runtime-effection": "workspace:*",
+    "@sweatpan.ts/storage-sqlite": "workspace:*",
     "@sweatpan.ts/tools": "workspace:*",
     "zod": "catalog:"
   },

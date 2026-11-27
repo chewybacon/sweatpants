@@ -32,6 +32,7 @@
     "@sweatpan.ts/durable": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
+    "@sweatpan.ts/protocols": "workspace:*",
     "@sweatpan.ts/providers": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
     "@sweatpan.ts/tools": "workspace:*"

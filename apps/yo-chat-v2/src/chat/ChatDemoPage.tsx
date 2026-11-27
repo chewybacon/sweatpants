@@ -1,7 +1,7 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
-import { ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
+import { useState } from "react";
+import { ToolUIProvider, ToolOutlet, useChat } from "@sweatpan.tsx/chat";
 import {
   ChatComposer,
   ChatLayout,
@@ -17,22 +17,28 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import type { ToolUIPlugin } from "@sweatpan.tsx/chat";
-import type { createDemoClient } from "./client.ts";
+import {
+  defaultHttpChatEnvironment,
+  type HttpChatClientConfig,
+  type HttpChatEnvironment,
+} from "@sweatpan.ts/chat-client";
 
 export interface ChatDemoPageProps {
   fetch?: typeof fetch;
-  createClient(send?: typeof fetch): ReturnType<typeof createDemoClient>;
+  config: HttpChatClientConfig;
+  environment?: HttpChatEnvironment;
+  renderResult(value: unknown): ReactNode;
   plugins: readonly ToolUIPlugin[];
   title: string;
   subtitle: string;
   emptyTitle: string;
   emptyDescription: string;
   placeholder: string;
-  waitingLabel: string;
-  toolLabel: string;
+  waitingLabel?: string;
+  toolLabel?: string;
   showToolLabel?: boolean;
-  workingLabel: string;
-  completedLabel: string;
+  workingLabel?: string;
+  completedLabel?: string;
   suggestions: readonly { label: string; prompt: string }[];
 }
 
@@ -52,27 +58,28 @@ function ParkedLayout({ children, composer }: ComponentProps<typeof ChatLayout>)
 }
 
 /** Keep the existing site frame; compose the Astryx ai-chat transcript/composer inside it. */
-export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: ChatDemoPageProps) {
-  const [client] = useState(() => createClient(send));
-  const state = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
+export function ChatDemoPage({
+  fetch: send,
+  config,
+  environment,
+  plugins,
+  renderResult,
+  ...copy
+}: ChatDemoPageProps) {
+  const [sessionEnvironment] = useState(() => {
+    if (environment) {
+      return environment;
+    }
+    const defaults = defaultHttpChatEnvironment();
+    return { fetch: send ?? defaults.fetch, storage: defaults.storage };
+  });
+  const state = useChat(config, sessionEnvironment);
   const [draft, setDraft] = useState("");
-  useEffect(() => {
-    void client.connect();
-    return () => client.disconnect();
-  }, [client]);
-  const turns = state.view?.turns ?? [];
-  const waiting = turns.some((turn) =>
-    turn.parts.some(
-      (part) =>
-        part.type === "tool" && part.questions.some((question) => question.state === "open"),
-    ),
-  );
+  const { waiting, running, messages } = state;
   const Layout = waiting ? ParkedLayout : ChatLayout;
-  const running = turns.at(-1)?.status === "running";
-  const disabled = !state.loaded || state.busy || !!state.pending || running;
   function submit(prompt: string) {
     setDraft("");
-    void client.submit(prompt);
+    void state.submit(prompt);
   }
   return (
     <VStack gap={4} width="100%" maxWidth="calc(var(--spacing-10) * 20)" xstyle={styles.centered}>
@@ -85,7 +92,7 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
             variant="ghost"
             onClick={() => {
               setDraft("");
-              void client.select();
+              void state.select();
             }}
             isDisabled={state.busy || !state.loaded}
           />
@@ -102,13 +109,13 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
               isDisabled={state.busy}
               onClick={() => {
                 setDraft("");
-                void client.select(thread.thread);
+                void state.select(thread.thread);
               }}
             />
           ))}
         </HStack>
       )}
-      <ToolUIProvider source={client.presentation} plugins={plugins}>
+      <ToolUIProvider source={state.presentation} plugins={plugins}>
         <Layout
           density="compact"
           scrollButton={null}
@@ -120,21 +127,21 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
                   <Button
                     label="Retry same command"
                     isDisabled={state.busy}
-                    onClick={() => void client.retry()}
+                    onClick={() => void state.retry()}
                   />
                 )}
                 {running && !waiting && !state.pending && (
                   <Button
                     label="Continue conversation"
                     isDisabled={state.busy}
-                    onClick={() => void client.resume()}
+                    onClick={() => void state.resume()}
                   />
                 )}
                 {state.error && (
                   <Button
                     label="Check status"
                     isDisabled={state.busy}
-                    onClick={() => void client.refresh()}
+                    onClick={() => void state.refresh()}
                   />
                 )}
               </HStack>
@@ -143,14 +150,14 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
                   value={draft}
                   onChange={setDraft}
                   onSubmit={submit}
-                  isDisabled={disabled}
+                  isDisabled={!state.canSend}
                   placeholder={copy.placeholder}
                 />
               )}
             </VStack>
           }
         >
-          {!turns.length && !state.pending && (
+          {!messages.length && !state.pending && (
             <VStack gap={4} paddingBlock={8}>
               <Heading level={2}>{copy.emptyTitle}</Heading>
               <Text color="secondary">{copy.emptyDescription}</Text>
@@ -159,7 +166,7 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
                   <Button
                     key={suggestion.label}
                     label={suggestion.label}
-                    isDisabled={disabled}
+                    isDisabled={!state.canSend}
                     onClick={() => submit(suggestion.prompt)}
                   />
                 ))}
@@ -167,62 +174,49 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
             </VStack>
           )}
           <ChatMessageList xstyle={styles.aligned}>
-            {turns.map((turn) => (
-              <Fragment key={turn.execution}>
-                <ChatMessage sender="user">
-                  <ChatMessageBubble>{turn.prompt}</ChatMessageBubble>
+            {messages.map((message) =>
+              message.type === "prompt" ? (
+                <ChatMessage key={message.id} sender="user">
+                  <ChatMessageBubble>{message.text}</ChatMessageBubble>
                 </ChatMessage>
-                {turn.parts.map((part) => (
-                  <ChatMessage key={part.id} sender="assistant">
-                    <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
-                      {part.type === "text" ? (
-                        <Markdown>{part.text}</Markdown>
-                      ) : (
-                        <Card padding={4}>
-                          <VStack gap={3}>
-                            {copy.showToolLabel !== false && (
-                              <Text type="label">{copy.toolLabel}</Text>
-                            )}
-                            {!part.questions.length && (
-                              <Text color="secondary">{copy.workingLabel}</Text>
-                            )}
-                            {part.questions.map((question) => (
-                              <ToolOutlet key={question.id} question={question.id} />
-                            ))}
-                            {part.questions.some((question) => question.state === "open") && (
-                              <Text type="supporting">{copy.waitingLabel}</Text>
-                            )}
-                            {part.status === "completed" && (
+              ) : (
+                <ChatMessage key={message.id} sender="assistant">
+                  <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
+                    {message.type === "tool" ? (
+                      <Card padding={4}>
+                        <VStack gap={3}>
+                          {copy.showToolLabel !== false && (
+                            <Text type="label">{copy.toolLabel}</Text>
+                          )}
+                          {!message.questions.length && (
+                            <Text color="secondary">{copy.workingLabel}</Text>
+                          )}
+                          {message.questions.map((question) => (
+                            <ToolOutlet key={question.id} question={question.id} />
+                          ))}
+                          {message.questions.some((question) => question.state === "open") && (
+                            <Text type="supporting">{copy.waitingLabel}</Text>
+                          )}
+                          {message.status === "completed" && (
+                            <VStack gap={2}>
                               <Text type="supporting" color="secondary">
                                 {copy.completedLabel}
-                                {part.result ? `: ${part.result}` : ""}
                               </Text>
-                            )}
-                          </VStack>
-                        </Card>
-                      )}
-                    </ChatMessageBubble>
-                  </ChatMessage>
-                ))}
-              </Fragment>
-            ))}
-            {state.pending?.type === "message" && state.view?.latest === state.pending.after && (
-              <ChatMessage sender="user">
-                <ChatMessageBubble>{state.pending.prompt}</ChatMessageBubble>
-              </ChatMessage>
-            )}
-            {state.busy && (
-              <ChatMessage sender="assistant">
-                <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
-                  {state.text ? (
-                    <Markdown>{state.text}</Markdown>
-                  ) : (
-                    <Text color="secondary" role="status">
-                      Thinking…
-                    </Text>
-                  )}
-                </ChatMessageBubble>
-              </ChatMessage>
+                              {renderResult(message.result)}
+                            </VStack>
+                          )}
+                        </VStack>
+                      </Card>
+                    ) : message.text ? (
+                      <Markdown>{message.text}</Markdown>
+                    ) : (
+                      <Text color="secondary" role="status">
+                        Thinking…
+                      </Text>
+                    )}
+                  </ChatMessageBubble>
+                </ChatMessage>
+              ),
             )}
           </ChatMessageList>
         </Layout>

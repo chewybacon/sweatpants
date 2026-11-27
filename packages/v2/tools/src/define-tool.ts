@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
@@ -62,6 +64,37 @@ function builder<
     },
     elicits<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
       return builder(name, schema, capabilities, Object.freeze({ ...definitions }), description);
+    },
+    samples(): ReturnType<ToolBuilder<S, D, L>["samples"]> {
+      if (Object.hasOwn(capabilities, "sample")) {
+        throw new Error("Reserved sampling capability");
+      }
+      const next = builder(
+        name,
+        schema,
+        Object.freeze({ ...capabilities, sample: toolSample }),
+        elicits,
+        description,
+      );
+      return {
+        execute(body) {
+          return next.execute(function* (input, ctx) {
+            return yield* body(input, {
+              ...ctx,
+              *sample({ prompt, schema: output }) {
+                const answer = yield* toolSample.call({
+                  prompt,
+                  schema: z.toJSONSchema(output, { io: "input" }),
+                });
+                if (!answer.ok) {
+                  throw new Error("Tool sampling failed", { cause: answer.error });
+                }
+                return output.parse(answer.value);
+              },
+            });
+          });
+        },
+      };
     },
     execute<R>(body: ToolDefinition<S, D, L, R>["body"]): ToolDefinition<S, D, L, R> {
       const effect = defineEffect({ key: name, context: schema }, function* (): Operation<

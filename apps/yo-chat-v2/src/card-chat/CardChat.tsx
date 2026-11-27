@@ -1,12 +1,25 @@
+import { Text } from "@astryxdesign/core/Text";
+import { cardResult } from "../cards/contracts.ts";
+import { pickCard } from "../tools/pick-card.ts";
+import type { HttpChatEnvironment } from "@sweatpan.ts/chat-client";
 import { ChatDemoPage } from "../chat/ChatDemoPage.tsx";
 import { cardUI } from "../cards/card-ui.tsx";
-import { createCardChatClient } from "./client.ts";
+
+const config = { endpoint: "/api/card-chat", tools: [pickCard] };
 const plugins = [cardUI];
-export function CardChat({ fetch }: { fetch?: typeof globalThis.fetch }) {
+export function CardChat({
+  fetch,
+  environment,
+}: {
+  fetch?: typeof globalThis.fetch;
+  environment?: HttpChatEnvironment;
+}) {
   return (
     <ChatDemoPage
       fetch={fetch}
-      createClient={createCardChatClient}
+      config={config}
+      environment={environment}
+      renderResult={(value) => <Text>{cardResult.parse(value).card.display}</Text>}
       plugins={plugins}
       title="Card Picker"
       subtitle="A conversation with a little magic in the middle."

@@ -16,3 +16,13 @@ export type {
   ToolUIProviderProps,
   ToolOutletProps,
 } from "./contracts.ts";
+export { useChatSession } from "./use-chat-session.ts";
+export { defaultHttpChatEnvironment } from "@sweatpan.ts/chat-client";
+export type {
+  ChatEventDecoder,
+  ChatStreamUpdate,
+  HttpChatClientConfig,
+  HttpChatEnvironment,
+  HttpChatState,
+} from "@sweatpan.ts/chat-client";
+export type { ChatSession } from "./contracts.ts";

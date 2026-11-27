@@ -25,7 +25,9 @@
   },
   "dependencies": {
     "@standard-durability/core": "workspace:*",
-    "@sweatpan.ts/runtime": "workspace:*"
+    "@sweatpan.ts/protocols": "workspace:*",
+    "@sweatpan.ts/runtime": "workspace:*",
+    "@sweatpan.ts/tools": "workspace:*"
   },
   "devDependencies": {
     "typescript": "catalog:"

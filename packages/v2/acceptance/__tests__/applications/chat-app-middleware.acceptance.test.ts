@@ -1,0 +1,207 @@
+import { EventType } from "@ag-ui/core";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import { z } from "zod";
+import { defineAgent } from "@sweatpan.ts/agent";
+import { defineEffect } from "@sweatpan.ts/core";
+import { defineTool } from "@sweatpan.ts/tools";
+import type { ChatLoopRequest } from "@sweatpan.ts/chat";
+import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
+import { EventSchemas } from "@ag-ui/core/schemas";
+import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { forEachRuntime } from "../runtime/assembly.ts";
+
+const confirmInput = z.object({ offered: z.array(z.string()) });
+const confirmResponse = z.object({ selected: z.string() });
+const confirm = defineEffect({
+  key: "review/confirm/1",
+  context: confirmInput,
+  response: confirmResponse,
+});
+const privateReview = defineTool("demo/private-review/1")
+  .parameters(z.object({}))
+  .elicits({ confirm })
+  .execute(function* (_, ctx) {
+    const answer = yield* ctx.elicit("confirm", { offered: ["approved"] });
+    if (!answer.ok) {
+      throw new Error("Review denied");
+    }
+    return { selected: answer.value.selected };
+  });
+const review = defineTool("demo/review/2")
+  .description("Review item")
+  .parameters(z.object({}))
+  .capabilities({ privateReview })
+  .execute(function* (_, ctx) {
+    const result = yield* ctx.capabilities.privateReview({});
+    if (!result.ok) {
+      throw new Error("Child failed");
+    }
+    return result.value;
+  });
+
+forEachRuntime((runtime) => {
+  it(`${runtime.name}: aliased tools route private child answers through scoped domain middleware`, async () => {
+    expect(() =>
+      defineAgent({
+        tools: [
+          { tool: review, name: "dup" },
+          { tool: privateReview, name: "dup" },
+        ],
+      }),
+    ).toThrow();
+    expect(() => defineAgent({ tools: [{ tool: review, name: "  " }] })).toThrow();
+    expect(() =>
+      defineAgent({
+        tools: [
+          { tool: review, name: "one" },
+          { tool: review, name: "two" },
+        ],
+      }),
+    ).toThrow();
+    const directory = mkdtempSync(join(tmpdir(), "chat-middleware-"));
+    const connections: DatabaseSync[] = [];
+    const requests: ChatLoopRequest[] = [];
+    let domainRejections = 0;
+    const app = createAcceptanceChatApp(
+      runtime,
+      {
+        id: "acceptance/review/1",
+        system: "Review the item",
+        tools: [{ tool: review, name: "review_item" }],
+      },
+      () => {
+        const db = new DatabaseSync(join(directory, "chat.sqlite"));
+        connections.push(db);
+        return db;
+      },
+      async () => ({
+        *sample(request) {
+          requests.push(structuredClone(request));
+          return {
+            ok: true as const,
+            value: {
+              model: { id: "scripted", api: "scripted", provider: "scripted" },
+              response: {
+                message: {
+                  role: "assistant" as const,
+                  content: request.history.some((entry) => entry.role === "tool")
+                    ? [{ type: "text" as const, text: "Review complete" }]
+                    : [
+                        {
+                          type: "tool-call" as const,
+                          toolCall: {
+                            id: "review-call",
+                            name: "review_item",
+                            input: {},
+                            thoughtSignature: null,
+                          },
+                        },
+                      ],
+                },
+                source: null,
+                usage: null,
+                stopReason: null,
+                responseId: null,
+                errorMessage: null,
+              },
+            },
+          };
+        },
+      }),
+      function* ({ conversation }) {
+        yield* conversation.around({
+          *answer([input], next) {
+            const open = yield* conversation.operations.interactions(input.root);
+            const question = open.find(
+              (item) =>
+                item.execution === input.execution &&
+                item.grant.requestId === input.grant.requestId &&
+                item.grant.resolutionId === input.grant.resolutionId,
+            );
+            // Structural validation remains owned by the declared response schema.
+            const parsed = confirmResponse.safeParse(input.value);
+            if (
+              question &&
+              parsed.success &&
+              !confirmInput.parse(question.input).offered.includes(parsed.data.selected)
+            ) {
+              domainRejections++;
+              throw new Error("Selection not offered");
+            }
+            return yield* next(input);
+          },
+        });
+      },
+    );
+    onTestFinished(() => {
+      for (const db of connections) {
+        expect(() => db.prepare("SELECT 1")).toThrow();
+      }
+      rmSync(directory, { recursive: true, force: true });
+    });
+    async function send(command: ChatCommand | null) {
+      const context = {
+        request: new Request(
+          "http://localhost/review/thread",
+          command ? { method: "POST", body: JSON.stringify(command) } : undefined,
+        ),
+        params: { thread: "thread" },
+      };
+      const response = await (command ? app.handlers.POST(context) : app.handlers.GET(context));
+      return (await response.text())
+        .split("\n\n")
+        .filter(Boolean)
+        .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
+    }
+    const initial = await send({
+      type: "message",
+      command: crypto.randomUUID(),
+      prompt: "Review",
+      after: null,
+    });
+    const view = chatView.parse(initial.find((event) => event.type === EventType.CUSTOM)?.value);
+    const tool = view.turns[0].parts.find((part) => part.type === "tool");
+    expect(requests[0].tools).toMatchObject([{ name: "review_item", description: "Review item" }]);
+    if (!tool) {
+      throw new Error("Missing tool");
+    }
+    const question = tool.questions[0];
+    expect(question.program).toBe(privateReview.id);
+    expect(question.state).toBe("open");
+    if (question.state !== "open") {
+      throw new Error("Missing open question");
+    }
+    const answer = {
+      type: "answer" as const,
+      root: question.root,
+      execution: question.execution,
+      grant: question.grant,
+    };
+    expect((await send({ ...answer, value: { selected: 123 } })).at(-1)?.type).toBe("RUN_ERROR");
+    expect(domainRejections).toBe(0);
+    expect((await send({ ...answer, value: { selected: "unoffered" } })).at(-1)?.type).toBe(
+      "RUN_ERROR",
+    );
+    expect(domainRejections).toBe(1);
+    const reopened = await send(null);
+    expect(
+      chatView.parse(reopened.find((event) => event.type === EventType.CUSTOM)?.value),
+    ).toEqual(view);
+    expect(requests).toHaveLength(1);
+    const complete = await send({ ...answer, value: { selected: "approved" } });
+    expect(complete.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
+    const final = chatView.parse(complete.find((event) => event.type === EventType.CUSTOM)?.value);
+    expect(final.turns[0].status).toBe("completed");
+    expect(final.turns[0].parts.find((part) => part.type === "tool")).toMatchObject({
+      result: { selected: "approved" },
+    });
+    expect(requests[1].history.find((entry) => entry.role === "tool")).toMatchObject({
+      content: JSON.stringify({ selected: "approved" }),
+    });
+    expect(requests).toHaveLength(2);
+  });
+});

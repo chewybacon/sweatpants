@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from "node:util";
+import { matchesRequest } from "./matches-request.ts";
 import { z } from "zod";
 import {
   createChatToolBinding,
@@ -9,23 +9,37 @@ import { createRecovery } from "@sweatpan.ts/durable";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 import { createToolSession, installToolRouting, isAuthoredTool } from "@sweatpan.ts/tools";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { AgentDefinition, AgentRun, AgentTool, BoundTool } from "./contracts.ts";
+import type { AgentDefinition, AgentRun, AgentToolEntry, BoundTool } from "./contracts.ts";
 
 /** Select authored tools once. Neither selection nor binding starts an execution. */
-export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] }): AgentDefinition {
+export function defineAgent({
+  tools,
+}: {
+  readonly tools: readonly AgentToolEntry[];
+}): AgentDefinition {
   const names = new Set<string>();
-  const catalog = tools.map((tool) => {
-    if (names.has(tool.id)) {
-      throw new Error(`Duplicate model tool name: ${tool.id}`);
+  const ids = new Set<string>();
+  const catalog = tools.map((entry) => {
+    const tool = "tool" in entry ? entry.tool : entry;
+    const name = "tool" in entry ? entry.name : tool.id;
+    if (!name.trim()) {
+      throw new Error("Empty model tool name");
     }
-    names.add(tool.id);
+    if (names.has(name)) {
+      throw new Error(`Duplicate model tool name: ${name}`);
+    }
+    if (ids.has(tool.id)) {
+      throw new Error(`Duplicate tool ID: ${tool.id}`);
+    }
+    names.add(name);
+    ids.add(tool.id);
     const parameters = z
       .record(z.string(), z.json())
       .parse(z.toJSONSchema(tool.context, { io: "input" }));
     return {
       tool,
       children: [...new Set(Object.values(tool.capabilities).filter(isAuthoredTool))],
-      definition: { name: tool.id, description: tool.description ?? null, parameters },
+      definition: { name, description: tool.description ?? null, parameters },
     };
   });
 
@@ -37,7 +51,7 @@ export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] })
     ) {
       const recovery: ChatRecoveryFactory<Y> = (options) =>
         createRecovery(runtime.composition, options);
-      const defaults = { recovery, matches: isDeepStrictEqual };
+      const defaults = { recovery, matches: matchesRequest };
       const identities = new Map<string, object>(catalog.map(({ tool }) => [tool.id, tool]));
       const descendantInteractionContracts = new Map<
         string,
@@ -50,7 +64,7 @@ export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] })
             throw new Error(`Conflicting authored tool: ${child.id}`);
           }
           identities.set(child.id, child);
-          if (!names.has(child.id)) {
+          if (!ids.has(child.id)) {
             descendantInteractionContracts.set(child.id, child);
           }
         }

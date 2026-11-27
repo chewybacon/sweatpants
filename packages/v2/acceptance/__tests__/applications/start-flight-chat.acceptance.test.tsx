@@ -8,9 +8,10 @@ import { expect, it, onTestFinished } from "vitest";
 import type { ChatLoopRequest } from "@sweatpan.ts/chat";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { FlightChat } from "../../../../../apps/yo-chat-v2/src/flights/FlightChat.tsx";
-import { createDemoHandlers } from "../../../../../apps/yo-chat-v2/src/server/chat-handlers.ts";
-import { defineFlightDemo } from "../../../../../apps/yo-chat-v2/src/server/flight-chat-program.ts";
-import { cardDemo } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
+import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { flightChatConfig } from "../../../../../apps/yo-chat-v2/src/server/flight-chat-program.ts";
+import { createFlightChatSetup } from "../../../../../apps/yo-chat-v2/src/server/flight-chat-setup.ts";
+import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import {
   mockFlightSearch,
   mockSeatMap,
@@ -24,7 +25,7 @@ forEachRuntime((runtime) => {
     const connections: DatabaseSync[] = [];
     const requests: ChatLoopRequest[] = [];
     const deliveries = { search: 0, seats: 0, ticket: 0, tip: 0 };
-    const demo = defineFlightDemo({
+    const setup = createFlightChatSetup({
       search(from, destination) {
         deliveries.search++;
         return mockFlightSearch(from, destination);
@@ -43,50 +44,56 @@ forEachRuntime((runtime) => {
       connections.push(db);
       return db;
     };
-    const handlers = createDemoHandlers(demo, runtime, open, async (publish) => ({
-      *sample(request) {
-        requests.push(structuredClone(request));
-        const result = [...request.history].reverse().find((entry) => entry.role === "tool");
-        const nested = request.tools.length === 0;
-        if (nested) {
-          deliveries.tip++;
-        }
-        const text = nested
-          ? "Take the airport train into the city."
-          : `Your itinerary: ${result?.content}`;
-        const content: ModelResponse["message"]["content"] =
-          !nested && !result
-            ? [
-                {
-                  type: "tool-call",
-                  toolCall: {
-                    id: "flight-call",
-                    name: "book_flight",
-                    input: { from: "NYC", destination: "Los Angeles" },
-                    thoughtSignature: null,
+    const { handlers } = createAcceptanceChatApp(
+      runtime,
+      flightChatConfig,
+      open,
+      async (publish) => ({
+        *sample(request) {
+          requests.push(structuredClone(request));
+          const result = [...request.history].reverse().find((entry) => entry.role === "tool");
+          const nested = request.tools.length === 0;
+          if (nested) {
+            deliveries.tip++;
+          }
+          const text = nested
+            ? "Take the airport train into the city."
+            : `Your itinerary: ${result?.content}`;
+          const content: ModelResponse["message"]["content"] =
+            !nested && !result
+              ? [
+                  {
+                    type: "tool-call",
+                    toolCall: {
+                      id: "flight-call",
+                      name: "book_flight",
+                      input: { from: "NYC", destination: "Los Angeles" },
+                      thoughtSignature: null,
+                    },
                   },
-                },
-              ]
-            : [{ type: "text", text }];
-        if (nested || result) {
-          publish(text);
-        }
-        return {
-          ok: true as const,
-          value: {
-            model: { id: "scripted", api: "scripted", provider: "scripted" },
-            response: {
-              message: { role: "assistant" as const, content },
-              source: null,
-              usage: null,
-              stopReason: null,
-              responseId: null,
-              errorMessage: null,
+                ]
+              : [{ type: "text", text }];
+          if (nested || result) {
+            publish(text);
+          }
+          return {
+            ok: true as const,
+            value: {
+              model: { id: "scripted", api: "scripted", provider: "scripted" },
+              response: {
+                message: { role: "assistant" as const, content },
+                source: null,
+                usage: null,
+                stopReason: null,
+                responseId: null,
+                errorMessage: null,
+              },
             },
-          },
-        };
-      },
-    }));
+          };
+        },
+      }),
+      setup,
+    );
     let loseSeatConfirmation = true;
     const answerBodies: string[] = [];
     const send: typeof fetch = async (url, init) => {
@@ -130,7 +137,9 @@ forEachRuntime((runtime) => {
     fireEvent.click(ui.getByRole("button", { name: "NYC to LA" }));
     await ui.findByRole("button", { name: "Choose SH 142" });
     expect(deliveries).toEqual({ search: 1, seats: 0, ticket: 0, tip: 0 });
-    const thread = JSON.parse(sessionStorage.getItem("yo-chat:flight-conversations:1")!).current;
+    const thread = JSON.parse(
+      sessionStorage.getItem("sweatpants:chat:%2Fapi%2Fflight-chat")!,
+    ).current;
     async function read() {
       const response = await handlers.GET({
         request: new Request(`http://localhost/api/flight-chat/${thread}`),
@@ -201,8 +210,8 @@ forEachRuntime((runtime) => {
     ui = mount();
     await ui.findByText(/Seat selected: 1C/);
     expect(ui.queryByRole("button", { name: "1C" })).toBeNull();
-    expect(ui.getByText(/^Demo booking recorded/).textContent).toContain("TKT-ACCEPTANCE");
-    expect(ui.getByText(/^Demo booking recorded/).textContent).toContain("airport train");
+    expect(ui.getByText(/Seat 1C · TKT-ACCEPTANCE/).textContent).toContain("TKT-ACCEPTANCE");
+    expect(ui.getByText(/Seat 1C · TKT-ACCEPTANCE/).textContent).toContain("airport train");
     expect(requests).toHaveLength(3);
     const after = await read();
     expect(
@@ -211,7 +220,7 @@ forEachRuntime((runtime) => {
         .questions.map((question: { id: string }) => question.id),
     ).toEqual(questions.map((question: { id: string }) => question.id));
     // Reusing a browser thread ID on the other demo never exposes this itinerary.
-    const cards = createDemoHandlers(cardDemo, runtime, open, async () => {
+    const { handlers: cards } = createAcceptanceChatApp(runtime, cardChatConfig, open, async () => {
       throw new Error("Read must not sample");
     });
     const other = await cards.GET({

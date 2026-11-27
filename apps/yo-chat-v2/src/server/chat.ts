@@ -1,17 +1,18 @@
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { createRuntime } from "@sweatpan.ts/runtime-effection";
-import { createCardChatHandlers } from "./card-chat-handlers.ts";
-import { createModelSampling } from "./card-chat-model.ts";
-import { createDemoHandlers } from "./chat-handlers.ts";
-import { flightDemo } from "./flight-chat-program.ts";
-const runtime = createRuntime();
-const openDatabase = () => {
-  const path = resolve(process.env.YO_CHAT_DATABASE ?? "data/yo-chat-v2.sqlite");
-  mkdirSync(dirname(path), { recursive: true });
-  return new DatabaseSync(path);
-};
-const sampling = (publish: (text: string) => void) => createModelSampling(runtime, publish);
-export const cardChatHandlers = createCardChatHandlers(runtime, openDatabase, sampling);
-export const flightChatHandlers = createDemoHandlers(flightDemo, runtime, openDatabase, sampling);
+import { createNodeChatApp } from "@sweatpan.ts/agent/node";
+import { plainChat } from "./plain-chat.ts";
+import { cardChatConfig } from "./card-chat-program.ts";
+import { flightChatConfig } from "./flight-chat-program.ts";
+import { setupCardChat } from "./card-chat-setup.ts";
+import { setupFlightChat } from "./flight-chat-setup.ts";
+
+const database = process.env.YO_CHAT_DATABASE ?? "data/yo-chat-v2.sqlite";
+const model = `${process.env.CHAT_PROVIDER ?? "openai"}/${process.env.CHAT_MODEL ?? "gpt-6.1-sol"}`;
+export const chatApp = createNodeChatApp({ ...plainChat, database, model });
+export const cardChatApp = createNodeChatApp({ ...cardChatConfig, database, model }, setupCardChat);
+export const flightChatApp = createNodeChatApp(
+  { ...flightChatConfig, database, model },
+  setupFlightChat,
+);
+export const chatHandlers = chatApp.handlers;
+export const cardChatHandlers = cardChatApp.handlers;
+export const flightChatHandlers = flightChatApp.handlers;

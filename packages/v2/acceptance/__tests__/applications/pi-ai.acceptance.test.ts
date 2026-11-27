@@ -1,5 +1,10 @@
 import { expect, it, onTestFinished } from "vitest";
-import { createPiAiProvider, type PiAiProviderOptions } from "@sweatpan.ts/providers-pi-ai";
+import { createProviderChatSampling } from "@sweatpan.ts/chat";
+import {
+  describePiAiModel,
+  createPiAiProvider,
+  type PiAiProviderOptions,
+} from "@sweatpan.ts/providers-pi-ai";
 import type { ModelRequest, ModelStreamEvent } from "@sweatpan.ts/providers";
 import { createPiAiStreamRig } from "@sweatpan.ts/testing";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -292,5 +297,50 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(peer.requests).toHaveLength(1);
     expect(peer.released).toBe(1);
     expect(peer.peer.aborted).toEqual(["sdk"]);
+  });
+});
+
+// In-process SDK protocol peer: this proves the bridge without network/model calls.
+forEachRuntime((runtime) => {
+  it(`${runtime.name}: provider chat sampling prepares tools and reports cumulative streamed text`, async () => {
+    const completed = { ...text, content: [{ type: "text", text: "React hooks" }] };
+    const peer = createPiAiStreamRig({
+      events: [
+        { type: "text_delta", contentIndex: 0, delta: "React ", partial: completed },
+        { type: "text_delta", contentIndex: 0, delta: "hooks", partial: completed },
+        { type: "text_end", contentIndex: 0, content: "React hooks", partial: completed },
+        { type: "done", reason: "stop", message: completed },
+      ],
+      result: completed,
+    });
+    const provider = createPiAiProvider(runtime, { model, stream: peer.stream });
+    const snapshots: string[] = [];
+    const task = runtime.start(function* () {
+      const sampling = createProviderChatSampling(describePiAiModel(model), provider, (snapshot) =>
+        snapshots.push(snapshot),
+      );
+      const result = yield* sampling.sample({
+        round: 0,
+        history: [{ role: "user", content: "Explain hooks" }],
+        tools: request.context.tools,
+      });
+      const silent = yield* createProviderChatSampling(describePiAiModel(model), provider).sample({
+        round: 0,
+        history: [{ role: "user", content: "Explain hooks" }],
+        tools: [],
+      });
+      return { result, silent };
+    });
+    onTestFinished(() => task.cancel());
+    const result = await task.result;
+    expect(result.result).toMatchObject({
+      ok: true,
+      value: { response: { message: { content: [{ type: "text", text: "React hooks" }] } } },
+    });
+    expect(result.silent.ok).toBe(true);
+    expect(snapshots).toEqual(["React ", "React hooks", "React hooks"]);
+    expect(peer.requests[0].options).toMatchObject({ toolChoice: "auto", maxTokens: 1024 });
+    expect(peer.requests[1].options).toMatchObject({ toolChoice: "none", maxTokens: 1024 });
+    expect(peer.released).toBe(2);
   });
 });

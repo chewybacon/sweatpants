@@ -1,0 +1,206 @@
+import { EventType } from "@ag-ui/core";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { StrictMode } from "react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
+import { expect, it, onTestFinished } from "vitest";
+import { EventSchemas } from "@ag-ui/core/schemas";
+import { createProviderChatSampling } from "@sweatpan.ts/chat";
+import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
+import { responsesServer } from "../../examples/openai-responses-server.ts";
+import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
+import { Chat } from "../../../../../apps/yo-chat-v2/src/chat/Chat.tsx";
+import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
+import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { forEachRuntime } from "../runtime/assembly.ts";
+
+forEachRuntime((runtime) => {
+  it(`${runtime.name}: Markdown and tic-tac-toe threads survive reconnect, occupied moves and lost acknowledgement`, async () => {
+    sessionStorage.clear();
+    const directory = mkdtempSync(join(tmpdir(), "ttt-chat-"));
+    const connections: DatabaseSync[] = [];
+    const { requests, baseUrl } = await responsesServer(
+      { text: ["## React Hooks\nUse `useState` to remember state."] },
+      { tool: "play_ttt" },
+      { text: ["X wins. Thanks for playing!"] },
+    );
+    const { handlers } = createAcceptanceChatApp(
+      runtime,
+      {
+        id: "acceptance/ttt/1",
+        system: "Chat and play tic-tac-toe",
+        tools: [playTtt],
+      },
+      () => {
+        const db = new DatabaseSync(join(directory, "chat.sqlite"));
+        connections.push(db);
+        return db;
+      },
+      async (publish) => {
+        const { model, provider } = await createPiAiCatalogProvider(
+          runtime,
+          "openai/gpt-4o-mini",
+          baseUrl,
+        );
+        return createProviderChatSampling(model, provider, publish);
+      },
+    );
+    let lose = true;
+    const bodies: string[] = [];
+    const send: typeof fetch = async (url, init) => {
+      const request = new Request(
+        new URL(url instanceof Request ? url.url : url, "http://localhost"),
+        init,
+      );
+      const context = {
+        request,
+        params: { thread: new URL(request.url).pathname.split("/").at(-1)! },
+      };
+      if (request.method === "GET") {
+        return handlers.GET(context);
+      }
+      const body = await request.clone().text();
+      bodies.push(body);
+      const response = await handlers.POST(context);
+      if (lose && JSON.parse(body).type === "answer") {
+        lose = false;
+        await response.text();
+        throw new Error("Lost move acknowledgement");
+      }
+      return response;
+    };
+    let ui: ReturnType<typeof render> | undefined;
+    onTestFinished(() => {
+      ui?.unmount();
+      sessionStorage.clear();
+      for (const db of connections) {
+        expect(() => db.prepare("SELECT 1")).toThrow();
+      }
+      rmSync(directory, { recursive: true, force: true });
+    });
+    const mount = () =>
+      render(
+        <StrictMode>
+          <Chat fetch={send} />
+        </StrictMode>,
+      );
+    const current = () =>
+      JSON.parse(sessionStorage.getItem("sweatpants:chat:%2Fapi%2Fchat")!).current as string;
+    async function exchange(thread: string, command: ChatCommand | null = null) {
+      const context = {
+        request: new Request(
+          `http://localhost/api/chat/${thread}`,
+          command ? { method: "POST", body: JSON.stringify(command) } : undefined,
+        ),
+        params: { thread },
+      };
+      const response = await (command ? handlers.POST(context) : handlers.GET(context));
+      const events = (await response.text())
+        .split("\n\n")
+        .filter(Boolean)
+        .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
+      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+      return chatView.parse(events.find((event) => event.type === EventType.CUSTOM)?.value);
+    }
+    ui = mount();
+    await waitFor(() =>
+      expect(
+        ui!.getByRole("button", { name: "Explain React hooks" }).hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.click(ui.getByRole("button", { name: "Explain React hooks" }));
+    await ui.findByRole("heading", { name: "React Hooks" });
+    expect(ui.queryByRole("button", { name: /^Square/ })).toBeNull();
+    expect(requests[0].tools).toMatchObject([
+      { name: "play_ttt", description: playTtt.description },
+    ]);
+    const threadA = current();
+    // Streaming Markdown can render before the run confirms the turn.
+    const newConversation = ui.getByRole("button", { name: "New conversation" });
+    await waitFor(() => expect(newConversation.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(newConversation);
+    await waitFor(() =>
+      expect(ui!.getByRole("button", { name: "Play tic-tac-toe" }).hasAttribute("disabled")).toBe(
+        false,
+      ),
+    );
+    fireEvent.click(ui.getByRole("button", { name: "Play tic-tac-toe" }));
+    await ui.findByText("X to move");
+    const threadB = current();
+    expect(threadB).not.toBe(threadA);
+    expect(ui.getAllByRole("button", { name: /^Square/ })).toHaveLength(9);
+    const waiting = await exchange(threadB);
+    ui.unmount();
+    ui = mount();
+    await ui.findByText("X to move");
+    expect(await exchange(threadB)).toEqual(waiting);
+    expect(requests).toHaveLength(2);
+    fireEvent.click(ui.getByRole("button", { name: "Square 0" }));
+    await ui.findByRole("alert");
+    expect(ui.queryByRole("button", { name: /^Square/ })).toBeNull();
+    expect(
+      JSON.parse(sessionStorage.getItem("sweatpants:chat:%2Fapi%2Fchat")!).threads.find(
+        (thread: { thread: string }) => thread.thread === threadB,
+      ).body,
+    ).toBe(bodies.at(-1));
+    const lostBody = bodies.at(-1);
+    fireEvent.click(ui.getByRole("button", { name: "Retry same command" }));
+    await ui.findByText("O to move");
+    expect(bodies.at(-1)).toBe(lostBody);
+    expect(requests).toHaveLength(2);
+    const afterX = await exchange(threadB);
+    const question = afterX.turns[0].parts
+      .flatMap((part) => (part.type === "tool" ? part.questions : []))
+      .find((item) => item.state === "open");
+    if (!question) {
+      throw new Error("Expected O question");
+    }
+    const rejected = await exchange(threadB, {
+      type: "answer",
+      root: question.root,
+      execution: question.execution,
+      grant: question.grant,
+      value: { position: 0 },
+    });
+    const next = rejected.turns[0].parts
+      .flatMap((part) => (part.type === "tool" ? part.questions : []))
+      .find((item) => item.state === "open");
+    expect(next?.input).toEqual(question.input);
+    expect(next?.id).not.toBe(question.id);
+    ui.unmount();
+    ui = mount();
+    await ui.findByText("O to move");
+    expect(ui.getByRole("button", { name: "Square 0: X" }).hasAttribute("disabled")).toBe(true);
+    for (const [position, nextSeat] of [
+      [3, "X"],
+      [1, "O"],
+      [4, "X"],
+    ] as const) {
+      fireEvent.click(ui.getByRole("button", { name: `Square ${position}` }));
+      await ui.findByText(`${nextSeat} to move`);
+    }
+    fireEvent.click(ui.getByRole("button", { name: "Square 2" }));
+    await ui.findByText("X wins!");
+    await ui.findByText("X wins. Thanks for playing!");
+    const result = { board: ["X", "X", "X", "O", "O", null, null, null, null], winner: "X" };
+    expect(requests).toHaveLength(3);
+    expect(requests[2].input.find((entry) => entry.type === "function_call_output")).toMatchObject({
+      output: JSON.stringify(result),
+    });
+    expect(requests[2].input.filter((entry) => entry.role === "user")).toHaveLength(1);
+    const completed = await exchange(threadB);
+    expect(completed.turns).toHaveLength(1);
+    expect(completed.turns[0].parts.find((part) => part.type === "tool")).toMatchObject({
+      result,
+    });
+    fireEvent.click(ui.getByRole("button", { name: "Explain React hooks" }));
+    await ui.findByRole("heading", { name: "React Hooks" });
+    expect(ui.queryByRole("button", { name: /^Square/ })).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: /Let.s play tic-tac-toe/ }));
+    await ui.findByText("X wins!");
+    await ui.findByText("X wins. Thanks for playing!");
+    expect(requests).toHaveLength(3);
+  });
+});
