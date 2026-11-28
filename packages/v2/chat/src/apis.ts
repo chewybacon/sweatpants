@@ -31,7 +31,7 @@ export function createChatModel<Y>(
   return composition.createApi<ChatModel<Y>>(name, driver);
 }
 
-/** Host sampling composes scoped model selection with an application inference driver.
+/** Host sampling composes scoped model selection with a stream-first inference driver.
  * No recording occurs here: invoke through a recorded domain exchange. Driver exceptions
  * propagate; expected middleware denials remain data. Returned provenance is checked. */
 export function createChatSampling<Y, Sample extends ChatLoopSample>(
@@ -40,18 +40,27 @@ export function createChatSampling<Y, Sample extends ChatLoopSample>(
   driver: ChatSamplingDriver<Y, Sample>,
 ): Api<ChatSampling<Y, Sample>, Y> {
   return composition.createApi<ChatSampling<Y, Sample>>(name, {
-    *sample(request) {
+    *stream(request) {
       const selected = structuredClone(yield* driver.model.select(structuredClone(request)));
       const identity = { id: selected.id, api: selected.api, provider: selected.provider };
-      const sample = yield* driver.sample(selected, structuredClone(request));
-      if (
-        sample.model.id !== identity.id ||
-        sample.model.api !== identity.api ||
-        sample.model.provider !== identity.provider
-      ) {
-        throw new Error("Sample differs from selected model");
-      }
-      return { ok: true, value: sample };
+      const source = yield* driver.stream(selected, structuredClone(request));
+      return {
+        *next() {
+          const item = yield* source.next();
+          if (!item.done) {
+            return item;
+          }
+          const sample = item.value;
+          if (
+            sample.model.id !== identity.id ||
+            sample.model.api !== identity.api ||
+            sample.model.provider !== identity.provider
+          ) {
+            throw new Error("Sample differs from selected model");
+          }
+          return { done: true as const, value: { ok: true as const, value: sample } };
+        },
+      };
     },
   });
 }

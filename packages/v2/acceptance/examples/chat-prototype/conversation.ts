@@ -219,20 +219,20 @@ export function createConversation<Y>(
         {
           loadLuaModule,
           sampling: {
-            *sample(request) {
-              return yield* runtime.composition.scoped(function* () {
-                const stream = yield* sampling.stream(request);
-                while (true) {
-                  const item = yield* stream.next();
-                  if (item.done) {
-                    return item.value;
+            *stream(request) {
+              const source = yield* sampling.stream(request);
+              return {
+                *next() {
+                  const item = yield* source.next();
+                  if (!item.done) {
+                    db.prepare(
+                      "INSERT INTO chat_previews VALUES (?, ?) ON CONFLICT(execution) DO UPDATE SET text = excluded.text",
+                    ).run(execution, item.value);
+                    changed();
                   }
-                  db.prepare(
-                    "INSERT INTO chat_previews VALUES (?, ?) ON CONFLICT(execution) DO UPDATE SET text = excluded.text",
-                  ).run(execution, item.value);
-                  changed();
-                }
-              });
+                  return item;
+                },
+              };
             },
           },
         },

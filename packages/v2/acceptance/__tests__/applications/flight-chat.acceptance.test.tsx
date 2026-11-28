@@ -18,6 +18,8 @@ import {
   createChatContext,
   createChatModel,
   createChatSampling,
+  drainSample,
+  singleSampleStream,
   type ChatInference,
   type ChatLoopResult,
 } from "@sweatpan.ts/chat";
@@ -182,24 +184,25 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       );
       const sampling = createChatSampling(runtime.composition, "flight-sampling", {
         model: models.operations,
-        *sample(model, request) {
-          const inference = yield* context.operations.prepare({
-            model,
-            history: request.history,
-            tools: request.tools,
-            options: { maxTokens: model.id === planner.id ? 512 : 100 },
-          });
-          return yield* runtime.composition.scoped(function* () {
-            const stream = yield* provider.operations.stream(inference);
-            while (true) {
-              const item = yield* stream.next();
-              if (item.done) {
-                return { model: inference.model, response: item.value };
+        stream: (model, request) =>
+          singleSampleStream(function* () {
+            const inference = yield* context.operations.prepare({
+              model,
+              history: request.history,
+              tools: request.tools,
+              options: { maxTokens: model.id === planner.id ? 512 : 100 },
+            });
+            return yield* runtime.composition.scoped(function* () {
+              const stream = yield* provider.operations.stream(inference);
+              while (true) {
+                const item = yield* stream.next();
+                if (item.done) {
+                  return { model: inference.model, response: item.value };
+                }
+                // Provider events are provisional, not accepted samples or tool results.
               }
-              // Provider events are provisional, not accepted samples or tool results.
-            }
-          });
-        },
+            });
+          }),
       });
       function bind() {
         const recovery = <R,>(
@@ -235,16 +238,18 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
                   },
                 });
                 // This is one application-owned inference, not recursion into the outer chat loop.
-                const sampled = yield* sampling.operations.sample({
-                  round: 0,
-                  tools: [],
-                  history: [
-                    {
-                      role: "user",
-                      content: `Give a brief travel tip for ${destination} airport.`,
-                    },
-                  ],
-                });
+                const sampled = yield* drainSample(
+                  sampling.operations.stream({
+                    round: 0,
+                    tools: [],
+                    history: [
+                      {
+                        role: "user",
+                        content: `Give a brief travel tip for ${destination} airport.`,
+                      },
+                    ],
+                  }),
+                );
                 if (!sampled.ok) {
                   throw new Error(sampled.error.message);
                 }

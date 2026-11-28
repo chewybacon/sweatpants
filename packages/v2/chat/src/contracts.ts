@@ -1,5 +1,6 @@
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Operation, Outcome } from "@standard-durability/core";
+import type { Stream } from "@sweatpan.ts/runtime";
 import type {
   ChatContent,
   ModelResponse,
@@ -167,16 +168,16 @@ export interface ChatModel<Y> {
   select(request: ChatLoopRequest): Operation<ModelInfo, Y>;
 }
 
-/** Host sampling boundary. Stream-producing providers remain underneath this complete-result operation. */
+/** Host sampling boundary. Stream-first: pull text deltas until the terminal Outcome.
+ * Use drainSample() when a caller only needs the final Outcome. Exceptions remain delivery failures. */
 export interface ChatSampling<Y, Sample extends ChatLoopSample = ChatLoopSample> {
-  /** Apply policy and return an accepted sample or expected denial. Exceptions remain delivery failures. */
-  sample(request: ChatLoopRequest): Operation<Outcome<Sample, ChatSamplingError>, Y>;
+  stream(request: ChatLoopRequest): Stream<string, Outcome<Sample, ChatSamplingError>, Y>;
 }
 
-/** Bind the model facade and complete inference driver once at the Host assembly boundary. */
+/** Bind the model facade and stream-first inference driver once at the Host assembly boundary. */
 export interface ChatSamplingDriver<Y, Sample extends ChatLoopSample = ChatLoopSample> {
   readonly model: ChatModel<Y>;
-  /** Prepare/count context and drain a provider stream using this selected configuration.
-   * Return matching model provenance; acquisition and cleanup remain driver-owned. */
-  sample(model: ModelInfo, request: ChatLoopRequest): Operation<Sample, Y>;
+  /** Prepare/count context and stream text deltas using this selected configuration,
+   * returning matching model provenance as the terminal value. */
+  stream(model: ModelInfo, request: ChatLoopRequest): Stream<string, Sample, Y>;
 }

@@ -9,7 +9,11 @@ import {
   defineChatProgram,
   type ChatConversationStore,
 } from "@sweatpan.ts/chat-host";
-import type { ChatHistoryMessage, ChatLoopResult } from "@sweatpan.ts/chat";
+import {
+  singleSampleStream,
+  type ChatHistoryMessage,
+  type ChatLoopResult,
+} from "@sweatpan.ts/chat";
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -71,27 +75,28 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             matches: isDeepStrictEqual,
             recovery: (options) => createRecovery(runtime.composition, options),
             sampling: {
-              *sample(request) {
-                samples++;
-                histories.push(request.history);
-                return {
-                  ok: true,
-                  value: {
-                    model: { id: "fixture", provider: "fixture", api: "scripted" },
-                    response: {
-                      message: {
-                        role: "assistant",
-                        content: [{ type: "text", text: "Hello back" }],
+              stream: (request) =>
+                singleSampleStream(function* () {
+                  samples++;
+                  histories.push(request.history);
+                  return {
+                    ok: true as const,
+                    value: {
+                      model: { id: "fixture", provider: "fixture", api: "scripted" },
+                      response: {
+                        message: {
+                          role: "assistant" as const,
+                          content: [{ type: "text" as const, text: "Hello back" }],
+                        },
+                        stopReason: "stop",
+                        usage: null,
+                        source: null,
+                        responseId: null,
+                        errorMessage: null,
                       },
-                      stopReason: "stop",
-                      usage: null,
-                      source: null,
-                      responseId: null,
-                      errorMessage: null,
                     },
-                  },
-                };
-              },
+                  };
+                }),
             },
           });
         },

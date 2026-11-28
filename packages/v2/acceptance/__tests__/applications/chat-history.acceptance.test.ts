@@ -14,7 +14,12 @@ import { createMemoryJournalStore } from "@sweatpan.ts/storage-memory";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
 import { createSqliteDatabaseRig } from "@sweatpan.ts/testing";
-import type { ChatHistoryMessage, ChatLoopResult, ChatLoopSample } from "@sweatpan.ts/chat";
+import {
+  singleSampleStream,
+  type ChatHistoryMessage,
+  type ChatLoopResult,
+  type ChatLoopSample,
+} from "@sweatpan.ts/chat";
 import type { ChatContent, ChatContentPart } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -161,95 +166,96 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           recovery,
           matches: isDeepStrictEqual,
           sampling: {
-            *sample(request) {
-              if (mode === "replay") {
-                throw new Error("Replay dispatched a model request");
-              }
-              expect(request.round).toBe(samples);
-              expect(request.history).toEqual(expected);
-              expect(request.tools).toEqual(definitions);
-              // A driver cannot mutate the retained cache through its request.
-              const round = samples++;
-              const sample: ChatLoopSample = {
-                model: { id: "fixture", provider: "fixture", api: "scripted" },
-                response: {
-                  message: {
-                    role: "assistant",
-                    content:
-                      round < 12
-                        ? [
-                            ...(round === 3
-                              ? [
-                                  {
-                                    type: "tool-call" as const,
-                                    toolCall: {
-                                      id: "unknown",
-                                      name: "missing",
-                                      input: null,
-                                      thoughtSignature: "original",
-                                    },
-                                  },
-                                  {
-                                    type: "tool-call" as const,
-                                    toolCall: {
-                                      id: "invalid",
-                                      name: "read",
-                                      input: "bad",
-                                      thoughtSignature: null,
-                                    },
-                                  },
-                                ]
-                              : []),
-                            {
-                              type: "tool-call",
-                              toolCall: {
-                                id: "call-" + round,
-                                name: "read",
-                                input: round,
-                                thoughtSignature: "retained-signature-" + round,
-                              },
-                            },
-                          ]
-                        : [{ type: "text", text: "Complete" }],
-                  },
-                  source: null,
-                  usage: null,
-                  stopReason: round < 12 ? "toolUse" : "stop",
-                  responseId: null,
-                  errorMessage: null,
-                },
-              };
-              expected.push({ ...structuredClone(sample.response.message), model: sample.model });
-              if (round < 12) {
-                if (round === 3) {
-                  expected.push(
-                    {
-                      role: "tool",
-                      toolCallId: "unknown",
-                      name: "missing",
-                      content: toolContent("unknown-tool", "original"),
-                      isError: true,
-                    },
-                    {
-                      role: "tool",
-                      toolCallId: "invalid",
-                      name: "read",
-                      content: toolContent("invalid-input", null),
-                      isError: true,
-                    },
-                  );
+            stream: (request) =>
+              singleSampleStream(function* () {
+                if (mode === "replay") {
+                  throw new Error("Replay dispatched a model request");
                 }
-                expected.push({
-                  role: "tool",
-                  toolCallId: "call-" + round,
-                  name: "read",
-                  content: toolContent({ round, detail }, "retained-signature-" + round),
-                  isError: false,
-                });
-              }
-              (request.history as ChatHistoryMessage[]).splice(0);
-              return { ok: true, value: sample };
-            },
+                expect(request.round).toBe(samples);
+                expect(request.history).toEqual(expected);
+                expect(request.tools).toEqual(definitions);
+                // A driver cannot mutate the retained cache through its request.
+                const round = samples++;
+                const sample: ChatLoopSample = {
+                  model: { id: "fixture", provider: "fixture", api: "scripted" },
+                  response: {
+                    message: {
+                      role: "assistant",
+                      content:
+                        round < 12
+                          ? [
+                              ...(round === 3
+                                ? [
+                                    {
+                                      type: "tool-call" as const,
+                                      toolCall: {
+                                        id: "unknown",
+                                        name: "missing",
+                                        input: null,
+                                        thoughtSignature: "original",
+                                      },
+                                    },
+                                    {
+                                      type: "tool-call" as const,
+                                      toolCall: {
+                                        id: "invalid",
+                                        name: "read",
+                                        input: "bad",
+                                        thoughtSignature: null,
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                type: "tool-call",
+                                toolCall: {
+                                  id: "call-" + round,
+                                  name: "read",
+                                  input: round,
+                                  thoughtSignature: "retained-signature-" + round,
+                                },
+                              },
+                            ]
+                          : [{ type: "text", text: "Complete" }],
+                    },
+                    source: null,
+                    usage: null,
+                    stopReason: round < 12 ? "toolUse" : "stop",
+                    responseId: null,
+                    errorMessage: null,
+                  },
+                };
+                expected.push({ ...structuredClone(sample.response.message), model: sample.model });
+                if (round < 12) {
+                  if (round === 3) {
+                    expected.push(
+                      {
+                        role: "tool",
+                        toolCallId: "unknown",
+                        name: "missing",
+                        content: toolContent("unknown-tool", "original"),
+                        isError: true,
+                      },
+                      {
+                        role: "tool",
+                        toolCallId: "invalid",
+                        name: "read",
+                        content: toolContent("invalid-input", null),
+                        isError: true,
+                      },
+                    );
+                  }
+                  expected.push({
+                    role: "tool",
+                    toolCallId: "call-" + round,
+                    name: "read",
+                    content: toolContent({ round, detail }, "retained-signature-" + round),
+                    isError: false,
+                  });
+                }
+                (request.history as ChatHistoryMessage[]).splice(0);
+                return { ok: true as const, value: sample };
+              }),
           },
         });
         if (mode === "start") {
@@ -426,39 +432,40 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       matches: isDeepStrictEqual,
       recovery: (options) => createRecovery(runtime.composition, options),
       sampling: {
-        *sample() {
-          const round = deliveries++;
-          return {
-            ok: true,
-            value: {
-              model: { id: "fixture", provider: "fixture", api: "scripted" },
-              response: {
-                message: {
-                  role: "assistant",
-                  content:
-                    round === 0
-                      ? [
-                          {
-                            type: "tool-call",
-                            toolCall: {
-                              id: "read-1",
-                              name: "read",
-                              input: null,
-                              thoughtSignature: null,
+        stream: () =>
+          singleSampleStream(function* () {
+            const round = deliveries++;
+            return {
+              ok: true as const,
+              value: {
+                model: { id: "fixture", provider: "fixture", api: "scripted" },
+                response: {
+                  message: {
+                    role: "assistant",
+                    content:
+                      round === 0
+                        ? [
+                            {
+                              type: "tool-call",
+                              toolCall: {
+                                id: "read-1",
+                                name: "read",
+                                input: null,
+                                thoughtSignature: null,
+                              },
                             },
-                          },
-                        ]
-                      : [{ type: "text", text: "Done" }],
+                          ]
+                        : [{ type: "text", text: "Done" }],
+                  },
+                  source: null,
+                  usage: null,
+                  stopReason: round === 0 ? "toolUse" : "stop",
+                  responseId: null,
+                  errorMessage: null,
                 },
-                source: null,
-                usage: null,
-                stopReason: round === 0 ? "toolUse" : "stop",
-                responseId: null,
-                errorMessage: null,
-              },
-            } satisfies ChatLoopSample,
-          };
-        },
+              } satisfies ChatLoopSample,
+            };
+          }),
       },
     });
     await runtime.start(function* () {
@@ -484,7 +491,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       matches: isDeepStrictEqual,
       recovery: (options) => createRecovery(runtime.composition, options),
       sampling: {
-        *sample() {
+        *stream() {
           throw Error("History dispatched sampling");
         },
       },
@@ -541,24 +548,31 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           },
         },
         sampling: {
-          *sample(request) {
-            expect(request.history).toEqual([...inherited, { role: "user", content: "Continue" }]);
-            deliveries++;
-            return {
-              ok: true,
-              value: {
-                model: { id: "fixture", provider: "fixture", api: "scripted" },
-                response: {
-                  message: { role: "assistant", content: [{ type: "text", text: "Complete" }] },
-                  source: null,
-                  usage: null,
-                  stopReason: "stop",
-                  responseId: null,
-                  errorMessage: null,
-                },
-              } satisfies ChatLoopSample,
-            };
-          },
+          stream: (request) =>
+            singleSampleStream(function* () {
+              expect(request.history).toEqual([
+                ...inherited,
+                { role: "user", content: "Continue" },
+              ]);
+              deliveries++;
+              return {
+                ok: true as const,
+                value: {
+                  model: { id: "fixture", provider: "fixture", api: "scripted" },
+                  response: {
+                    message: {
+                      role: "assistant" as const,
+                      content: [{ type: "text" as const, text: "Complete" }],
+                    },
+                    source: null,
+                    usage: null,
+                    stopReason: "stop",
+                    responseId: null,
+                    errorMessage: null,
+                  },
+                } satisfies ChatLoopSample,
+              };
+            }),
         },
       });
     }
@@ -634,7 +648,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           matches: isDeepStrictEqual,
           recovery: (options) => createRecovery(runtime.composition, options),
           sampling: {
-            *sample() {
+            *stream() {
               deliveries++;
               throw new Error("Provider delivery uncertain");
             },

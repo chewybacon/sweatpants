@@ -4,7 +4,7 @@ import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-s
 import { expect, it, onTestFinished } from "vitest";
 import type { Work } from "@standard-durability/core";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { ChatLoopRequest } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopRequest } from "@sweatpan.ts/chat";
 import { createActivationIntents } from "@sweatpan.ts/durable";
 import { createActivationReconciler } from "@sweatpan.ts/deployment";
 import type { ModelInfo, ModelResponse } from "@sweatpan.ts/providers";
@@ -123,22 +123,23 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  {
-                    id: `${id}:${request.round}`,
-                    token: JSON.stringify(request),
-                  },
-                  signal,
-                ),
-              );
-              // Scripted protocol peer supplies the typed fixture envelope; this is not a wire adapter.
-              return {
-                ok: true,
-                value: { model, response: JSON.parse(reply.body) as ModelResponse },
-              };
-            },
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    {
+                      id: `${id}:${request.round}`,
+                      token: JSON.stringify(request),
+                    },
+                    signal,
+                  ),
+                );
+                // Scripted protocol peer supplies the typed fixture envelope; this is not a wire adapter.
+                return {
+                  ok: true as const,
+                  value: { model, response: JSON.parse(reply.body) as ModelResponse },
+                };
+              }),
           },
         });
         return { journal, intents, chat };

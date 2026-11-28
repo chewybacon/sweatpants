@@ -1,42 +1,82 @@
+import type { Operation, Outcome } from "@standard-durability/core";
 import type { ModelInfo, ModelProvider } from "@sweatpan.ts/providers";
-import type { ChatSampling } from "./contracts.ts";
+import type { Stream } from "@sweatpan.ts/runtime";
+import type {
+  ChatLoopRequest,
+  ChatLoopSample,
+  ChatSampling,
+  ChatSamplingError,
+} from "./contracts.ts";
 import { prepareChatInference } from "./inference.ts";
 
-/** Adapt a provider stream to a durable chat sample. */
+/** Drain a stream-first ChatSampling call to its terminal Outcome, optionally observing deltas. */
+export function* drainSample<Y, Sample extends ChatLoopSample = ChatLoopSample>(
+  stream: Stream<string, Outcome<Sample, ChatSamplingError>, Y>,
+  onDelta?: (delta: string) => void,
+): Operation<Outcome<Sample, ChatSamplingError>, Y> {
+  const subscription = yield* stream;
+  while (true) {
+    const item = yield* subscription.next();
+    if (item.done) {
+      return item.value;
+    }
+    if (item.value) {
+      onDelta?.(item.value);
+    }
+  }
+}
+
+/** Lift a single-result sample operation into a Stream with no intermediate text deltas. */
+export function singleSampleStream<T, Y>(work: () => Operation<T, Y>): Stream<string, T, Y> {
+  return {
+    *[Symbol.iterator]() {
+      const value = yield* work();
+      return {
+        *next() {
+          return { done: true as const, value };
+        },
+      };
+    },
+  };
+}
+
+/** Stream-first provider sampling. Exposes pull-driven text deltas with the complete Outcome as Close. */
 export function createProviderChatSampling<Y>(
   model: ModelInfo,
   provider: ModelProvider<Y>,
-  onText: (snapshot: string) => void = () => {},
 ): ChatSampling<Y> {
   return {
-    *sample(request) {
-      const inference = prepareChatInference({
-        model,
-        history: request.history,
-        tools: request.tools,
-        options: {
-          toolChoice: request.tools.length ? "auto" : "none",
-          maxTokens: Math.min(model.maxOutputTokens ?? 2048, 2048),
+    stream(request: ChatLoopRequest) {
+      return {
+        *[Symbol.iterator]() {
+          const inference = prepareChatInference({
+            model,
+            history: request.history,
+            tools: request.tools,
+            options: {
+              toolChoice: request.tools.length ? "auto" : "none",
+              maxTokens: Math.min(model.maxOutputTokens ?? 2048, 2048),
+            },
+          });
+          const source = yield* provider.stream(inference.request);
+          return {
+            *next() {
+              while (true) {
+                const item = yield* source.next();
+                if (item.done) {
+                  return {
+                    done: true as const,
+                    value: { ok: true as const, value: { model, response: item.value } },
+                  };
+                }
+                if (item.value.type === "text-delta" && item.value.delta) {
+                  return { done: false as const, value: item.value.delta };
+                }
+              }
+            },
+          };
         },
-      });
-      // SDKs may reuse a mutable partial message across buffered events. Rebuild
-      // each text block from its event, not a partial that may already be ahead.
-      const blocks: string[] = [];
-      const stream = yield* provider.stream(inference.request);
-      while (true) {
-        const item = yield* stream.next();
-        if (item.done) {
-          return { ok: true, value: { model, response: item.value } };
-        }
-        const event = item.value;
-        if (event.type === "text-delta" || event.type === "text-end") {
-          blocks[event.contentIndex] =
-            event.type === "text-end"
-              ? event.content
-              : (blocks[event.contentIndex] ?? "") + event.delta;
-          onText(blocks.join(""));
-        }
-      }
+      };
     },
   };
 }

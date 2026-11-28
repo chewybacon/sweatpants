@@ -15,7 +15,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     let cleaned = false;
     const app = createApplication(runtime, database.database, {
       sampling: completedSampling(runtime, {
-        *sample() {
+        *stream() {
           yield* runtime.composition.ensure(function* () {
             cleaned = true;
           });

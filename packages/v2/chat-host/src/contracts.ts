@@ -70,6 +70,8 @@ export interface ChatProgramBinding<R, Y> {
     | undefined;
   readonly recovery: ChatRecoveryFactory<Y>;
   readonly sampling: ChatSampling<Y>;
+  /** Optional cumulative text observer for dispatched root samples. */
+  readonly onText?: (snapshot: string) => void;
   /** Prefix the projected history with immutable messages referenced by admission. */
   readonly historySource?: ChatHistorySource<Y>;
   readonly matches: (actual: CapabilityRequest, accepted: CapabilityRequest) => boolean;

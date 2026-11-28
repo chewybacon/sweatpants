@@ -1,7 +1,7 @@
 import { defineChatProgram, createChatToolBinding } from "@sweatpan.ts/chat-host";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
-import type { ChatLoopResult } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -502,20 +502,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           recovery,
           matches: isDeepStrictEqual,
           sampling: {
-            *sample(request) {
-              expect(request.tools.map((entry) => entry.name)).toEqual(["review_document"]);
-              modelInputs.push({ id, history: structuredClone(request.history) });
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send({ id: `${id}:${request.round}`, token: "model" }, signal),
-              );
-              return {
-                ok: true,
-                value: {
-                  model: { id: "planner", api: "scripted", provider: "scripted" },
-                  response: modelResponse(z.enum(["call", "done"]).parse(reply.body) === "call"),
-                },
-              };
-            },
+            stream: (request) =>
+              singleSampleStream(function* () {
+                expect(request.tools.map((entry) => entry.name)).toEqual(["review_document"]);
+                modelInputs.push({ id, history: structuredClone(request.history) });
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send({ id: `${id}:${request.round}`, token: "model" }, signal),
+                );
+                return {
+                  ok: true as const,
+                  value: {
+                    model: { id: "planner", api: "scripted", provider: "scripted" },
+                    response: modelResponse(z.enum(["call", "done"]).parse(reply.body) === "call"),
+                  },
+                };
+              }),
           },
         });
       }

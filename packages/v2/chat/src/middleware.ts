@@ -1,5 +1,5 @@
-import type { OperationMiddleware } from "@standard-durability/core";
-import type { ChatLoopSample, ChatSampling } from "./contracts.ts";
+import type { OperationMiddleware, Outcome } from "@standard-durability/core";
+import type { ChatLoopSample, ChatSampling, ChatSamplingError } from "./contracts.ts";
 
 /** Optional Host sampling middleware. Check before dispatch, then deny a final-round
  * tool batch before the Guest can invoke tools. Expected denials are returned as data;
@@ -13,26 +13,55 @@ export function limitChatRounds<Y, Sample extends ChatLoopSample = ChatLoopSampl
   if (!Number.isSafeInteger(maxRounds) || maxRounds < 1) {
     throw new Error("Invalid chat round limit");
   }
+  function completed(result: Outcome<Sample, ChatSamplingError>) {
+    return {
+      *next() {
+        return { done: true as const, value: result };
+      },
+    };
+  }
   return {
-    *sample([request], next) {
+    *stream([request], next) {
       if (!Number.isSafeInteger(request.round) || request.round < 0) {
-        return { ok: false, error: { code: "invalid-round", message: "Invalid chat round" } };
+        return completed({
+          ok: false,
+          error: { code: "invalid-round", message: "Invalid chat round" },
+        });
       }
       if (request.round >= maxRounds) {
-        return { ok: false, error: { code: "round-limit", message: "Chat round limit reached" } };
-      }
-      const result = yield* next(request);
-      if (
-        result.ok &&
-        request.round + 1 === maxRounds &&
-        result.value.response.message.content.some((part) => part.type === "tool-call")
-      ) {
-        return {
+        return completed({
           ok: false,
-          error: { code: "round-limit", message: "Chat round limit reached", sample: result.value },
-        };
+          error: { code: "round-limit", message: "Chat round limit reached" },
+        });
       }
-      return result;
+      const subscription = yield* next(request);
+      return {
+        *next() {
+          const item = yield* subscription.next();
+          if (!item.done) {
+            return item;
+          }
+          const result = item.value;
+          if (
+            result.ok &&
+            request.round + 1 === maxRounds &&
+            result.value.response.message.content.some((part) => part.type === "tool-call")
+          ) {
+            return {
+              done: true as const,
+              value: {
+                ok: false as const,
+                error: {
+                  code: "round-limit",
+                  message: "Chat round limit reached",
+                  sample: result.value,
+                },
+              },
+            };
+          }
+          return item;
+        },
+      };
     },
   };
 }

@@ -8,7 +8,7 @@ import { Chat, ChatProvider } from "../../examples/chat-prototype/ui.tsx";
 import { completedSampling } from "../../examples/yo-chat-sampling.ts";
 import { createSqliteDatabaseRig } from "@sweatpan.ts/testing";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ChatSampling } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import type { ModelInfo } from "@sweatpan.ts/providers";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -28,53 +28,54 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
     const database = createSqliteDatabaseRig();
     let samples = 0;
     const sampling: ChatSampling<Y> = {
-      *sample(request) {
-        samples++;
-        expect(request.tools.map((tool) => tool.name)).toEqual(["choose_flight"]);
-        if (samples === 2) {
-          const result = request.history.find((message) => message.role === "tool");
-          expect(JSON.parse(String(result?.content))).toMatchObject({
-            demo: true,
-            seat: "2B",
-            flight: { id: "flight-2" },
-          });
-        }
-        return {
-          ok: true,
-          value: {
-            model,
-            response: {
-              message: {
-                role: "assistant",
-                content:
-                  samples === 1
-                    ? [
-                        {
-                          type: "tool-call",
-                          toolCall: {
-                            id: "flight-call",
-                            name: "choose_flight",
-                            input: { destination: "LAX" },
-                            thoughtSignature: null,
+      stream: (request) =>
+        singleSampleStream(function* () {
+          samples++;
+          expect(request.tools.map((tool) => tool.name)).toEqual(["choose_flight"]);
+          if (samples === 2) {
+            const result = request.history.find((message) => message.role === "tool");
+            expect(JSON.parse(String(result?.content))).toMatchObject({
+              demo: true,
+              seat: "2B",
+              flight: { id: "flight-2" },
+            });
+          }
+          return {
+            ok: true as const,
+            value: {
+              model,
+              response: {
+                message: {
+                  role: "assistant",
+                  content:
+                    samples === 1
+                      ? [
+                          {
+                            type: "tool-call",
+                            toolCall: {
+                              id: "flight-call",
+                              name: "choose_flight",
+                              input: { destination: "LAX" },
+                              thoughtSignature: null,
+                            },
                           },
-                        },
-                      ]
-                    : [
-                        {
-                          type: "text",
-                          text: "Your demo selection is saved. No booking was made.",
-                        },
-                      ],
+                        ]
+                      : [
+                          {
+                            type: "text",
+                            text: "Your demo selection is saved. No booking was made.",
+                          },
+                        ],
+                },
+                source: null,
+                usage: null,
+                stopReason: null,
+                responseId: null,
+                errorMessage: null,
               },
-              source: null,
-              usage: null,
-              stopReason: null,
-              responseId: null,
-              errorMessage: null,
             },
-          },
-        };
-      },
+          };
+        }),
     };
     let app = createApplication(runtime, database.database, {
       sampling: completedSampling(runtime, sampling),

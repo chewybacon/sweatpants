@@ -10,7 +10,7 @@ export function createAcceptanceChatApp<Y>(
   runtime: Runtime<Y>,
   config: Pick<ChatAppConfig<Y>, "id" | "system" | "tools">,
   open: () => DatabaseSync,
-  sampling: (publish: (text: string) => void) => Promise<ChatSampling<Y>>,
+  sampling: () => Promise<ChatSampling<Y>>,
   setup?: ChatAppSetup<Y>,
 ) {
   return createChatApp(
@@ -27,8 +27,8 @@ export function createAcceptanceChatApp<Y>(
           serializer: v8Serializer,
         });
       },
-      *sampling(publish) {
-        return yield* runtime.fromPromise(() => sampling(publish));
+      *sampling() {
+        return yield* runtime.fromPromise(sampling);
       },
     },
     setup,

@@ -74,12 +74,12 @@ export function createChatApp<Y>(
       *execute(command, publishText) {
         // Resolve mutation credentials before opening storage or admitting a turn.
         let sampling: ChatSampling<Y> = {
-          *sample() {
+          *stream() {
             throw new Error("Read cannot sample");
           },
         };
         if (command !== null) {
-          sampling = yield* config.sampling(publishText);
+          sampling = yield* config.sampling();
         }
         const store = yield* config.openStore();
         const installers: ((effects: EffectCapabilities<Y>) => Operation<void, Y>)[] = [];
@@ -95,6 +95,7 @@ export function createChatApp<Y>(
             return agent.bind(runtime, program, {
               journal,
               sampling,
+              onText: publishText,
               *installEffects(effects) {
                 for (const installer of installers) {
                   yield* installer(effects);

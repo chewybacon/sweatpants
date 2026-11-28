@@ -58,11 +58,11 @@ export function createNodeChatApp(
           serializer: v8Serializer,
         });
       },
-      *sampling(publishText) {
+      *sampling() {
         const { model, provider } = yield* runtime.fromPromise(() =>
           createPiAiCatalogProvider(runtime, config.model, process.env.OPENAI_BASE_URL ?? null),
         );
-        return createProviderChatSampling(model, provider, publishText);
+        return createProviderChatSampling(model, provider);
       },
     },
     setup,

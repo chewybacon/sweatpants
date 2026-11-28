@@ -10,7 +10,7 @@ import { z } from "zod";
 import { expect, it, onTestFinished } from "vitest";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { defineAgent } from "@sweatpan.ts/agent";
-import { prepareChatInference, type ChatSampling } from "@sweatpan.ts/chat";
+import { prepareChatInference, singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import { defineChatProgram } from "@sweatpan.ts/chat-host";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import { installHostingMiddleware } from "@sweatpan.ts/hosting";
@@ -116,20 +116,21 @@ async function serve<Y>(runtime: Runtime<Y>, replies: (Call | null)[]) {
       streamSimple({ ...selected, api: "openai-completions" }, context, options),
   });
   const sampling: ChatSampling<Y> = {
-    *sample(request) {
-      const inference = prepareChatInference({
-        model: info,
-        history: request.history,
-        tools: request.tools,
-      });
-      const stream = yield* provider.stream(inference.request);
-      while (true) {
-        const item = yield* stream.next();
-        if (item.done) {
-          return { ok: true, value: { model: info, response: item.value } };
+    stream: (request) =>
+      singleSampleStream(function* () {
+        const inference = prepareChatInference({
+          model: info,
+          history: request.history,
+          tools: request.tools,
+        });
+        const stream = yield* provider.stream(inference.request);
+        while (true) {
+          const item = yield* stream.next();
+          if (item.done) {
+            return { ok: true as const, value: { model: info, response: item.value } };
+          }
         }
-      }
-    },
+      }),
   };
   return { sampling, bodies };
 }

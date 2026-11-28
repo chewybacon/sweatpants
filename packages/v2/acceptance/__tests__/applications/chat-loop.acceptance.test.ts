@@ -5,7 +5,9 @@ import {
   streamChat,
   createChatModel,
   createChatSampling,
+  drainSample,
   limitChatRounds,
+  singleSampleStream,
   type ChatLoopRequest,
   type ChatLoopSample,
   type ChatSamplingError,
@@ -200,37 +202,44 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             });
             const sampling = createChatSampling(runtime.composition, "loop-sampling", {
               model: models.operations,
-              *sample(selected, { round }) {
-                counts.samples++;
-                const value =
-                  round === 0
-                    ? {
-                        text: "Working",
-                        calls: [
-                          { id: "a1", name: "alpha", input: "first" },
-                          {
-                            id: mode === "duplicate" ? "a1" : "b1",
-                            name: mode === "unknown" ? "missing" : "beta",
-                            input: "approve",
-                          },
-                        ],
-                      }
-                    : round === 1
+              stream: (selected, { round }) =>
+                singleSampleStream(function* () {
+                  counts.samples++;
+                  const value =
+                    round === 0
                       ? {
-                          text: "More",
+                          text: "Working",
                           calls: [
-                            { id: mode === "reused" ? "a1" : "a2", name: "alpha", input: "second" },
+                            { id: "a1", name: "alpha", input: "first" },
+                            {
+                              id: mode === "duplicate" ? "a1" : "b1",
+                              name: mode === "unknown" ? "missing" : "beta",
+                              input: "approve",
+                            },
                           ],
                         }
-                      : { text: "Done", calls: [] };
-                return {
-                  model: mode === "wrong-model" ? { ...selected, id: "other" } : selected,
-                  response: response(value),
-                };
-              },
+                      : round === 1
+                        ? {
+                            text: "More",
+                            calls: [
+                              {
+                                id: mode === "reused" ? "a1" : "a2",
+                                name: "alpha",
+                                input: "second",
+                              },
+                            ],
+                          }
+                        : { text: "Done", calls: [] };
+                  return {
+                    model: mode === "wrong-model" ? { ...selected, id: "other" } : selected,
+                    response: response(value),
+                  };
+                }),
             });
             yield* sampling.around(limitChatRounds(maxRounds));
-            yield* effects.install(sample, sampling.operations.sample);
+            yield* effects.install(sample, (request) =>
+              drainSample(sampling.operations.stream(request)),
+            );
             yield* effects.install(alpha, function* (input) {
               counts.alpha++;
               if (mode === "delivery-error") {

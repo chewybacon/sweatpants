@@ -38,13 +38,13 @@ forEachRuntime((runtime) => {
         connections.push(db);
         return db;
       },
-      async (publish) => {
+      async () => {
         const { model, provider } = await createPiAiCatalogProvider(
           runtime,
           "openai/gpt-4o-mini",
           baseUrl,
         );
-        return createProviderChatSampling(model, provider, publish);
+        return createProviderChatSampling(model, provider);
       },
     );
     let lose = true;

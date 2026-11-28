@@ -6,7 +6,7 @@ import { createApplication } from "../../examples/chat-prototype/application.ts"
 import { createBrowserChat } from "../../examples/chat-prototype/transport.ts";
 import { Chat, ChatProvider } from "../../examples/chat-prototype/ui.tsx";
 import { createSqliteDatabaseRig, createLatch } from "@sweatpan.ts/testing";
-import type { ChatSampling } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import type { ModelInfo } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -26,44 +26,45 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
     const database = createSqliteDatabaseRig();
     let calls = 0;
     const sampling: ChatSampling<Y> = {
-      *sample(request) {
-        calls++;
-        expect(request.tools).toEqual([]);
-        if (calls === 2) {
-          expect(request.history.map((message) => message.role)).toEqual([
-            "user",
-            "assistant",
-            "user",
-          ]);
-          expect(request.history[1]).toMatchObject({
-            content: [{ type: "text", text: "Hello from v2" }],
-          });
-        }
-        return {
-          ok: true,
-          value: {
-            model,
-            response: {
-              message: {
-                role: "assistant",
-                content: [
-                  { type: "text", text: calls === 1 ? "Hello from v2" : "I remember hello" },
-                ],
+      stream: (request) =>
+        singleSampleStream(function* () {
+          calls++;
+          expect(request.tools).toEqual([]);
+          if (calls === 2) {
+            expect(request.history.map((message) => message.role)).toEqual([
+              "user",
+              "assistant",
+              "user",
+            ]);
+            expect(request.history[1]).toMatchObject({
+              content: [{ type: "text", text: "Hello from v2" }],
+            });
+          }
+          return {
+            ok: true,
+            value: {
+              model,
+              response: {
+                message: {
+                  role: "assistant",
+                  content: [
+                    { type: "text", text: calls === 1 ? "Hello from v2" : "I remember hello" },
+                  ],
+                },
+                source: {
+                  api: model.api,
+                  provider: model.provider,
+                  model: model.id,
+                  responseModel: null,
+                },
+                usage: null,
+                stopReason: "stop",
+                responseId: null,
+                errorMessage: null,
               },
-              source: {
-                api: model.api,
-                provider: model.provider,
-                model: model.id,
-                responseModel: null,
-              },
-              usage: null,
-              stopReason: "stop",
-              responseId: null,
-              errorMessage: null,
             },
-          },
-        };
-      },
+          };
+        }),
     };
     let app = createApplication(runtime, database.database, {
       sampling: completedSampling(runtime, sampling),
@@ -173,26 +174,27 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         const database = createSqliteDatabaseRig();
         let samples = 0;
         const sampling: ChatSampling<Y> = {
-          *sample() {
-            samples++;
-            return {
-              ok: true,
-              value: {
-                model,
-                response: {
-                  message: {
-                    role: "assistant",
-                    content: [{ type: "text", text: `Reply from ${label}` }],
+          stream: () =>
+            singleSampleStream(function* () {
+              samples++;
+              return {
+                ok: true as const,
+                value: {
+                  model,
+                  response: {
+                    message: {
+                      role: "assistant" as const,
+                      content: [{ type: "text" as const, text: `Reply from ${label}` }],
+                    },
+                    source: null,
+                    usage: null,
+                    stopReason: "stop",
+                    responseId: null,
+                    errorMessage: null,
                   },
-                  source: null,
-                  usage: null,
-                  stopReason: "stop",
-                  responseId: null,
-                  errorMessage: null,
                 },
-              },
-            };
-          },
+              };
+            }),
         };
         const app = createApplication(runtime, database.database, {
           sampling: completedSampling(runtime, sampling),
@@ -295,7 +297,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       const release = createLatch<void>();
       let cleaned = false;
       const sampling: ChatSampling<Y> = {
-        *sample() {
+        *stream() {
           yield* runtime.composition.ensure(function* () {
             cleaned = true;
           });

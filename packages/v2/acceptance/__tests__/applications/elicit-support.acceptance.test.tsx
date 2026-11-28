@@ -7,7 +7,7 @@ import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import type { Work } from "@standard-durability/core";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { ChatLoopResult } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
 import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/chat-host";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
@@ -282,40 +282,43 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
           recovery,
           matches: isDeepStrictEqual,
           sampling: {
-            *sample(request) {
-              samples++;
-              expect(request.tools.map((definition) => definition.name)).toEqual(["choose_flight"]);
-              return {
-                ok: true,
-                value: {
-                  model,
-                  response: {
-                    message: {
-                      role: "assistant",
-                      content:
-                        request.round === 0
-                          ? [
-                              {
-                                type: "tool-call",
-                                toolCall: {
-                                  id: "booking",
-                                  name: "choose_flight",
-                                  input: { destination: "LAX" },
-                                  thoughtSignature: null,
+            stream: (request) =>
+              singleSampleStream(function* () {
+                samples++;
+                expect(request.tools.map((definition) => definition.name)).toEqual([
+                  "choose_flight",
+                ]);
+                return {
+                  ok: true as const,
+                  value: {
+                    model,
+                    response: {
+                      message: {
+                        role: "assistant" as const,
+                        content:
+                          request.round === 0
+                            ? [
+                                {
+                                  type: "tool-call" as const,
+                                  toolCall: {
+                                    id: "booking",
+                                    name: "choose_flight",
+                                    input: { destination: "LAX" },
+                                    thoughtSignature: null,
+                                  },
                                 },
-                              },
-                            ]
-                          : [{ type: "text", text: "Booked" }],
+                              ]
+                            : [{ type: "text" as const, text: "Booked" }],
+                      },
+                      source: null,
+                      usage: null,
+                      stopReason: null,
+                      responseId: null,
+                      errorMessage: null,
                     },
-                    source: null,
-                    usage: null,
-                    stopReason: null,
-                    responseId: null,
-                    errorMessage: null,
                   },
-                },
-              };
-            },
+                };
+              }),
           },
         });
       }

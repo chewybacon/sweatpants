@@ -8,6 +8,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
+import { singleSampleStream } from "@sweatpan.ts/chat";
 import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -31,36 +32,37 @@ forEachRuntime((runtime) => {
         return db;
       },
       async () => ({
-        *sample(request) {
-          samples++;
-          return {
-            ok: true,
-            value: {
-              model: { id: "scripted", api: "scripted", provider: "scripted" },
-              response: {
-                message: {
-                  role: "assistant",
-                  content: request.history.some((entry) => entry.role === "tool")
-                    ? [{ type: "text", text: "Both selections accepted" }]
-                    : ["first", "second"].map((id) => ({
-                        type: "tool-call" as const,
-                        toolCall: {
-                          id,
-                          name: "pick_card",
-                          input: { count: 1 },
-                          thoughtSignature: null,
-                        },
-                      })),
+        stream: (request) =>
+          singleSampleStream(function* () {
+            samples++;
+            return {
+              ok: true as const,
+              value: {
+                model: { id: "scripted", api: "scripted", provider: "scripted" },
+                response: {
+                  message: {
+                    role: "assistant" as const,
+                    content: request.history.some((entry) => entry.role === "tool")
+                      ? [{ type: "text" as const, text: "Both selections accepted" }]
+                      : ["first", "second"].map((id) => ({
+                          type: "tool-call" as const,
+                          toolCall: {
+                            id,
+                            name: "pick_card",
+                            input: { count: 1 },
+                            thoughtSignature: null,
+                          },
+                        })),
+                  },
+                  source: null,
+                  usage: null,
+                  stopReason: null,
+                  responseId: null,
+                  errorMessage: null,
                 },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
               },
-            },
-          };
-        },
+            };
+          }),
       }),
       setupCardChat,
     );

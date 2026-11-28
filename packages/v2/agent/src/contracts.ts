@@ -55,7 +55,7 @@ export interface ChatAppConfig<Y> {
   readonly system: string;
   readonly tools: readonly AgentToolEntry[];
   readonly openStore: () => Operation<ChatConversationStore<Y>, Y>;
-  readonly sampling: (publishText: (snapshot: string) => void) => Operation<ChatSampling<Y>, Y>;
+  readonly sampling: () => Operation<ChatSampling<Y>, Y>;
 }
 
 /** Run-local assembly hooks, applied before command acceptance or execution. */

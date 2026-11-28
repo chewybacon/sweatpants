@@ -48,46 +48,57 @@ forEachRuntime((runtime) => {
       runtime,
       flightChatConfig,
       open,
-      async (publish) => ({
-        *sample(request) {
-          requests.push(structuredClone(request));
-          const result = [...request.history].reverse().find((entry) => entry.role === "tool");
-          const nested = request.tools.length === 0;
-          if (nested) {
-            deliveries.tip++;
-          }
-          const text = nested
-            ? "Take the airport train into the city."
-            : `Your itinerary: ${result?.content}`;
-          const content: ModelResponse["message"]["content"] =
-            !nested && !result
-              ? [
-                  {
-                    type: "tool-call",
-                    toolCall: {
-                      id: "flight-call",
-                      name: "book_flight",
-                      input: { from: "NYC", destination: "Los Angeles" },
-                      thoughtSignature: null,
-                    },
-                  },
-                ]
-              : [{ type: "text", text }];
-          if (nested || result) {
-            publish(text);
-          }
+      async () => ({
+        stream(request) {
           return {
-            ok: true as const,
-            value: {
-              model: { id: "scripted", api: "scripted", provider: "scripted" },
-              response: {
-                message: { role: "assistant" as const, content },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
-              },
+            *[Symbol.iterator]() {
+              requests.push(structuredClone(request));
+              const result = [...request.history].reverse().find((entry) => entry.role === "tool");
+              const nested = request.tools.length === 0;
+              if (nested) {
+                deliveries.tip++;
+              }
+              const text = nested
+                ? "Take the airport train into the city."
+                : `Your itinerary: ${result?.content}`;
+              const content: ModelResponse["message"]["content"] =
+                !nested && !result
+                  ? [
+                      {
+                        type: "tool-call",
+                        toolCall: {
+                          id: "flight-call",
+                          name: "book_flight",
+                          input: { from: "NYC", destination: "Los Angeles" },
+                          thoughtSignature: null,
+                        },
+                      },
+                    ]
+                  : [{ type: "text", text }];
+              const chunks = nested || result ? [text] : [];
+              const value = {
+                ok: true as const,
+                value: {
+                  model: { id: "scripted", api: "scripted", provider: "scripted" },
+                  response: {
+                    message: { role: "assistant" as const, content },
+                    source: null,
+                    usage: null,
+                    stopReason: null,
+                    responseId: null,
+                    errorMessage: null,
+                  },
+                },
+              };
+              let index = 0;
+              return {
+                *next() {
+                  if (index < chunks.length) {
+                    return { done: false as const, value: chunks[index++]! };
+                  }
+                  return { done: true as const, value };
+                },
+              };
             },
           };
         },

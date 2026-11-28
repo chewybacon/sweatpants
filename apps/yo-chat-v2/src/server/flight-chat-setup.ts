@@ -1,4 +1,4 @@
-import type { ChatAppSetupContext } from "@sweatpan.ts/agent";
+import { drainSample, type ChatAppSetupContext } from "@sweatpan.ts/agent";
 import {
   searchFlights,
   loadSeats,
@@ -33,13 +33,18 @@ export function createFlightChatSetup(
         return { ok: true, value: services.ticket() };
       });
       yield* effects.install(travelTip, function* ({ destination }) {
-        const result = yield* sampling.sample({
-          round: 0,
-          tools: [],
-          history: [
-            { role: "user", content: `Give one brief travel tip for arriving in ${destination}.` },
-          ],
-        });
+        const result = yield* drainSample(
+          sampling.stream({
+            round: 0,
+            tools: [],
+            history: [
+              {
+                role: "user",
+                content: `Give one brief travel tip for arriving in ${destination}.`,
+              },
+            ],
+          }),
+        );
         if (!result.ok) {
           throw new Error("Travel tip sampling failed");
         }

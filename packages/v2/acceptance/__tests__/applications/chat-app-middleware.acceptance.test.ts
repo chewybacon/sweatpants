@@ -8,7 +8,7 @@ import { z } from "zod";
 import { defineAgent } from "@sweatpan.ts/agent";
 import { defineEffect } from "@sweatpan.ts/core";
 import { defineTool } from "@sweatpan.ts/tools";
-import type { ChatLoopRequest } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopRequest } from "@sweatpan.ts/chat";
 import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
 import { EventSchemas } from "@ag-ui/core/schemas";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
@@ -79,38 +79,39 @@ forEachRuntime((runtime) => {
         return db;
       },
       async () => ({
-        *sample(request) {
-          requests.push(structuredClone(request));
-          return {
-            ok: true as const,
-            value: {
-              model: { id: "scripted", api: "scripted", provider: "scripted" },
-              response: {
-                message: {
-                  role: "assistant" as const,
-                  content: request.history.some((entry) => entry.role === "tool")
-                    ? [{ type: "text" as const, text: "Review complete" }]
-                    : [
-                        {
-                          type: "tool-call" as const,
-                          toolCall: {
-                            id: "review-call",
-                            name: "review_item",
-                            input: {},
-                            thoughtSignature: null,
+        stream: (request) =>
+          singleSampleStream(function* () {
+            requests.push(structuredClone(request));
+            return {
+              ok: true as const,
+              value: {
+                model: { id: "scripted", api: "scripted", provider: "scripted" },
+                response: {
+                  message: {
+                    role: "assistant" as const,
+                    content: request.history.some((entry) => entry.role === "tool")
+                      ? [{ type: "text" as const, text: "Review complete" }]
+                      : [
+                          {
+                            type: "tool-call" as const,
+                            toolCall: {
+                              id: "review-call",
+                              name: "review_item",
+                              input: {},
+                              thoughtSignature: null,
+                            },
                           },
-                        },
-                      ],
+                        ],
+                  },
+                  source: null,
+                  usage: null,
+                  stopReason: null,
+                  responseId: null,
+                  errorMessage: null,
                 },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
               },
-            },
-          };
-        },
+            };
+          }),
       }),
       function* ({ conversation }) {
         yield* conversation.around({

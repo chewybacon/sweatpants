@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished } from "vitest";
-import { createProviderChatSampling } from "@sweatpan.ts/chat";
+import { createProviderChatSampling, drainSample } from "@sweatpan.ts/chat";
 import {
   describePiAiModel,
   createPiAiProvider,
@@ -316,19 +316,28 @@ forEachRuntime((runtime) => {
     const provider = createPiAiProvider(runtime, { model, stream: peer.stream });
     const snapshots: string[] = [];
     const task = runtime.start(function* () {
-      const sampling = createProviderChatSampling(describePiAiModel(model), provider, (snapshot) =>
-        snapshots.push(snapshot),
-      );
-      const result = yield* sampling.sample({
+      const sampling = createProviderChatSampling(describePiAiModel(model), provider);
+      const sub = yield* sampling.stream({
         round: 0,
         history: [{ role: "user", content: "Explain hooks" }],
         tools: request.context.tools,
       });
-      const silent = yield* createProviderChatSampling(describePiAiModel(model), provider).sample({
-        round: 0,
-        history: [{ role: "user", content: "Explain hooks" }],
-        tools: [],
-      });
+      let result;
+      while (true) {
+        const item = yield* sub.next();
+        if (item.done) {
+          result = item.value;
+          break;
+        }
+        snapshots.push(item.value);
+      }
+      const silent = yield* drainSample(
+        createProviderChatSampling(describePiAiModel(model), provider).stream({
+          round: 0,
+          history: [{ role: "user", content: "Explain hooks" }],
+          tools: [],
+        }),
+      );
       return { result, silent };
     });
     onTestFinished(() => task.cancel());
@@ -338,7 +347,7 @@ forEachRuntime((runtime) => {
       value: { response: { message: { content: [{ type: "text", text: "React hooks" }] } } },
     });
     expect(result.silent.ok).toBe(true);
-    expect(snapshots).toEqual(["React ", "React hooks", "React hooks"]);
+    expect(snapshots).toEqual(["React ", "hooks"]);
     expect(peer.requests[0].options).toMatchObject({ toolChoice: "auto", maxTokens: 1024 });
     expect(peer.requests[1].options).toMatchObject({ toolChoice: "none", maxTokens: 1024 });
     expect(peer.released).toBe(2);

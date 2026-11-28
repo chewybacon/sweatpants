@@ -33,43 +33,57 @@ forEachRuntime((runtime) => {
         connections.push(db);
         return db;
       },
-      async (publish) =>
+      async () =>
         ({
-          *sample(request) {
-            requests.push(structuredClone(request));
-            const userCount = request.history.filter((entry) => entry.role === "user").length;
-            const result = [...request.history].reverse().find((entry) => entry.role === "tool");
-            const text =
-              userCount > 1 ? `I remember: ${result?.content}` : `You chose: ${result?.content}`;
-            const content: ModelResponse["message"]["content"] = !result
-              ? [
-                  {
-                    type: "tool-call",
-                    toolCall: {
-                      id: "card-call",
-                      name: "pick_card",
-                      input: { count: 3 },
-                      thoughtSignature: null,
+          stream(request) {
+            return {
+              *[Symbol.iterator]() {
+                requests.push(structuredClone(request));
+                const userCount = request.history.filter((entry) => entry.role === "user").length;
+                const result = [...request.history]
+                  .reverse()
+                  .find((entry) => entry.role === "tool");
+                const text =
+                  userCount > 1
+                    ? `I remember: ${result?.content}`
+                    : `You chose: ${result?.content}`;
+                const content: ModelResponse["message"]["content"] = !result
+                  ? [
+                      {
+                        type: "tool-call",
+                        toolCall: {
+                          id: "card-call",
+                          name: "pick_card",
+                          input: { count: 3 },
+                          thoughtSignature: null,
+                        },
+                      },
+                    ]
+                  : [{ type: "text", text }];
+                const chunks = result ? [text.slice(0, 12), text.slice(12)] : [];
+                const value = {
+                  ok: true as const,
+                  value: {
+                    model: { id: "scripted", api: "scripted", provider: "scripted" },
+                    response: {
+                      message: { role: "assistant" as const, content },
+                      source: null,
+                      usage: null,
+                      stopReason: null,
+                      responseId: null,
+                      errorMessage: null,
                     },
                   },
-                ]
-              : [{ type: "text", text }];
-            if (result) {
-              publish(text.slice(0, 12));
-              publish(text);
-            }
-            return {
-              ok: true,
-              value: {
-                model: { id: "scripted", api: "scripted", provider: "scripted" },
-                response: {
-                  message: { role: "assistant", content },
-                  source: null,
-                  usage: null,
-                  stopReason: null,
-                  responseId: null,
-                  errorMessage: null,
-                },
+                };
+                let index = 0;
+                return {
+                  *next() {
+                    if (index < chunks.length) {
+                      return { done: false as const, value: chunks[index++]! };
+                    }
+                    return { done: true as const, value };
+                  },
+                };
               },
             };
           },
@@ -219,27 +233,45 @@ forEachRuntime((runtime) => {
       runtime,
       cardChatConfig,
       open,
-      async (publish) => ({
-        *sample() {
-          calls++;
-          publish("Hello");
-          yield* runtime.fromPromise(() => ready);
-          publish("Hello world");
+      async () => ({
+        stream() {
           return {
-            ok: true as const,
-            value: {
-              model: { id: "scripted", api: "scripted", provider: "scripted" },
-              response: {
-                message: {
-                  role: "assistant" as const,
-                  content: [{ type: "text" as const, text: "Hello world" }],
+            *[Symbol.iterator]() {
+              calls++;
+              let step = 0;
+              return {
+                *next() {
+                  if (step === 0) {
+                    step = 1;
+                    return { done: false as const, value: "Hello" };
+                  }
+                  if (step === 1) {
+                    step = 2;
+                    yield* runtime.fromPromise(() => ready);
+                    return { done: false as const, value: " world" };
+                  }
+                  return {
+                    done: true as const,
+                    value: {
+                      ok: true as const,
+                      value: {
+                        model: { id: "scripted", api: "scripted", provider: "scripted" },
+                        response: {
+                          message: {
+                            role: "assistant" as const,
+                            content: [{ type: "text" as const, text: "Hello world" }],
+                          },
+                          source: null,
+                          usage: null,
+                          stopReason: null,
+                          responseId: null,
+                          errorMessage: null,
+                        },
+                      },
+                    },
+                  };
                 },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
-              },
+              };
             },
           };
         },
@@ -368,7 +400,7 @@ forEachRuntime((runtime) => {
   it(`${runtime.name}: the HTTP owner joins interruption without logically cancelling the turn`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "card-request-owner-"));
     const connections: DatabaseSync[] = [];
-    let latePublish: ((text: string) => void) | undefined;
+    let aborted = false;
     const { handlers } = createAcceptanceChatApp(
       runtime,
       cardChatConfig,
@@ -377,23 +409,40 @@ forEachRuntime((runtime) => {
         connections.push(db);
         return db;
       },
-      async (publish) => {
-        latePublish = publish;
-        return {
-          *sample() {
-            publish("Working");
-            return yield* runtime.fromPromise<never>(
-              (signal) =>
-                new Promise((_, reject) => {
-                  signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-                  if (signal.aborted) {
-                    reject(signal.reason);
+      async () => ({
+        stream() {
+          return {
+            *[Symbol.iterator]() {
+              let sent = false;
+              return {
+                *next() {
+                  if (!sent) {
+                    sent = true;
+                    return { done: false as const, value: "Working" };
                   }
-                }),
-            );
-          },
-        };
-      },
+                  return yield* runtime.fromPromise<never>(
+                    (signal) =>
+                      new Promise((_, reject) => {
+                        signal.addEventListener(
+                          "abort",
+                          () => {
+                            aborted = true;
+                            reject(signal.reason);
+                          },
+                          { once: true },
+                        );
+                        if (signal.aborted) {
+                          aborted = true;
+                          reject(signal.reason);
+                        }
+                      }),
+                  );
+                },
+              };
+            },
+          };
+        },
+      }),
     );
     const response = await handlers.POST({
       request: new Request("http://localhost/api/card-chat/interruption", {
@@ -427,7 +476,7 @@ forEachRuntime((runtime) => {
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();
     }
-    expect(() => latePublish?.("Late provider callback")).not.toThrow();
+    expect(aborted).toBe(true);
     const reopened = await handlers.GET({
       request: new Request("http://localhost/api/card-chat/interruption"),
       params: { thread: "interruption" },

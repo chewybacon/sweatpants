@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createNodeChatApp } from "@sweatpan.ts/agent/node";
-import { createProviderChatSampling } from "@sweatpan.ts/chat";
+import { createProviderChatSampling, drainSample } from "@sweatpan.ts/chat";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -20,19 +20,20 @@ forEachRuntime((runtime) => {
       "openai/gpt-4o-mini",
       server.baseUrl,
     );
-    const snapshots: string[] = [];
-    const sampling = createProviderChatSampling(model, provider, (snapshot) =>
-      snapshots.push(snapshot),
-    );
+    const deltas: string[] = [];
+    const sampling = createProviderChatSampling(model, provider);
     const result = await runtime.start(() =>
-      sampling.sample({
-        round: 0,
-        history: [{ role: "user", content: "Explain hooks" }],
-        tools: [],
-      }),
+      drainSample(
+        sampling.stream({
+          round: 0,
+          history: [{ role: "user", content: "Explain hooks" }],
+          tools: [],
+        }),
+        (delta) => deltas.push(delta),
+      ),
     ).result;
     expect(result.ok).toBe(true);
-    expect(snapshots).toEqual(["React ", "React hooks", "React hooks"]);
+    expect(deltas).toEqual(["React ", "hooks"]);
     expect(server.requests).toMatchObject([{ model: "gpt-4o-mini", max_output_tokens: 2048 }]);
   });
 });

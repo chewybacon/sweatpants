@@ -29,7 +29,9 @@ import {
   type ChatSamplingError,
   createChatModel,
   createChatSampling,
+  drainSample,
   limitChatRounds,
+  singleSampleStream,
   type ChatInference,
   runChat,
   type ModelSelection,
@@ -560,45 +562,48 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 });
                 const sampling = createChatSampling(runtime.composition, "chat-sampling", {
                   model: models.operations,
-                  *sample(model, input) {
-                    const prepared = yield* context.operations.prepare({
-                      ...input,
-                      model,
-                      foreignReasoning: "omit",
-                    });
-                    const count = yield* counter.operations.count(model, prepared.request);
-                    if (model.maxOutputTokens === null) {
-                      throw new Error("Model output budget unavailable");
-                    }
-                    if (!measureContextBudget(model, count, model.maxOutputTokens).fits) {
-                      throw new Error("Context budget exceeded");
-                    }
-                    return yield* runtime.composition.scoped(function* () {
-                      const subscription = yield* provider.operations.stream(prepared);
-                      while (true) {
-                        const next = yield* subscription.next();
-                        if (next.done) {
-                          if (next.value.errorMessage) {
-                            throw new Error(next.value.errorMessage);
-                          }
-                          return {
-                            model: prepared.model,
-                            prepared: inferenceSchema.parse(prepared),
-                            count,
-                            response: responseDataSchema.parse(next.value),
-                          };
-                        }
-                        if (next.value.type === "error") {
-                          throw new Error("Provider error event");
-                        }
-                        events.push(next.value);
-                        emit(next.value);
+                  stream: (model, input) =>
+                    singleSampleStream(function* () {
+                      const prepared = yield* context.operations.prepare({
+                        ...input,
+                        model,
+                        foreignReasoning: "omit",
+                      });
+                      const count = yield* counter.operations.count(model, prepared.request);
+                      if (model.maxOutputTokens === null) {
+                        throw new Error("Model output budget unavailable");
                       }
-                    });
-                  },
+                      if (!measureContextBudget(model, count, model.maxOutputTokens).fits) {
+                        throw new Error("Context budget exceeded");
+                      }
+                      return yield* runtime.composition.scoped(function* () {
+                        const subscription = yield* provider.operations.stream(prepared);
+                        while (true) {
+                          const next = yield* subscription.next();
+                          if (next.done) {
+                            if (next.value.errorMessage) {
+                              throw new Error(next.value.errorMessage);
+                            }
+                            return {
+                              model: prepared.model,
+                              prepared: inferenceSchema.parse(prepared),
+                              count,
+                              response: responseDataSchema.parse(next.value),
+                            };
+                          }
+                          if (next.value.type === "error") {
+                            throw new Error("Provider error event");
+                          }
+                          events.push(next.value);
+                          emit(next.value);
+                        }
+                      });
+                    }),
                 });
                 yield* sampling.around(limitChatRounds(4));
-                yield* effects.install(selectedSample, sampling.operations.sample);
+                yield* effects.install(selectedSample, (req) =>
+                  drainSample(sampling.operations.stream(req)),
+                );
                 const recovery = createHostedRecovery<
                   string,
                   CapabilityRequest,
@@ -2297,27 +2302,28 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  { id: `sample-${request.round}`, token: JSON.stringify(request) },
-                  signal,
-                ),
-              );
-              if (scenario === "denied") {
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    { id: `sample-${request.round}`, token: JSON.stringify(request) },
+                    signal,
+                  ),
+                );
+                if (scenario === "denied") {
+                  return {
+                    ok: false as const,
+                    error: { code: "budget", message: "Sampling budget exhausted" },
+                  };
+                }
                 return {
-                  ok: false,
-                  error: { code: "budget", message: "Sampling budget exhausted" },
+                  ok: true as const,
+                  value: {
+                    model: scenario === "invalid-sample" ? { ...planner, id: "" } : planner,
+                    response: responseDataSchema.parse(JSON.parse(reply.body)),
+                  },
                 };
-              }
-              return {
-                ok: true,
-                value: {
-                  model: scenario === "invalid-sample" ? { ...planner, id: "" } : planner,
-                  response: responseDataSchema.parse(JSON.parse(reply.body)),
-                },
-              };
-            },
+              }),
           },
         });
       }
@@ -2514,24 +2520,25 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  {
-                    id: `conversation-model-${peer.requests.length}`,
-                    token: JSON.stringify(request),
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    {
+                      id: `conversation-model-${peer.requests.length}`,
+                      token: JSON.stringify(request),
+                    },
+                    signal,
+                  ),
+                );
+                return {
+                  ok: true as const,
+                  value: {
+                    model: planner,
+                    response: responseDataSchema.parse(JSON.parse(reply.body)),
                   },
-                  signal,
-                ),
-              );
-              return {
-                ok: true,
-                value: {
-                  model: planner,
-                  response: responseDataSchema.parse(JSON.parse(reply.body)),
-                },
-              };
-            },
+                };
+              }),
           },
         },
         function* () {

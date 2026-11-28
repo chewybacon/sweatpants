@@ -1,6 +1,11 @@
 import { defineEffect } from "@sweatpan.ts/core";
 import { createScopedGuest } from "@sweatpan.ts/execution";
-import { runChat, type ChatHistoryMessage, type ChatLoopRequest } from "@sweatpan.ts/chat";
+import {
+  drainSample,
+  runChat,
+  type ChatHistoryMessage,
+  type ChatLoopRequest,
+} from "@sweatpan.ts/chat";
 import { createChatExecution } from "./execution.ts";
 import { createHistoryFingerprint, createRecordedHistory } from "./history.ts";
 import {
@@ -178,7 +183,16 @@ export function defineChatProgram<R>(options: ChatProgramOptions<R>): ChatProgra
             }
             const value = prepared.value;
             prepared = undefined;
-            return yield* binding.sampling.sample(value);
+            let text = "";
+            return yield* drainSample(
+              binding.sampling.stream(value),
+              binding.onText
+                ? (delta) => {
+                    text += delta;
+                    binding.onText!(text);
+                  }
+                : undefined,
+            );
           });
           if (binding.configure) {
             yield* binding.configure(host);

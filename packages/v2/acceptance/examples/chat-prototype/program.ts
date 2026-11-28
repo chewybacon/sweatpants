@@ -138,9 +138,9 @@ export function bindTurn<Y>(
     tools: code ? [code, ...flightBindings] : flightBindings,
     sampling: code
       ? {
-          *sample(request) {
+          *stream(request) {
             const description = yield* code.describe();
-            return yield* dependencies.sampling.sample({
+            return yield* dependencies.sampling.stream({
               ...request,
               tools: [{ ...code.definition, description }],
             });

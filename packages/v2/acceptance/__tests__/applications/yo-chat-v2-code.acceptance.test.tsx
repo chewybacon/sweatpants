@@ -10,7 +10,7 @@ import { Chat, ChatProvider } from "../../examples/chat-prototype/ui.tsx";
 import { completedSampling } from "../../examples/yo-chat-sampling.ts";
 import { createSqliteDatabaseRig } from "@sweatpan.ts/testing";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ChatSampling } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import type { ModelInfo } from "@sweatpan.ts/providers";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -41,69 +41,70 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         ).then((bytes) => WebAssembly.compile(bytes));
       let samples = 0;
       const sampling: ChatSampling<Y> = {
-        *sample(request) {
-          samples++;
-          expect(request.tools.map((tool) => tool.name)).toEqual(["run_lua"]);
-          expect(request.tools[0]!.description).toContain("choose_flight");
-          const results = request.history.filter((message) => message.role === "tool");
-          if (samples === 2) {
-            expect(JSON.parse(String(results.at(-1)?.content)).status).toBe("invalid");
-          }
-          if (samples === 3) {
-            expect(JSON.parse(String(results.at(-1)?.content)).status).toBe("valid");
-          }
-          if (samples === 4) {
-            const result = results.at(-1);
-            if (cleanup) {
-              expect(JSON.parse(String(result?.content))).toMatchObject({ status: "failed" });
-            } else {
-              expect(JSON.parse(String(result?.content)).value).toMatchObject({
-                demo: true,
-                seat: "2B",
-                flight: { id: "flight-2" },
-              });
+        stream: (request) =>
+          singleSampleStream(function* () {
+            samples++;
+            expect(request.tools.map((tool) => tool.name)).toEqual(["run_lua"]);
+            expect(request.tools[0]!.description).toContain("choose_flight");
+            const results = request.history.filter((message) => message.role === "tool");
+            if (samples === 2) {
+              expect(JSON.parse(String(results.at(-1)?.content)).status).toBe("invalid");
             }
-          }
-          return {
-            ok: true,
-            value: {
-              model,
-              response: {
-                message: {
-                  role: "assistant",
-                  content:
-                    samples <= 3
-                      ? [
-                          {
-                            type: "tool-call",
-                            toolCall: {
-                              id: `code-call-${samples}`,
-                              name: "run_lua",
-                              input: {
-                                source: samples === 1 ? "local =" : source,
-                                input: { destination: "LAX" },
-                                validateOnly: samples === 2,
+            if (samples === 3) {
+              expect(JSON.parse(String(results.at(-1)?.content)).status).toBe("valid");
+            }
+            if (samples === 4) {
+              const result = results.at(-1);
+              if (cleanup) {
+                expect(JSON.parse(String(result?.content))).toMatchObject({ status: "failed" });
+              } else {
+                expect(JSON.parse(String(result?.content)).value).toMatchObject({
+                  demo: true,
+                  seat: "2B",
+                  flight: { id: "flight-2" },
+                });
+              }
+            }
+            return {
+              ok: true as const,
+              value: {
+                model,
+                response: {
+                  message: {
+                    role: "assistant",
+                    content:
+                      samples <= 3
+                        ? [
+                            {
+                              type: "tool-call",
+                              toolCall: {
+                                id: `code-call-${samples}`,
+                                name: "run_lua",
+                                input: {
+                                  source: samples === 1 ? "local =" : source,
+                                  input: { destination: "LAX" },
+                                  validateOnly: samples === 2,
+                                },
+                                thoughtSignature: null,
                               },
-                              thoughtSignature: null,
                             },
-                          },
-                        ]
-                      : [
-                          {
-                            type: "text",
-                            text: "Your demo selection is saved. No booking was made.",
-                          },
-                        ],
+                          ]
+                        : [
+                            {
+                              type: "text",
+                              text: "Your demo selection is saved. No booking was made.",
+                            },
+                          ],
+                  },
+                  source: null,
+                  usage: null,
+                  stopReason: null,
+                  responseId: null,
+                  errorMessage: null,
                 },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
               },
-            },
-          };
-        },
+            };
+          }),
       };
       let app = createApplication(runtime, database.database, {
         sampling: completedSampling(runtime, sampling),
