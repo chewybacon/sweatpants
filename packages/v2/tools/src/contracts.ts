@@ -3,7 +3,13 @@ import type { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import type { GuestWork, Guest, LogicalScope, ScopeInstruction } from "@sweatpan.ts/execution";
+import type {
+  GuestPlacement,
+  GuestWork,
+  Guest,
+  LogicalScope,
+  ScopeInstruction,
+} from "@sweatpan.ts/execution";
 import type {
   Acceptance,
   JournalSnapshot,
@@ -365,6 +371,7 @@ export interface ToolSession<I, O, R, Y> {
 }
 
 export interface ToolSessionOptions<I, O, R, Y> {
+  readonly placement?: GuestPlacement<Y>;
   /** Verified parent-owned link supplies normalized child input. Root start is unavailable. */
   readonly child?: ChildLink;
   /** Installed after required wiring, once per command in its owned scope. */

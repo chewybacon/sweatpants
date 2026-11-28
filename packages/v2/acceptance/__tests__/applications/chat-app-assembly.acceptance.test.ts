@@ -1,15 +1,26 @@
-import { EventType } from "@ag-ui/core";
+import {
+  createChatApp,
+  DEFAULT_CHAT_ERROR_MESSAGE,
+  defineEffect,
+  defineTool,
+} from "@sweatpan.ts/agent";
+import { z } from "zod";
 import { createNodeChatApp } from "@sweatpan.ts/agent/node";
+import {
+  chatCommand,
+  chatQuestionView,
+  iterateChatPartQuestions,
+  singleSampleStream,
+  type ChatCommand,
+  type ChatRunEvent,
+} from "@sweatpan.ts/chat";
 import { defaultHttpChatEnvironment } from "@sweatpan.ts/chat-client";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EventSchemas } from "@ag-ui/core/schemas";
 import { expect, it, onTestFinished } from "vitest";
-import { createChatApp } from "@sweatpan.ts/agent";
-import { chatCommand, chatQuestionView } from "@sweatpan.ts/protocols";
-import { DEFAULT_CHAT_ERROR_MESSAGE } from "@sweatpan.ts/protocols-ag-ui";
 import { DatabaseSync } from "node:sqlite";
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
@@ -86,19 +97,24 @@ forEachRuntime((runtime) => {
     await unread.body!.cancel();
     expect({ opened, sampled }).toEqual({ opened: 0, sampled: 0 });
     const failed = await post(JSON.stringify(command));
-    const text = await failed.text();
-    expect(text).not.toContain("secret-stack-detail");
-    const events = text
-      .split("\n\n")
-      .filter(Boolean)
-      .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
-    expect(events.at(-1)).toMatchObject({ type: "RUN_ERROR", message: DEFAULT_CHAT_ERROR_MESSAGE });
+    const failedText = await failed.clone().text();
+    expect(failedText).not.toContain("secret-stack-detail");
+    const events: ChatRunEvent[] = [];
+    await readDurableStreamResponse(failed, (item) => {
+      events.push(item as ChatRunEvent);
+    });
+    expect(events.at(-1)).toEqual({ type: "error", message: DEFAULT_CHAT_ERROR_MESSAGE });
     expect(sampled).toBe(1);
     const read = await app.handlers.GET({
       request: new Request("http://localhost/chat/thread"),
       params: { thread: "thread" },
     });
-    expect(await read.text()).toContain("RUN_FINISHED");
+    const readEvents: ChatRunEvent[] = [];
+    const meta = await readDurableStreamResponse(read, (item) => {
+      readEvents.push(item as ChatRunEvent);
+    });
+    expect(meta.closed).toBe(true);
+    expect(readEvents.at(-1)).toMatchObject({ type: "finished", thread: "thread" });
     expect(sampled).toBe(1);
     const question = {
       id: "question",
@@ -115,6 +131,135 @@ forEachRuntime((runtime) => {
     expect(
       chatQuestionView.safeParse({ ...question, state: "answered", value: true }).success,
     ).toBe(true);
+  });
+
+  it(`${runtime.name}: grandchild authored tool elicitations project, answer, and complete end-to-end`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "grandchild-tool-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const confirmLeaf = defineEffect({
+      key: "acceptance/grandchild/confirm/1",
+      context: z.object({ label: z.string() }),
+      response: z.object({ approved: z.boolean() }),
+    });
+    const leaf = defineTool("leaf_tool")
+      .parameters(z.object({ label: z.string() }))
+      .elicits({ confirmLeaf })
+      .execute(function* (input, ctx) {
+        const answer = yield* ctx.elicit("confirmLeaf", { label: input.label });
+        if (!answer.ok) {
+          throw new Error("declined");
+        }
+        return { label: input.label, approved: answer.value.approved };
+      });
+    const middle = defineTool("middle_tool")
+      .parameters(z.object({ label: z.string() }))
+      .capabilities({ leaf })
+      .execute(function* (input, ctx) {
+        const result = yield* ctx.capabilities.leaf({ label: input.label });
+        if (!result.ok) {
+          throw new Error("leaf failed");
+        }
+        return { middle: result.value };
+      });
+    const outer = defineTool("outer_tool")
+      .description("Calls middle which calls leaf")
+      .parameters(z.object({ label: z.string() }))
+      .capabilities({ middle })
+      .execute(function* (input, ctx) {
+        const result = yield* ctx.capabilities.middle({ label: input.label });
+        if (!result.ok) {
+          throw new Error("middle failed");
+        }
+        return { outer: result.value };
+      });
+    let samples = 0;
+    const app = createChatApp(runtime, {
+      id: "acceptance/grandchild/1",
+      system: "Run nested tools",
+      tools: [outer],
+      *openStore() {
+        const db = new DatabaseSync(join(dir, "grandchild.sqlite"));
+        yield* runtime.composition.ensure(function* () {
+          db.close();
+        });
+        return createSqliteConversationStore({
+          connection: createNodeSqliteConnection(db),
+          serializer: v8Serializer,
+        });
+      },
+      *sampling() {
+        return {
+          stream: (request) =>
+            singleSampleStream(function* () {
+              samples++;
+              const hasToolResult = request.history.some((m) => m.role === "tool");
+              return {
+                ok: true as const,
+                value: {
+                  model: { id: "scripted", api: "scripted", provider: "scripted" },
+                  response: {
+                    message: {
+                      role: "assistant" as const,
+                      content: hasToolResult
+                        ? [{ type: "text" as const, text: "Grandchild approved!" }]
+                        : [
+                            {
+                              type: "tool-call" as const,
+                              toolCall: {
+                                id: "call-outer",
+                                name: "outer_tool",
+                                input: { label: "deep" },
+                                thoughtSignature: null,
+                              },
+                            },
+                          ],
+                    },
+                    source: null,
+                    usage: null,
+                    stopReason: null,
+                    responseId: null,
+                    errorMessage: null,
+                  },
+                },
+              };
+            }),
+        };
+      },
+    });
+    const run = (command: ChatCommand | null) =>
+      runtime.start(() => app.createRun("deep-thread", command).run()).result;
+    const initial = await run({
+      type: "message",
+      command: crypto.randomUUID(),
+      prompt: "Run deep tool",
+      after: null,
+    });
+    const questions = [...iterateChatPartQuestions(initial.turns[0]!.messages[0]!.parts)];
+    expect(questions).toHaveLength(1);
+    const question = questions[0]!;
+    expect(question).toMatchObject({
+      state: "open",
+      program: "leaf_tool",
+      effect: confirmLeaf.id,
+      input: { label: "deep" },
+    });
+    if (question.state !== "open") {
+      throw new Error("Expected open grandchild question");
+    }
+    const reopened = await run(null);
+    expect(reopened).toEqual(initial);
+    const finished = await run({
+      type: "answer",
+      root: question.root,
+      execution: question.execution,
+      grant: question.grant,
+      value: { approved: true },
+    });
+    expect(finished.turns[0]?.status).toBe("completed");
+    expect(finished.turns[0]?.messages.at(-1)?.parts).toEqual([
+      { type: "text", text: "Grandchild approved!" },
+    ]);
+    expect(samples).toBe(2);
   });
 });
 
@@ -133,14 +278,15 @@ it("Node preset reads an empty nested SQLite file without resolving its delibera
     request: new Request("http://localhost/chat/thread"),
     params: { thread: "thread" },
   });
-  const events = (await response.text())
-    .split("\n\n")
-    .filter(Boolean)
-    .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
-  expect(events.at(-1)?.type).toBe("RUN_FINISHED");
-  expect(events.find((event) => event.type === EventType.CUSTOM)).toMatchObject({
-    name: "chat-view",
-    value: { turns: [], latest: null },
+  const events: ChatRunEvent[] = [];
+  const meta = await readDurableStreamResponse(response, (item) => {
+    events.push(item as ChatRunEvent);
+  });
+  expect(meta.closed).toBe(true);
+  expect(events.at(-1)).toMatchObject({
+    type: "finished",
+    thread: "thread",
+    view: { turns: [], latest: null },
   });
   expect(existsSync(database)).toBe(true);
   expect(() => defaultHttpChatEnvironment()).not.toThrow();

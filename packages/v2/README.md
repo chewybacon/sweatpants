@@ -163,10 +163,9 @@ Root `pnpm land` runs this suite under its own coverage identity
 | `deployment-cloudflare`                 | `@sweatpan.ts/deployment-cloudflare`                 |
 | `deployment-agentcore`                  | `@sweatpan.ts/deployment-agentcore`                  |
 | `deployment-lambda`                     | `@sweatpan.ts/deployment-lambda`                     |
-| `protocols`                             | `@sweatpan.ts/protocols`                             |
+| `ag-ui`                                 | `@sweatpan.ts/ag-ui`                                 |
+| `durable-streams`                       | `@sweatpan.ts/durable-streams`                       |
 | `protocols-mcp`                         | `@sweatpan.ts/protocols-mcp`                         |
-| `protocols-http`                        | `@sweatpan.ts/protocols-http`                        |
-| `protocols-ag-ui`                       | `@sweatpan.ts/protocols-ag-ui`                       |
 | `storage`                               | `@sweatpan.ts/storage`                               |
 | `storage-memory`                        | `@sweatpan.ts/storage-memory`                        |
 | `storage-sqlite`                        | `@sweatpan.ts/storage-sqlite`                        |

@@ -3,6 +3,7 @@ export { createChatToolBinding } from "./tool-binding.ts";
 export { defineChatProgram } from "./program.ts";
 export type {
   ChatToolRejection,
+  ChatGuestInput,
   ChatProgram,
   ChatProgramOptions,
   ChatProgramBinding,
@@ -21,6 +22,7 @@ export type {
   ChatHistorySource,
 } from "./contracts.ts";
 export { createChatConversation } from "./conversation.ts";
+export { createChatRun, DEFAULT_CHAT_ERROR_MESSAGE } from "./run.ts";
 export { readChatTurnView } from "./turn-view.ts";
 export type {
   ChatConversationTurnRecord,
@@ -28,5 +30,7 @@ export type {
   ChatConversationMethods,
   ChatConversation,
   ChatConversationOptions,
+  ChatRun,
+  ChatRunOptions,
   ReadChatTurnViewOptions,
 } from "./contracts.ts";

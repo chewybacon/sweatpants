@@ -79,6 +79,7 @@ export function createChatConversation<Y>(
           program,
           root: row.execution,
           prompt: row.prompt,
+          command: row.command,
           reader,
           tools: options.tools,
         });

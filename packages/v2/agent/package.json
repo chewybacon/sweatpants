@@ -16,6 +16,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./worker": {
+      "development": {
+        "types": "./src/worker.ts",
+        "import": "./src/worker.ts"
+      },
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    },
     "./node": {
       "development": {
         "types": "./src/node.ts",
@@ -37,10 +45,10 @@
     "@sweatpan.ts/chat-host": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/durable": "workspace:*",
+    "@sweatpan.ts/durable-streams": "workspace:*",
+    "@sweatpan.ts/execution": "workspace:*",
+    "@sweatpan.ts/execution-worker": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
-    "@sweatpan.ts/protocols": "workspace:*",
-    "@sweatpan.ts/protocols-ag-ui": "workspace:*",
-    "@sweatpan.ts/protocols-http": "workspace:*",
     "@sweatpan.ts/providers-pi-ai": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
     "@sweatpan.ts/runtime-effection": "workspace:*",

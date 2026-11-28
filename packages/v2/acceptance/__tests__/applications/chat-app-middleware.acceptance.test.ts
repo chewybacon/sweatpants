@@ -1,4 +1,3 @@
-import { EventType } from "@ag-ui/core";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,9 +7,15 @@ import { z } from "zod";
 import { defineAgent } from "@sweatpan.ts/agent";
 import { defineEffect } from "@sweatpan.ts/core";
 import { defineTool } from "@sweatpan.ts/tools";
-import { singleSampleStream, type ChatLoopRequest } from "@sweatpan.ts/chat";
-import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
-import { EventSchemas } from "@ag-ui/core/schemas";
+import {
+  chatView,
+  iterateChatPartQuestions,
+  singleSampleStream,
+  type ChatCommand,
+  type ChatLoopRequest,
+  type ChatRunEvent,
+} from "@sweatpan.ts/chat";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -153,10 +158,11 @@ forEachRuntime((runtime) => {
         params: { thread: "thread" },
       };
       const response = await (command ? app.handlers.POST(context) : app.handlers.GET(context));
-      return (await response.text())
-        .split("\n\n")
-        .filter(Boolean)
-        .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
+      const events: ChatRunEvent[] = [];
+      await readDurableStreamResponse(response, (item) => {
+        events.push(item as ChatRunEvent);
+      });
+      return events;
     }
     const initial = await send({
       type: "message",
@@ -164,13 +170,23 @@ forEachRuntime((runtime) => {
       prompt: "Review",
       after: null,
     });
-    const view = chatView.parse(initial.find((event) => event.type === EventType.CUSTOM)?.value);
-    const tool = view.turns[0].parts.find((part) => part.type === "tool");
+    const finishedInitial = initial.find((event) => event.type === "finished");
+    const view = chatView.parse(finishedInitial?.view);
+    const tool = view.turns[0].messages[0].parts.find((part) => part.type === "tool");
     expect(requests[0].tools).toMatchObject([{ name: "review_item", description: "Review item" }]);
     if (!tool) {
       throw new Error("Missing tool");
     }
-    const question = tool.questions[0];
+    expect(tool.parts).toMatchObject([
+      {
+        type: "tool",
+        name: privateReview.id,
+        invocation: { kind: "owned" },
+        state: "running",
+        parts: [{ type: "interaction", question: { program: privateReview.id, state: "open" } }],
+      },
+    ]);
+    const [question] = [...iterateChatPartQuestions(tool.parts)];
     expect(question.program).toBe(privateReview.id);
     expect(question.state).toBe("open");
     if (question.state !== "open") {
@@ -182,22 +198,22 @@ forEachRuntime((runtime) => {
       execution: question.execution,
       grant: question.grant,
     };
-    expect((await send({ ...answer, value: { selected: 123 } })).at(-1)?.type).toBe("RUN_ERROR");
+    expect((await send({ ...answer, value: { selected: 123 } })).at(-1)?.type).toBe("error");
     expect(domainRejections).toBe(0);
     expect((await send({ ...answer, value: { selected: "unoffered" } })).at(-1)?.type).toBe(
-      "RUN_ERROR",
+      "error",
     );
     expect(domainRejections).toBe(1);
     const reopened = await send(null);
-    expect(
-      chatView.parse(reopened.find((event) => event.type === EventType.CUSTOM)?.value),
-    ).toEqual(view);
+    const finishedReopened = reopened.find((event) => event.type === "finished");
+    expect(chatView.parse(finishedReopened?.view)).toEqual(view);
     expect(requests).toHaveLength(1);
     const complete = await send({ ...answer, value: { selected: "approved" } });
-    expect(complete.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
-    const final = chatView.parse(complete.find((event) => event.type === EventType.CUSTOM)?.value);
+    expect(complete.at(-1)).toMatchObject({ type: "finished" });
+    const finishedComplete = complete.find((event) => event.type === "finished");
+    const final = chatView.parse(finishedComplete?.view);
     expect(final.turns[0].status).toBe("completed");
-    expect(final.turns[0].parts.find((part) => part.type === "tool")).toMatchObject({
+    expect(final.turns[0].messages[0].parts.find((part) => part.type === "tool")).toMatchObject({
       result: { selected: "approved" },
     });
     expect(requests[1].history.find((entry) => entry.role === "tool")).toMatchObject({

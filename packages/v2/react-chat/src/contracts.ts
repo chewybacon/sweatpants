@@ -1,12 +1,18 @@
-import type { ReactNode, ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
+import type { Operation, Outcome } from "@standard-durability/core";
 import type {
   ChatClient,
   ChatViewSnapshot,
+  HttpChatActions,
+  HttpChatState,
   ToolPresentationQuestion,
   ToolPresentationSource,
-  HttpChatState,
-  HttpChatActions,
 } from "@sweatpan.ts/chat-client";
+import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { ElicitMetadata } from "@sweatpan.ts/tools";
+// The component owns its concrete reply type; never permits every response callback
+// here without widening the inferred result to unknown or any.
+import type { RespondingProps } from "./types.ts";
 
 /** The embedding application owns initial refresh, client and transport lifetime. */
 export interface ChatProviderProps<V, Command, Receipt> {
@@ -17,11 +23,6 @@ export interface ChatProviderProps<V, Command, Receipt> {
 export type ChatState<V, Command, Receipt> = ChatViewSnapshot<V> &
   Pick<ChatClient<V, Command, Receipt>, "answer" | "refresh">;
 
-import type { Operation, Outcome } from "@standard-durability/core";
-import type { ElicitMetadata } from "@sweatpan.ts/tools";
-// The component owns its concrete reply type; never permits every response callback
-// here without widening the inferred result to unknown or any.
-import type { RespondingProps } from "./types.ts";
 export interface ReactElicitCapabilities<Y> {
   render<Props extends RespondingProps>(
     component: ComponentType<Props>,
@@ -43,8 +44,6 @@ export interface ElicitViewsProps {
   readonly host: ElicitRenderSource;
   readonly execution?: string;
 }
-
-import type { EffectDefinition } from "@sweatpan.ts/core";
 
 /** Renderer props are inferred from the authored effect. Submitted values have the
  * handler-input type; accepted outcomes have the transformed authored-result type. */
@@ -70,7 +69,8 @@ export interface ToolUIPlugin {
   render(question: ToolPresentationQuestion): ReactNode;
 }
 export interface ToolUIProviderProps {
-  readonly source: ToolPresentationSource;
+  /** Required when rendering store-driven ToolOutlets; omit when rendering ToolQuestion directly. */
+  readonly source?: ToolPresentationSource;
   readonly plugins: readonly ToolUIPlugin[];
   /** One destination per question. Defaults to "inline". History may stay inline
    * while open controls go elsewhere. A destination has one matching outlet. */
@@ -79,9 +79,14 @@ export interface ToolUIProviderProps {
 }
 export interface ToolOutletProps {
   readonly placement?: string;
-  /** Select an exact invocation or question when embedding inside a message tree. */
+  /** Select an exact invocation or question ID when embedding inside a message tree. */
   readonly execution?: string;
   readonly question?: string;
+}
+export interface ToolQuestionProps {
+  /** Render one session-bound question directly from a folded InteractionPart. */
+  readonly question: ToolPresentationQuestion;
+  readonly placement?: string;
 }
 
 /** Reactive session state, bound commands, and a ToolUIProvider-compatible source. */

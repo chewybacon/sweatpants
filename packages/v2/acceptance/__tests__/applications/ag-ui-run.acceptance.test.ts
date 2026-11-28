@@ -1,48 +1,92 @@
 import { EventType, type AGUIEvent } from "@ag-ui/core";
 import { EventSchemas } from "@ag-ui/core/schemas";
 import { expect, it, onTestFinished } from "vitest";
-import {
-  createAgUiRun,
-  type AgUiRunEvent,
-  type AgUiRunPublisher,
-} from "@sweatpan.ts/protocols-ag-ui";
+import { toAgUiEvents, CHAT_VIEW_EVENT, type AgUiChatEvent } from "@sweatpan.ts/ag-ui";
+import type { ChatSampleDeltaSink, ChatView } from "@sweatpan.ts/chat";
+import { createChatRun } from "@sweatpan.ts/chat-host";
 import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
+function openQuestionView(thread: string): ChatView {
+  return {
+    thread,
+    latest: "exec-1",
+    turns: [
+      {
+        execution: "exec-1",
+        prompt: "Pick two",
+        command: "cmd-1",
+        status: "running",
+        messages: [
+          {
+            role: "assistant",
+            id: "msg-1",
+            parts: [
+              {
+                type: "tool",
+                name: "pick",
+                invocation: { kind: "model", callId: "call-1" },
+                state: "running",
+                parts: [
+                  {
+                    type: "interaction",
+                    question: {
+                      id: "question-1",
+                      execution: "child-1",
+                      root: "exec-1",
+                      program: "pick/1",
+                      effect: "choose",
+                      input: { state: "waiting" },
+                      state: "open",
+                      grant: { requestId: "req-1", resolutionId: "res-1" },
+                    },
+                  },
+                  {
+                    type: "interaction",
+                    question: {
+                      id: "question-2",
+                      execution: "child-2",
+                      root: "exec-1",
+                      program: "pick/1",
+                      effect: "choose",
+                      input: { state: "waiting" },
+                      state: "open",
+                      grant: { requestId: "req-2", resolutionId: "res-2" },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 forEachRuntime((runtime) => {
   for (const ending of ["parked", "plain", "failed", "cleanup-failed", "cancelled"] as const) {
-    it(`${runtime.name}: AG-UI attempt projection ${ending}, joined cleanup and public data isolation`, async () => {
-      type View = { state: string };
+    it(`${runtime.name}: chat run with AG-UI stream adapter handles ${ending}, joined cleanup and public data isolation`, async () => {
       const entered = createLatch<void>();
       const proceed = createLatch<void>();
       const cleaning = createLatch<void>();
       const release = createLatch<void>();
-      let publisher: AgUiRunPublisher<View> | undefined;
+      let sink: ChatSampleDeltaSink | undefined;
+      let emitIntermediate: ((view: ChatView) => void) | undefined;
       let closed = false;
-      let projections = 0;
-      const outcome = {
-        type: "interrupt" as const,
-        interrupts: [
-          { id: "question-1", reason: "input_required", metadata: { state: "waiting" } },
-          { id: "question-2", reason: "input_required", metadata: { state: "waiting" } },
-        ],
-      };
-      const view = { state: "waiting" };
-      const run = createAgUiRun(runtime, {
-        threadId: "thread",
+      const intermediateView: ChatView = { thread: "thread", latest: "interim", turns: [] };
+      const finalView =
+        ending === "parked"
+          ? openQuestionView("thread")
+          : { thread: "thread", latest: "done", turns: [] };
+      const run = createChatRun(runtime, {
+        thread: "thread",
         runId: "attempt",
+        command: null,
         errorMessage: "Public failure",
-        outcome:
-          ending === "plain"
-            ? undefined
-            : (result) => {
-                expect(closed).toBe(true);
-                expect(result).toBe("parked");
-                projections++;
-                return outcome;
-              },
-        *execute(publish: AgUiRunPublisher<View>) {
-          publisher = publish;
+        *execute(_command, textDeltas, emitView) {
+          sink = textDeltas;
+          emitIntermediate = emitView;
           yield* runtime.composition.ensure(function* () {
             cleaning.resolve();
             yield* runtime.fromPromise(() => release.promise);
@@ -51,21 +95,20 @@ forEachRuntime((runtime) => {
               throw new Error("Private provider cleanup failure");
             }
           });
-          publish.text("Old");
-          publish.text("Replacement");
-          publish.text("Replacement text");
-          publish.endText();
-          publish.custom("view", view);
-          view.state = "private mutation";
+          textDeltas.send({ messageId: "old", delta: "Old" });
+          textDeltas.send({ messageId: "new", delta: "Replacement" });
+          textDeltas.send({ messageId: "new", delta: " text" });
+          emitView?.(intermediateView);
+          (intermediateView as { latest: string | null }).latest = "private mutation";
           entered.resolve();
           yield* runtime.fromPromise(() => proceed.promise);
           if (ending === "failed") {
             throw new Error("Private provider credential details");
           }
-          return "parked";
+          return finalView;
         },
       });
-      expect(publisher).toBeUndefined();
+      expect(sink).toBeUndefined();
       const owner = runtime.start(() => run.run());
       void owner.result.catch(() => undefined);
       onTestFinished(async () => {
@@ -94,17 +137,15 @@ forEachRuntime((runtime) => {
       } else if (ending === "failed" || ending === "cleanup-failed") {
         await expect(owner.result).rejects.toThrow("Private provider");
       } else {
-        await expect(owner.result).resolves.toBe("parked");
+        await expect(owner.result).resolves.toEqual(finalView);
       }
       expect(closed).toBe(true);
-      expect(projections).toBe(ending === "parked" ? 1 : 0);
-      outcome.interrupts[0]!.metadata.state = "private mutation";
-      publisher!.text("late callback");
-      publisher!.custom("late", { state: "ignored" });
+      sink!.send({ messageId: "old", delta: "late callback" });
+      emitIntermediate?.({ thread: "thread", latest: "ignored", turns: [] });
       async function read() {
         return await runtime.start(function* () {
-          const stream = yield* run.events();
-          const result: AgUiRunEvent<View>[] = [];
+          const stream = yield* toAgUiEvents(run.events());
+          const result: AgUiChatEvent[] = [];
           while (true) {
             const item = yield* stream.next();
             if (item.done) {
@@ -130,150 +171,46 @@ forEachRuntime((runtime) => {
       expect(JSON.stringify(events)).not.toMatch(
         /Private provider|private mutation|late callback|ignored/,
       );
-      const custom = events.find((e) => e.type === EventType.CUSTOM);
-      expect(custom?.value).toEqual({ state: "waiting" });
-      if (custom) {
-        custom.value.state = "reader mutation";
+      const customs = events.filter((e) => e.type === EventType.CUSTOM);
+      expect(customs[0]).toEqual({
+        type: EventType.CUSTOM,
+        name: CHAT_VIEW_EVENT,
+        value: { thread: "thread", latest: "interim", turns: [] },
+      });
+      if (customs[0]) {
+        (customs[0].value as { latest: string | null }).latest = "reader mutation";
       }
-      expect((await read()).find((e) => e.type === EventType.CUSTOM)?.value.state).toBe("waiting");
+      expect((await read()).find((e) => e.type === EventType.CUSTOM)?.value.latest).toBe("interim");
       if (ending === "parked" || ending === "plain") {
-        expect(events.at(-1)).toEqual({
+        const terminal = events.at(-1);
+        expect(terminal).toMatchObject({
           type: "RUN_FINISHED",
           threadId: "thread",
           runId: "attempt",
-          outcome:
-            ending === "parked"
-              ? {
-                  type: "interrupt",
-                  interrupts: [
-                    { id: "question-1", reason: "input_required", metadata: { state: "waiting" } },
-                    { id: "question-2", reason: "input_required", metadata: { state: "waiting" } },
-                  ],
-                }
-              : undefined,
         });
-        const terminal = events.find((event) => event.type === EventType.RUN_FINISHED);
-        if (terminal?.outcome?.type === "interrupt") {
-          terminal.outcome.interrupts[0]!.id = "reader mutation";
-          const secondTerminal = (await read()).find(
-            (event) => event.type === EventType.RUN_FINISHED,
-          );
-          expect(secondTerminal?.outcome).toMatchObject({
-            interrupts: [{ id: "question-1" }, { id: "question-2" }],
+        if (ending === "parked") {
+          expect(terminal).toMatchObject({
+            outcome: {
+              type: "interrupt",
+              interrupts: [
+                { id: "question-1", reason: "input_required" },
+                { id: "question-2", reason: "input_required" },
+              ],
+            },
+          });
+        } else {
+          expect(terminal).toEqual({
+            type: "RUN_FINISHED",
+            threadId: "thread",
+            runId: "attempt",
+            outcome: undefined,
           });
         }
       } else {
         expect(events.some((e) => e.type === EventType.RUN_FINISHED)).toBe(false);
-        if (ending === "failed" || ending === "cleanup-failed") {
-          expect(events.at(-1)).toEqual({ type: "RUN_ERROR", message: "Public failure" });
-        }
+        expect(events.at(-1)).toEqual({ type: "RUN_ERROR", message: "Public failure" });
       }
       await expect(runtime.start(() => run.run()).result).rejects.toThrow("already started");
     });
   }
-
-  for (const failure of ["projection", "clone"] as const) {
-    it(`${runtime.name}: failed terminal ${failure} closes readers with a public error`, async () => {
-      const original = new Error("Private projection details");
-      const run = createAgUiRun(runtime, {
-        threadId: "thread",
-        errorMessage: "Public failure",
-        *execute() {
-          return "done";
-        },
-        outcome() {
-          if (failure === "projection") {
-            throw original;
-          }
-          return {
-            type: "interrupt",
-            interrupts: [{ id: "question", reason: "input_required", metadata: { invalid() {} } }],
-          };
-        },
-      });
-      const owner = runtime.start(() => run.run());
-      if (failure === "projection") {
-        await expect(owner.result).rejects.toBe(original);
-      } else {
-        await expect(owner.result).rejects.toMatchObject({ name: "DataCloneError" });
-      }
-      const events = await runtime.start(function* () {
-        const source = yield* run.events();
-        const result: AGUIEvent[] = [];
-        while (true) {
-          const item = yield* source.next();
-          if (item.done) {
-            return result;
-          }
-          result.push(item.value);
-        }
-      }).result;
-      expect(events.map((event) => event.type)).toEqual(["RUN_STARTED", "RUN_ERROR"]);
-      expect(events.at(-1)).toEqual({ type: "RUN_ERROR", message: "Public failure" });
-    });
-  }
-});
-
-forEachRuntime((runtime) => {
-  it(`${runtime.name}: typed publisher extensions preserve lifecycle ownership and detached delivery`, async () => {
-    let publisher: AgUiRunPublisher<unknown> | undefined;
-    const snapshot = { progress: { count: 1 } };
-    const run = createAgUiRun(runtime, {
-      threadId: "extended",
-      errorMessage: "Public failure",
-      *execute(publish) {
-        publisher = publish;
-        publish.event({
-          type: EventType.TOOL_CALL_START,
-          toolCallId: "call",
-          toolCallName: "read",
-        });
-        publish.event({
-          type: EventType.TOOL_CALL_ARGS,
-          toolCallId: "call",
-          delta: '{"path":"guide"}',
-        });
-        publish.event({ type: EventType.TOOL_CALL_END, toolCallId: "call" });
-        publish.event({
-          type: EventType.TOOL_CALL_RESULT,
-          toolCallId: "call",
-          messageId: "result",
-          role: "tool",
-          content: '"done"',
-        });
-        publish.event({ type: EventType.STATE_SNAPSHOT, snapshot });
-        snapshot.progress.count = 99;
-        expect(() => {
-          // @ts-expect-error Run lifecycle remains owned by createAgUiRun.
-          publish.event({ type: EventType.RUN_ERROR, message: "forged" });
-        }).toThrow("owned");
-        return "done";
-      },
-    });
-    await runtime.start(() => run.run()).result;
-    publisher!.event({ type: EventType.TOOL_CALL_END, toolCallId: "late" });
-    const events = await runtime.start(function* () {
-      const stream = yield* run.events();
-      const values: AGUIEvent[] = [];
-      while (true) {
-        const item = yield* stream.next();
-        if (item.done) {
-          return values;
-        }
-        values.push(EventSchemas.parse(item.value));
-      }
-    }).result;
-    expect(events.map((event) => event.type)).toEqual([
-      EventType.RUN_STARTED,
-      EventType.TOOL_CALL_START,
-      EventType.TOOL_CALL_ARGS,
-      EventType.TOOL_CALL_END,
-      EventType.TOOL_CALL_RESULT,
-      EventType.STATE_SNAPSHOT,
-      EventType.RUN_FINISHED,
-    ]);
-    expect(events.find((event) => event.type === EventType.STATE_SNAPSHOT)?.snapshot).toEqual({
-      progress: { count: 1 },
-    });
-  });
 });

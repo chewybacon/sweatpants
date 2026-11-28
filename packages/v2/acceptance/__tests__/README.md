@@ -689,7 +689,7 @@ These historical yo-chat-v2 journeys do not test the replacement TanStack Start 
 ### Public AG-UI run projection
 
 `applications/ag-ui-run.acceptance.test.ts` exercises the promoted
-`createAgUiRun` adapter: parked attempt completion, text replacement, public error
+`createChatRun` + `toAgUiEvents`: parked attempt completion, text replacement, public error
 projection, detached custom data per reader, native cancellation, joined cleanup,
 late callbacks and single-use execution. The existing `start-card-chat` journey now
 runs its actual app through the adapter, retaining independent-reader, offset-resume,

@@ -39,6 +39,7 @@ export function createChatToolBinding<
           child: child.link,
           recovery: options.recovery,
           matches: options.matches,
+          placement: options.placement,
           configure: options.configure,
         });
         return childHostingResult(yield* session.run());

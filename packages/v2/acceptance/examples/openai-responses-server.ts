@@ -2,8 +2,38 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { expect, onTestFinished, vi } from "vitest";
 
+export type ResponsesScriptPart =
+  | {
+      readonly type: "text";
+      readonly chunks: readonly (
+        | string
+        | { readonly delta: string; readonly wait?: Promise<void> }
+      )[];
+    }
+  | {
+      readonly type: "tool";
+      readonly name: string;
+      readonly callId?: string;
+      readonly arguments?: string;
+    };
+
+export type ResponsesScriptEntry =
+  | { readonly text: readonly string[]; readonly omitResponseId?: boolean }
+  | { readonly tool: string; readonly callId?: string; readonly omitResponseId?: boolean }
+  | { readonly parts: readonly ResponsesScriptPart[]; readonly omitResponseId?: boolean };
+
+function normalizeParts(entry: ResponsesScriptEntry): readonly ResponsesScriptPart[] {
+  if ("parts" in entry) {
+    return entry.parts;
+  }
+  if ("tool" in entry) {
+    return [{ type: "tool", name: entry.tool, callId: entry.callId }];
+  }
+  return [{ type: "text", chunks: entry.text }];
+}
+
 // The installed Pi OpenAI catalog selects the Responses API, not Chat Completions.
-export async function responsesServer(...script: ({ text: string[] } | { tool: string })[]) {
+export async function responsesServer(...script: ResponsesScriptEntry[]) {
   const requests: {
     tools: unknown;
     input: { type?: string; role?: string; output?: unknown }[];
@@ -24,31 +54,52 @@ export async function responsesServer(...script: ({ text: string[] } | { tool: s
       res.end("unexpected request");
       return;
     }
-    const chunks = "text" in reply ? reply.text : [];
-    const item =
-      "tool" in reply
-        ? {
-            id: "fc_1",
-            type: "function_call",
-            call_id: "call_ttt",
-            name: reply.tool,
-            arguments: "{}",
+    const responseId = reply.omitResponseId ? undefined : `resp_${requests.length}`;
+    const send = (event: unknown) => {
+      if (!res.destroyed) {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      }
+    };
+    send({ type: "response.created", response: { id: responseId } });
+    const parts = normalizeParts(reply);
+    for (const [outputIndex, part] of parts.entries()) {
+      if (part.type === "tool") {
+        const item = {
+          id: `fc_${outputIndex + 1}`,
+          type: "function_call",
+          call_id: part.callId ?? "call_ttt",
+          name: part.name,
+          arguments: part.arguments ?? "{}",
+        };
+        send({ type: "response.output_item.added", output_index: outputIndex, item });
+        send({ type: "response.output_item.done", output_index: outputIndex, item });
+      } else {
+        const item = { id: `msg_${outputIndex + 1}`, type: "message", role: "assistant" };
+        send({
+          type: "response.output_item.added",
+          output_index: outputIndex,
+          item: { ...item, content: [] },
+        });
+        let full = "";
+        for (const chunk of part.chunks) {
+          const delta = typeof chunk === "string" ? chunk : chunk.delta;
+          if (typeof chunk !== "string" && chunk.wait) {
+            await chunk.wait;
           }
-        : { id: "msg_1", type: "message", role: "assistant" };
-    const events = [
-      { type: "response.created", response: { id: "resp_1" } },
-      { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
-      ...chunks.map((delta) => ({ type: "response.output_text.delta", output_index: 0, delta })),
-      {
-        type: "response.output_item.done",
-        output_index: 0,
-        item: { ...item, content: [{ type: "output_text", text: chunks.join("") }] },
-      },
-      { type: "response.completed", response: { id: "resp_1", status: "completed" } },
-    ];
-    for (const event of events) {
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
+          if (res.destroyed) {
+            return;
+          }
+          full += delta;
+          send({ type: "response.output_text.delta", output_index: outputIndex, delta });
+        }
+        send({
+          type: "response.output_item.done",
+          output_index: outputIndex,
+          item: { ...item, content: [{ type: "output_text", text: full }] },
+        });
+      }
     }
+    send({ type: "response.completed", response: { id: responseId, status: "completed" } });
     res.end();
   });
   server.listen(0, "127.0.0.1");

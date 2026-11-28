@@ -181,3 +181,123 @@ export interface ChatSamplingDriver<Y, Sample extends ChatLoopSample = ChatLoopS
    * returning matching model provenance as the terminal value. */
   stream(model: ModelInfo, request: ChatLoopRequest): Stream<string, Sample, Y>;
 }
+
+/** Disposable text preview delta emitted while a root sample is active. */
+export type ChatSampleDelta = { readonly messageId: string; readonly delta: string };
+
+/** Signal-compatible sink for ephemeral root-sample text deltas. */
+export interface ChatSampleDeltaSink {
+  send(value: ChatSampleDelta): void;
+}
+
+/** Exact authority offered for one unresolved request. */
+export interface ChatResolutionGrant {
+  readonly requestId: string;
+  readonly resolutionId: string;
+}
+
+/** A validated conversation mutation. */
+export type ChatCommand =
+  | {
+      readonly type: "message";
+      readonly command: string;
+      readonly prompt: string;
+      readonly after: string | null;
+    }
+  | {
+      readonly type: "answer";
+      readonly root: string;
+      readonly execution: string;
+      readonly grant: ChatResolutionGrant;
+      readonly value: unknown;
+    }
+  | { readonly type: "continue"; readonly root: string };
+
+/** One question's wire representation, before client schema decoding. */
+export type ChatQuestionView = {
+  readonly id: string;
+  readonly execution: string;
+  readonly root: string;
+  readonly program: string;
+  readonly effect: string;
+  readonly input: unknown;
+} & (
+  | { readonly state: "open"; readonly grant: ChatResolutionGrant }
+  | { readonly state: "answered"; readonly value: unknown }
+  | { readonly state: "blocked" }
+  | { readonly state: "cancelled" }
+);
+
+/** Invocation identity for a recorded tool part. */
+export type ChatToolInvocationView =
+  | { readonly kind: "model"; readonly callId: string }
+  | { readonly kind: "owned"; readonly execution: string };
+
+/** One ordered child of a durable tool execution. */
+export type ChatToolChildView = ChatToolPartView | ChatInteractionPartView;
+
+/** One durable interaction nested inside its owning tool. */
+export type ChatInteractionPartView = {
+  readonly type: "interaction";
+  readonly question: ChatQuestionView;
+};
+
+/** One durable tool invocation with ordered nested children and discriminated state. */
+export type ChatToolPartView = {
+  readonly type: "tool";
+  readonly name: string;
+  readonly invocation: ChatToolInvocationView;
+  readonly parts: readonly ChatToolChildView[];
+} & (
+  | { readonly state: "pending" }
+  | { readonly state: "running" }
+  | { readonly state: "completed"; readonly result: unknown }
+  | { readonly state: "cancelled" }
+);
+
+/** One ordered text or tool part of a durable assistant message. */
+export type ChatTurnPartView = { readonly type: "text"; readonly text: string } | ChatToolPartView;
+
+/** One admitted conversation turn. */
+export interface ChatTurnView {
+  readonly execution: string;
+  readonly prompt: string;
+  readonly command: string;
+  readonly status: "running" | "completed" | "cancelled";
+  readonly messages: readonly {
+    readonly role: "assistant";
+    readonly id: string;
+    readonly parts: readonly ChatTurnPartView[];
+  }[];
+}
+
+/** Portable conversation wire snapshot. */
+export interface ChatView {
+  readonly thread: string;
+  readonly latest: string | null;
+  readonly turns: readonly ChatTurnView[];
+}
+
+/** Semantic event emitted by a host-owned chat run. Successful runs always end with
+ * a finished event carrying the ending ChatView snapshot. */
+export type ChatRunEvent =
+  | { readonly type: "started"; readonly thread: string; readonly runId: string }
+  | { readonly type: "text-delta"; readonly messageId: string; readonly delta: string }
+  | { readonly type: "view"; readonly view: ChatView }
+  | {
+      readonly type: "finished";
+      readonly thread: string;
+      readonly runId: string;
+      readonly view: ChatView;
+    }
+  | { readonly type: "error"; readonly message: string };
+
+/** A decoded wire frame can carry both a view and its confirmation. A view alone is not a receipt. */
+export type ChatStreamUpdate =
+  | { readonly type: "text-delta"; readonly messageId: string; readonly delta: string }
+  | { readonly type: "view"; readonly value: unknown }
+  | { readonly type: "confirmed"; readonly thread: string }
+  | { readonly type: "error"; readonly message: string };
+
+/** Interpret one parsed wire frame. Ignore unrelated frames by returning an empty array. */
+export type ChatEventDecoder = (frame: unknown) => readonly ChatStreamUpdate[];

@@ -2,6 +2,9 @@
   "name": "yo-chat-v2",
   "private": true,
   "type": "module",
+  "imports": {
+    "#chat-worker": "./src/server/chat-worker.mjs"
+  },
   "scripts": {
     "dev": "pnpm theme:build && vite dev --port 3000",
     "build": "pnpm theme:build && vite build",

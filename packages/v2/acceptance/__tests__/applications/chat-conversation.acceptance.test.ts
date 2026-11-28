@@ -144,7 +144,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(view.turns.map((turn) => turn.execution)).toEqual([one.execution, two.execution]);
     expect(view.turns[0]).toMatchObject({
       status: "completed",
-      parts: [{ type: "text", text: "Hello back" }],
+      messages: [{ parts: [{ type: "text", text: "Hello back" }] }],
     });
     expect(await run(() => b.operations.read())).toEqual({
       thread: "shared-thread",

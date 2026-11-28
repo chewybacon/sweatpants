@@ -1,16 +1,15 @@
-import {
-  createReadableStream,
-  createSession,
-  type Runtime,
-  type Stream,
-} from "@sweatpan.ts/runtime";
-import { chatCommand, type ChatCommand } from "@sweatpan.ts/protocols";
+import { chatCommand, type ChatCommand } from "@sweatpan.ts/chat";
+import { createDurableStreamResponse } from "@sweatpan.ts/durable-streams";
+import { createSession, type Runtime, type Stream } from "@sweatpan.ts/runtime";
 import type { ChatHttpHandlers, ChatHttpHandlersOptions } from "./contracts.ts";
 
-/** Serve a request-owned chat attempt as a lazy SSE response. */
-export function createChatHttpHandlers<Y>(
+/** Serve a request-owned chat attempt over a Durable Streams SSE response.
+ * Validates thread identity, same-origin mutations, and ChatCommand payloads.
+ * Work starts only when the response body is read. */
+export function createChatHttpHandlers<Y, Event = unknown>(
   runtime: Runtime<Y>,
-  options: ChatHttpHandlersOptions<Y>,
+  options: ChatHttpHandlersOptions<Y, Event>,
+  project: (source: Stream<Event, void, Y>) => Stream<unknown, void, Y> = (source) => source,
 ): ChatHttpHandlers {
   async function handle({ request, params }: { request: Request; params: { thread: string } }) {
     const thread = params.thread;
@@ -32,38 +31,19 @@ export function createChatHttpHandlers<Y>(
       return Response.json({ error: "Invalid command" }, { status: 400 });
     }
     const command = parsed?.data ?? null;
-    const encoder = new TextEncoder();
     // The request owns production; the web reader only pulls delivery.
     // Start inside the delivery scope so an unread/cancelled response starts no work.
-    const source: Stream<Uint8Array, void, Y> = {
+    const items: Stream<unknown, void, Y> = {
       *[Symbol.iterator]() {
         const session = yield* createSession(runtime, (input: ChatCommand | null) => {
           const run = options.createRun(thread, input);
           return { run: () => run.run(request.signal), events: (offset) => run.events(offset) };
         });
         const attempt = yield* session.send(command);
-        const events = yield* attempt.events();
-        return {
-          *next() {
-            const item = yield* events.next();
-            if (item.done) {
-              return item;
-            }
-            const data = JSON.stringify(item.value);
-            if (data === undefined) {
-              throw new TypeError("Chat run event has no JSON representation");
-            }
-            return {
-              done: false as const,
-              value: encoder.encode(`data: ${data}\n\n`),
-            };
-          },
-        };
+        return yield* project(attempt.events());
       },
     };
-    return new Response(createReadableStream(runtime, source), {
-      headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
-    });
+    return createDurableStreamResponse(runtime, items);
   }
   return {
     GET: handle,

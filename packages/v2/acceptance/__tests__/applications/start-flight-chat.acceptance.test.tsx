@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { expect, it, onTestFinished } from "vitest";
-import type { ChatLoopRequest } from "@sweatpan.ts/chat";
+import {
+  chatView,
+  iterateChatPartQuestions,
+  type ChatLoopRequest,
+  type ChatRunEvent,
+} from "@sweatpan.ts/chat";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { FlightChat } from "../../../../../apps/yo-chat-v2/src/flights/FlightChat.tsx";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
@@ -48,61 +54,66 @@ forEachRuntime((runtime) => {
       runtime,
       flightChatConfig,
       open,
-      async () => ({
-        stream(request) {
-          return {
-            *[Symbol.iterator]() {
-              requests.push(structuredClone(request));
-              const result = [...request.history].reverse().find((entry) => entry.role === "tool");
-              const nested = request.tools.length === 0;
-              if (nested) {
-                deliveries.tip++;
-              }
-              const text = nested
-                ? "Take the airport train into the city."
-                : `Your itinerary: ${result?.content}`;
-              const content: ModelResponse["message"]["content"] =
-                !nested && !result
-                  ? [
-                      {
-                        type: "tool-call",
-                        toolCall: {
-                          id: "flight-call",
-                          name: "book_flight",
-                          input: { from: "NYC", destination: "Los Angeles" },
-                          thoughtSignature: null,
+      async () => {
+        return {
+          stream(request) {
+            return {
+              *[Symbol.iterator]() {
+                requests.push(structuredClone(request));
+                const responseId = `flight-response-${requests.length}`;
+                const result = [...request.history]
+                  .reverse()
+                  .find((entry) => entry.role === "tool");
+                const nested = request.tools.length === 0;
+                if (nested) {
+                  deliveries.tip++;
+                }
+                const text = nested
+                  ? "Take the airport train into the city."
+                  : `Your itinerary: ${result?.content}`;
+                const content: ModelResponse["message"]["content"] =
+                  !nested && !result
+                    ? [
+                        {
+                          type: "tool-call",
+                          toolCall: {
+                            id: "flight-call",
+                            name: "book_flight",
+                            input: { from: "NYC", destination: "Los Angeles" },
+                            thoughtSignature: null,
+                          },
                         },
-                      },
-                    ]
-                  : [{ type: "text", text }];
-              const chunks = nested || result ? [text] : [];
-              const value = {
-                ok: true as const,
-                value: {
-                  model: { id: "scripted", api: "scripted", provider: "scripted" },
-                  response: {
-                    message: { role: "assistant" as const, content },
-                    source: null,
-                    usage: null,
-                    stopReason: null,
-                    responseId: null,
-                    errorMessage: null,
+                      ]
+                    : [{ type: "text", text }];
+                const chunks = nested || result ? [text] : [];
+                const value = {
+                  ok: true as const,
+                  value: {
+                    model: { id: "scripted", api: "scripted", provider: "scripted" },
+                    response: {
+                      message: { role: "assistant" as const, content },
+                      source: null,
+                      usage: null,
+                      stopReason: null,
+                      responseId,
+                      errorMessage: null,
+                    },
                   },
-                },
-              };
-              let index = 0;
-              return {
-                *next() {
-                  if (index < chunks.length) {
-                    return { done: false as const, value: chunks[index++]! };
-                  }
-                  return { done: true as const, value };
-                },
-              };
-            },
-          };
-        },
-      }),
+                };
+                let index = 0;
+                return {
+                  *next() {
+                    if (index < chunks.length) {
+                      return { done: false as const, value: chunks[index++]! };
+                    }
+                    return { done: true as const, value };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
       setup,
     );
     let loseSeatConfirmation = true;
@@ -156,17 +167,21 @@ forEachRuntime((runtime) => {
         request: new Request(`http://localhost/api/flight-chat/${thread}`),
         params: { thread },
       });
-      return (await response.text())
-        .split("\n\n")
-        .filter(Boolean)
-        .map((event) => JSON.parse(event.slice(6)))
-        .find((event) => event.type === "CUSTOM").value;
+      const events: ChatRunEvent[] = [];
+      await readDurableStreamResponse(response, (item) => {
+        events.push(item as ChatRunEvent);
+      });
+      const finished = events.find((event) => event.type === "finished");
+      return chatView.parse(finished?.view);
     }
     async function reject(value: unknown) {
       const view = await read();
-      const question = view.turns[0].parts
-        .flatMap((part: { questions?: unknown[] }) => part.questions ?? [])
-        .find((question: { state: string }) => question.state === "open");
+      const question = [...iterateChatPartQuestions(view.turns[0].messages[0].parts)].find(
+        (question) => question.state === "open",
+      );
+      if (!question || question.state !== "open") {
+        throw new Error("Expected open flight question");
+      }
       const response = await handlers.POST({
         request: new Request(`http://localhost/api/flight-chat/${thread}`, {
           method: "POST",
@@ -180,7 +195,11 @@ forEachRuntime((runtime) => {
         }),
         params: { thread },
       });
-      expect(await response.text()).toContain("RUN_ERROR");
+      const rejectEvents: ChatRunEvent[] = [];
+      await readDurableStreamResponse(response, (item) => {
+        rejectEvents.push(item as ChatRunEvent);
+      });
+      expect(rejectEvents.at(-1)?.type).toBe("error");
     }
     await reject({ flightId: "not-offered" });
     expect(deliveries.seats).toBe(0);
@@ -188,14 +207,9 @@ forEachRuntime((runtime) => {
     await ui.findByRole("button", { name: "1C" });
     expect(deliveries).toEqual({ search: 1, seats: 1, ticket: 0, tip: 0 });
     const before = await read();
-    const questions = before.turns[0].parts.find(
-      (part: { type: string }) => part.type === "tool",
-    ).questions;
-    expect(questions.map((question: { state: string }) => question.state)).toEqual([
-      "answered",
-      "open",
-    ]);
-    expect(new Set(questions.map((question: { id: string }) => question.id)).size).toBe(2);
+    const questions = [...iterateChatPartQuestions(before.turns[0].messages[0].parts)];
+    expect(questions.map((question) => question.state)).toEqual(["answered", "open"]);
+    expect(new Set(questions.map((question) => question.id)).size).toBe(2);
     ui.unmount();
     ui = mount();
     await ui.findByRole("button", { name: "1C" });
@@ -226,10 +240,10 @@ forEachRuntime((runtime) => {
     expect(requests).toHaveLength(3);
     const after = await read();
     expect(
-      after.turns[0].parts
-        .find((part: { type: string }) => part.type === "tool")
-        .questions.map((question: { id: string }) => question.id),
-    ).toEqual(questions.map((question: { id: string }) => question.id));
+      [...iterateChatPartQuestions(after.turns[0].messages[0].parts)].map(
+        (question) => question.id,
+      ),
+    ).toEqual(questions.map((question) => question.id));
     // Reusing a browser thread ID on the other demo never exposes this itinerary.
     const { handlers: cards } = createAcceptanceChatApp(runtime, cardChatConfig, open, async () => {
       throw new Error("Read must not sample");
@@ -238,11 +252,12 @@ forEachRuntime((runtime) => {
       request: new Request(`http://localhost/api/card-chat/${thread}`),
       params: { thread },
     });
-    const otherEvents = (await other.text())
-      .split("\n\n")
-      .filter(Boolean)
-      .map((event) => JSON.parse(event.slice(6)));
-    expect(otherEvents.find((event) => event.type === "CUSTOM").value.turns).toEqual([]);
+    const otherEvents: ChatRunEvent[] = [];
+    await readDurableStreamResponse(other, (item) => {
+      otherEvents.push(item as ChatRunEvent);
+    });
+    const otherFinished = otherEvents.find((event) => event.type === "finished");
+    expect(otherFinished?.view.turns).toEqual([]);
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();
     }

@@ -25,7 +25,8 @@
   },
   "dependencies": {
     "@standard-durability/core": "workspace:*",
-    "@sweatpan.ts/protocols": "workspace:*",
+    "@sweatpan.ts/chat": "workspace:*",
+    "@sweatpan.ts/durable-streams": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
     "@sweatpan.ts/tools": "workspace:*"
   },

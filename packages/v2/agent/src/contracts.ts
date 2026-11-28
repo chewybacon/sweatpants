@@ -1,23 +1,17 @@
-import type { ChatLoopResult, ChatSampling } from "@sweatpan.ts/chat";
-import type { ChatCommand, ChatRunOptions, ChatView } from "@sweatpan.ts/protocols";
-import type { AgUiRun } from "@sweatpan.ts/protocols-ag-ui";
-import type { ChatHttpHandlers } from "@sweatpan.ts/protocols-http";
-import type { z } from "zod";
-import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { Operation } from "@standard-durability/core";
+import type { ChatCommand, ChatLoopResult, ChatSampling, ChatView } from "@sweatpan.ts/chat";
 import type {
   ChatConversation,
   ChatConversationStore,
   ChatProgram,
   ChatProgramBinding,
+  ChatRun,
   RecordedChatExecution,
 } from "@sweatpan.ts/chat-host";
-import type { StreamingRun, Runtime } from "@sweatpan.ts/runtime";
-import type { Operation } from "@standard-durability/core";
+import type { GuestPlacement } from "@sweatpan.ts/execution";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
-import type { ToolDefinition } from "@sweatpan.ts/tools";
-
-type Effects = Record<string, EffectDefinition>;
-export type BoundTool = ToolDefinition<z.ZodType, Effects, Effects, unknown>;
+import type { Runtime, StreamingRun } from "@sweatpan.ts/runtime";
+import type { BoundTool } from "./types.ts";
 
 // Each body takes its own normalized input and grants. The inventory stores it
 // without exposing an operation that could invoke it with another tool's grants.
@@ -49,6 +43,24 @@ export type AgentToolEntry =
       readonly name: string;
     };
 
+/** Supply one fresh run per valid HTTP chat request. */
+export interface ChatHttpHandlersOptions<Y, Event = unknown> {
+  createRun(thread: string, command: ChatCommand | null): StreamingRun<ChatView, Event, Y>;
+}
+
+/** Web-standard request and route parameters for a threaded chat endpoint. */
+export interface ChatHttpRouteContext {
+  readonly request: Request;
+  readonly params: { readonly thread: string };
+}
+
+/** Web-standard handlers for a threaded chat endpoint backed by Durable Streams SSE. */
+export interface ChatHttpHandlers {
+  GET(context: ChatHttpRouteContext): Promise<Response>;
+  POST(context: ChatHttpRouteContext): Promise<Response>;
+  ANY(): Response;
+}
+
 /** Portable application wiring. Resources acquired by openStore belong to the run scope. */
 export interface ChatAppConfig<Y> {
   readonly id: string;
@@ -56,6 +68,10 @@ export interface ChatAppConfig<Y> {
   readonly tools: readonly AgentToolEntry[];
   readonly openStore: () => Operation<ChatConversationStore<Y>, Y>;
   readonly sampling: () => Operation<ChatSampling<Y>, Y>;
+  /** Optional guest placement (for example, Node worker threads). Defaults to in-process. */
+  readonly placement?: GuestPlacement<Y>;
+  /** Optional public-safe error message used when a run fails or is cancelled. */
+  readonly errorMessage?: string;
 }
 
 /** Run-local assembly hooks, applied before command acceptance or execution. */
@@ -69,23 +85,12 @@ export interface ChatAppSetupContext<Y> {
 /** Install domain middleware and tool effects for this run only. */
 export type ChatAppSetup<Y> = (context: ChatAppSetupContext<Y>) => Operation<void, Y>;
 
-/** An unstarted attempt which returns the durable view and emits JSON-serializable events. */
-export type ChatRun<Y> = StreamingRun<ChatView, unknown, Y>;
-
-/** Configure a different event protocol without changing command execution. */
-export interface ChatRunAdapter<Y, Run extends ChatRun<Y>> {
-  createRun(runtime: Runtime<Y>, options: ChatRunOptions<Y>): Run;
-}
-
-/** Event protocol selected when no run adapter is supplied. */
-export type DefaultChatRun<Y> = AgUiRun<ChatView, ChatView, Y>;
-
 /** A portable chat assembly; construction opens no store and starts no model work. */
-export interface ChatApp<Y, Run extends ChatRun<Y> = DefaultChatRun<Y>> {
+export interface ChatApp<Y> {
   readonly program: ChatProgram<ChatLoopResult>;
   readonly handlers: ChatHttpHandlers;
   /** Construct one command attempt with independent readers; null means read only. */
-  createRun(thread: string, command: ChatCommand | null): Run;
+  createRun(thread: string, command: ChatCommand | null): ChatRun<Y>;
 }
 
 /** Explicit Node preset configuration. Version id when replay-visible behavior changes. */
@@ -94,5 +99,15 @@ export interface NodeChatAppConfig {
   readonly database: string;
   readonly model: string;
   readonly system: string;
+  readonly tools: readonly AgentToolEntry[];
+  /** Trusted Node worker entry registering this app's guest programs. */
+  readonly worker?: URL;
+  /** Optional public-safe error message used when a run fails or is cancelled. */
+  readonly errorMessage?: string;
+}
+
+/** Pinned program ID and tool inventory served inside a Node chat worker entry. */
+export interface ChatWorkerConfig {
+  readonly id: string;
   readonly tools: readonly AgentToolEntry[];
 }

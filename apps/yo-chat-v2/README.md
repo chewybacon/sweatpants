@@ -115,6 +115,8 @@ the Astryx board and renders completed results after reopening. Moves are tool
 answers, never synthetic chat messages. The main server app uses the default no-op
 setup; registering the tool and plugin requires no transport or storage changes.
 
+Plain chat uses Node guest workers. Ship `src/server/chat-worker.mjs`, its `plain-chat.ts` and tool imports, and the app's package manifest with the Node server. SQLite and provider calls stay in the host. Card and flight routes keep in-process placement.
+
 Start one thread with “Explain React hooks” and another with “Let's play tic-tac-toe”.
 The shared thread selector restores each independently, including an open game.
 
@@ -127,7 +129,7 @@ The main config is `plainChat` from `server/plain-chat.ts`. Each config contains
 Use the returned `handlers` and `createRun` instead of removed local wrappers.
 `Chat`, `CardChat`, and `FlightChat` accept `{ environment: { fetch, storage } }` and
 retain the existing `fetch` prop for in-process journeys. Wire schemas and
-`CHAT_VIEW_EVENT` now come from `@sweatpan.ts/protocols`; tool results are raw values.
+native chat wire contracts come from `@sweatpan.ts/chat`; `toAgUiEvents` and `CHAT_VIEW_EVENT` live in `@sweatpan.ts/ag-ui`; tool results are raw values.
 
 The parent task owns migration and execution of the public acceptance journeys.
 In-process reopen evidence does not establish process-crash or deployment behavior.

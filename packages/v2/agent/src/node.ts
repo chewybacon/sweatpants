@@ -1,3 +1,4 @@
+import { createNodeWorkerPlacement } from "@sweatpan.ts/execution-worker/node";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,36 +8,17 @@ import { createRuntime, type EffectionYield } from "@sweatpan.ts/runtime-effecti
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
 import { createChatApp, defaultChatAppSetup } from "./chat-app.ts";
-import type {
-  ChatApp,
-  ChatAppSetup,
-  ChatRun,
-  ChatRunAdapter,
-  DefaultChatRun,
-  NodeChatAppConfig,
-} from "./contracts.ts";
+import type { ChatApp, ChatAppSetup, NodeChatAppConfig } from "./contracts.ts";
 
 export type { NodeChatAppConfig } from "./contracts.ts";
 
 /** Effection/SQLite/Pi preset. Each executing run owns a fresh database connection
  * closed on success, failure or cancellation. Provider credentials are resolved
  * before mutation storage opens; GET remains read only. */
-export function createNodeChatApp<Run extends ChatRun<EffectionYield>>(
-  config: NodeChatAppConfig & ChatRunAdapter<EffectionYield, Run>,
-  setup?: ChatAppSetup<EffectionYield>,
-): ChatApp<EffectionYield, Run>;
 export function createNodeChatApp(
-  config: NodeChatAppConfig & { createRun?: never },
-  setup?: ChatAppSetup<EffectionYield>,
-): ChatApp<EffectionYield>;
-export function createNodeChatApp<Run extends ChatRun<EffectionYield>>(
-  config: NodeChatAppConfig & Partial<ChatRunAdapter<EffectionYield, Run>>,
-  setup?: ChatAppSetup<EffectionYield>,
-): ChatApp<EffectionYield, Run | DefaultChatRun<EffectionYield>>;
-export function createNodeChatApp(
-  config: NodeChatAppConfig & Partial<ChatRunAdapter<EffectionYield, ChatRun<EffectionYield>>>,
+  config: NodeChatAppConfig,
   setup: ChatAppSetup<EffectionYield> = defaultChatAppSetup,
-): ChatApp<EffectionYield, ChatRun<EffectionYield>> {
+): ChatApp<EffectionYield> {
   const runtime = createRuntime();
   return createChatApp(
     runtime,
@@ -44,7 +26,8 @@ export function createNodeChatApp(
       id: config.id,
       system: config.system,
       tools: config.tools,
-      createRun: config.createRun?.bind(config),
+      placement: config.worker ? createNodeWorkerPlacement(runtime, config.worker) : undefined,
+      errorMessage: config.errorMessage,
       *openStore() {
         if (config.database !== ":memory:" && config.database !== "") {
           mkdirSync(dirname(config.database), { recursive: true });

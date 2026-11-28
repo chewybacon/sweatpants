@@ -1,12 +1,9 @@
-import { EventType } from "@ag-ui/core";
-import { EventSchemas } from "@ag-ui/core/schemas";
 import { createReadableStream } from "@sweatpan.ts/runtime";
-import type { AgUiRunEvent } from "@sweatpan.ts/protocols-ag-ui";
-import type { ChatView } from "@sweatpan.ts/protocols";
+import { chatView, iterateChatPartQuestions, type ChatRunEvent } from "@sweatpan.ts/chat";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
-type CardRunEvent = AgUiRunEvent<ChatView>;
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,48 +30,47 @@ forEachRuntime((runtime) => {
         connections.push(db);
         return db;
       },
-      async () =>
-        ({
+      async () => {
+        const respond = (request: ChatLoopRequest) => {
+          requests.push(structuredClone(request));
+          const userCount = request.history.filter((entry) => entry.role === "user").length;
+          const result = [...request.history].reverse().find((entry) => entry.role === "tool");
+          const text =
+            userCount > 1 ? `I remember: ${result?.content}` : `You chose: ${result?.content}`;
+          const content: ModelResponse["message"]["content"] = !result
+            ? [
+                {
+                  type: "tool-call",
+                  toolCall: {
+                    id: "card-call",
+                    name: "pick_card",
+                    input: { count: 3 },
+                    thoughtSignature: null,
+                  },
+                },
+              ]
+            : [{ type: "text", text }];
+          const value = {
+            ok: true as const,
+            value: {
+              model: { id: "scripted", api: "scripted", provider: "scripted" },
+              response: {
+                message: { role: "assistant" as const, content },
+                source: null,
+                usage: null,
+                stopReason: null,
+                responseId: null,
+                errorMessage: null,
+              },
+            },
+          };
+          return { chunks: result ? [text.slice(0, 12), text.slice(12)] : [], value };
+        };
+        return {
           stream(request) {
             return {
               *[Symbol.iterator]() {
-                requests.push(structuredClone(request));
-                const userCount = request.history.filter((entry) => entry.role === "user").length;
-                const result = [...request.history]
-                  .reverse()
-                  .find((entry) => entry.role === "tool");
-                const text =
-                  userCount > 1
-                    ? `I remember: ${result?.content}`
-                    : `You chose: ${result?.content}`;
-                const content: ModelResponse["message"]["content"] = !result
-                  ? [
-                      {
-                        type: "tool-call",
-                        toolCall: {
-                          id: "card-call",
-                          name: "pick_card",
-                          input: { count: 3 },
-                          thoughtSignature: null,
-                        },
-                      },
-                    ]
-                  : [{ type: "text", text }];
-                const chunks = result ? [text.slice(0, 12), text.slice(12)] : [];
-                const value = {
-                  ok: true as const,
-                  value: {
-                    model: { id: "scripted", api: "scripted", provider: "scripted" },
-                    response: {
-                      message: { role: "assistant" as const, content },
-                      source: null,
-                      usage: null,
-                      stopReason: null,
-                      responseId: null,
-                      errorMessage: null,
-                    },
-                  },
-                };
+                const { chunks, value } = respond(request);
                 let index = 0;
                 return {
                   *next() {
@@ -87,7 +83,8 @@ forEachRuntime((runtime) => {
               },
             };
           },
-        }) satisfies ChatSampling<never>,
+        } satisfies ChatSampling<never>;
+      },
       setupCardChat,
     );
     let lose = true;
@@ -141,27 +138,20 @@ forEachRuntime((runtime) => {
       request: new Request(`http://localhost/api/card-chat/${retained.current}`),
       params: { thread: retained.current },
     });
-    const events = (await read.text())
-      .split("\n\n")
-      .filter((event) => event.startsWith("data: "))
-      .map((event) => JSON.parse(event.slice(6)));
-    const observed = events.find((event) => event.type === EventType.CUSTOM).value;
-    const question = observed.turns[0].parts.find((part: { type: string }) => part.type === "tool")
-      .questions[0];
-    expect(events.at(-1)).toMatchObject({
-      type: "RUN_FINISHED",
-      outcome: {
-        type: "interrupt",
-        interrupts: [
-          {
-            id: question.id,
-            reason: "input_required",
-            metadata: { "sweatpants/question": question },
-          },
-        ],
-      },
+    const events: ChatRunEvent[] = [];
+    await readDurableStreamResponse(read, (item) => {
+      events.push(item as ChatRunEvent);
     });
-    expect(EventSchemas.safeParse(events.at(-1)).success).toBe(true);
+    const terminal = events.at(-1);
+    expect(terminal?.type).toBe("finished");
+    if (!terminal || terminal.type !== "finished") {
+      throw new Error("Expected finished event");
+    }
+    const observed = chatView.parse(terminal.view);
+    const question = [...iterateChatPartQuestions(observed.turns[0]!.messages[0]!.parts)][0]!;
+    if (question.state !== "open") {
+      throw new Error("Expected open question");
+    }
     const rejected = await handlers.POST({
       request: new Request(`http://localhost/api/card-chat/${retained.current}`, {
         method: "POST",
@@ -175,7 +165,11 @@ forEachRuntime((runtime) => {
       }),
       params: { thread: retained.current },
     });
-    expect(await rejected.text()).toContain("RUN_ERROR");
+    const rejectedEvents: ChatRunEvent[] = [];
+    await readDurableStreamResponse(rejected, (item) => {
+      rejectedEvents.push(item as ChatRunEvent);
+    });
+    expect(rejectedEvents.at(-1)?.type).toBe("error");
     expect(requests).toHaveLength(1);
     ui.unmount();
     ui = mount();
@@ -233,49 +227,49 @@ forEachRuntime((runtime) => {
       runtime,
       cardChatConfig,
       open,
-      async () => ({
-        stream() {
-          return {
-            *[Symbol.iterator]() {
-              calls++;
-              let step = 0;
-              return {
-                *next() {
-                  if (step === 0) {
-                    step = 1;
-                    return { done: false as const, value: "Hello" };
-                  }
-                  if (step === 1) {
-                    step = 2;
-                    yield* runtime.fromPromise(() => ready);
-                    return { done: false as const, value: " world" };
-                  }
-                  return {
-                    done: true as const,
-                    value: {
-                      ok: true as const,
-                      value: {
-                        model: { id: "scripted", api: "scripted", provider: "scripted" },
-                        response: {
-                          message: {
-                            role: "assistant" as const,
-                            content: [{ type: "text" as const, text: "Hello world" }],
-                          },
-                          source: null,
-                          usage: null,
-                          stopReason: null,
-                          responseId: null,
-                          errorMessage: null,
-                        },
-                      },
-                    },
-                  };
-                },
-              };
+      async () => {
+        const result = {
+          ok: true as const,
+          value: {
+            model: { id: "scripted", api: "scripted", provider: "scripted" },
+            response: {
+              message: {
+                role: "assistant" as const,
+                content: [{ type: "text" as const, text: "Hello world" }],
+              },
+              source: null,
+              usage: null,
+              stopReason: null,
+              responseId: null,
+              errorMessage: null,
             },
-          };
-        },
-      }),
+          },
+        };
+        return {
+          stream() {
+            return {
+              *[Symbol.iterator]() {
+                calls++;
+                let step = 0;
+                return {
+                  *next() {
+                    if (step === 0) {
+                      step = 1;
+                      return { done: false as const, value: "Hello" };
+                    }
+                    if (step === 1) {
+                      step = 2;
+                      yield* runtime.fromPromise(() => ready);
+                      return { done: false as const, value: " world" };
+                    }
+                    return { done: true as const, value: result };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
       setupCardChat,
     );
     const run = app.createRun("stream-test", {
@@ -295,19 +289,15 @@ forEachRuntime((runtime) => {
       await owner.cancel();
       rmSync(directory, { recursive: true, force: true });
     });
-    const prefix: CardRunEvent[] = [];
-    for (let index = 0; index < 3; index++) {
+    const prefix: ChatRunEvent[] = [];
+    for (let index = 0; index < 2; index++) {
       const a = await first.read();
       const b = await second.read();
       expect(a).toEqual(b);
       expect(a.done).toBe(false);
       prefix.push(a.value!);
     }
-    expect(prefix.map((event) => event.type)).toEqual([
-      "RUN_STARTED",
-      "TEXT_MESSAGE_START",
-      "TEXT_MESSAGE_CONTENT",
-    ]);
+    expect(prefix.map((event) => event.type)).toEqual(["started", "text-delta"]);
     await first.cancel();
     // This offset belongs to this retained attempt only, not to the journal.
     const resumed = createReadableStream(runtime, run.events(prefix.length)).getReader();
@@ -315,11 +305,11 @@ forEachRuntime((runtime) => {
     const pending = resumed.read();
     release();
     expect((await pending).value).toEqual({
-      type: "TEXT_MESSAGE_CONTENT",
-      messageId: (prefix[2] as { messageId: string }).messageId,
+      type: "text-delta",
+      messageId: (prefix[1] as { messageId: string }).messageId,
       delta: " world",
     });
-    const suffix: CardRunEvent[] = [];
+    const suffix: ChatRunEvent[] = [];
     while (true) {
       const item = await resumed.read();
       if (item.done) {
@@ -327,17 +317,12 @@ forEachRuntime((runtime) => {
       }
       suffix.push(item.value);
     }
-    expect(suffix.map((event) => event.type)).toEqual([
-      "TEXT_MESSAGE_END",
-      "CUSTOM",
-      "RUN_FINISHED",
-    ]);
-    expect(suffix.find((event) => event.type === EventType.RUN_FINISHED)?.outcome).toBeUndefined();
+    expect(suffix.map((event) => event.type)).toEqual(["finished"]);
     const view = await owner.result;
     expect(view.turns[0]?.status).toBe("completed");
     expect(calls).toBe(1);
     // A slow reader sees all retained events even after production has completed.
-    const slow: CardRunEvent[] = [];
+    const slow: ChatRunEvent[] = [];
     while (true) {
       const item = await second.read();
       if (item.done) {
@@ -358,7 +343,7 @@ forEachRuntime((runtime) => {
     ).createRun("stream-test", null);
     const replay = createReadableStream(runtime, reopened.events()).getReader();
     const readOwner = runtime.start(() => reopened.run());
-    const restored: CardRunEvent[] = [];
+    const restored: ChatRunEvent[] = [];
     while (true) {
       const item = await replay.read();
       if (item.done) {
@@ -367,9 +352,9 @@ forEachRuntime((runtime) => {
       restored.push(item.value);
     }
     await readOwner.result;
-    expect(restored.map((event) => event.type)).toEqual(["RUN_STARTED", "CUSTOM", "RUN_FINISHED"]);
-    expect(restored.find((event) => event.type === EventType.CUSTOM)).toMatchObject({
-      value: view,
+    expect(restored.map((event) => event.type)).toEqual(["started", "finished"]);
+    expect(restored.find((event) => event.type === "finished")).toMatchObject({
+      view,
     });
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();
@@ -392,7 +377,12 @@ forEachRuntime((runtime) => {
       request: new Request("http://localhost/api/card-chat/aborted", { signal }),
       params: { thread: "aborted" },
     });
-    expect(await response.text()).toBe("");
+    const abortedEvents: ChatRunEvent[] = [];
+    const meta = await readDurableStreamResponse(response, (item) => {
+      abortedEvents.push(item as ChatRunEvent);
+    });
+    expect(abortedEvents).toEqual([]);
+    expect(meta.closed).toBe(true);
   });
 });
 
@@ -409,40 +399,44 @@ forEachRuntime((runtime) => {
         connections.push(db);
         return db;
       },
-      async () => ({
-        stream() {
-          return {
-            *[Symbol.iterator]() {
-              let sent = false;
-              return {
-                *next() {
-                  if (!sent) {
-                    sent = true;
-                    return { done: false as const, value: "Working" };
-                  }
-                  return yield* runtime.fromPromise<never>(
-                    (signal) =>
-                      new Promise((_, reject) => {
-                        signal.addEventListener(
-                          "abort",
-                          () => {
-                            aborted = true;
-                            reject(signal.reason);
-                          },
-                          { once: true },
-                        );
-                        if (signal.aborted) {
-                          aborted = true;
-                          reject(signal.reason);
-                        }
-                      }),
-                  );
-                },
-              };
-            },
-          };
-        },
-      }),
+      async () => {
+        const waitForAbort = () =>
+          runtime.fromPromise<never>(
+            (signal) =>
+              new Promise((_, reject) => {
+                signal.addEventListener(
+                  "abort",
+                  () => {
+                    aborted = true;
+                    reject(signal.reason);
+                  },
+                  { once: true },
+                );
+                if (signal.aborted) {
+                  aborted = true;
+                  reject(signal.reason);
+                }
+              }),
+          );
+        return {
+          stream() {
+            return {
+              *[Symbol.iterator]() {
+                let sent = false;
+                return {
+                  *next() {
+                    if (!sent) {
+                      sent = true;
+                      return { done: false as const, value: "Working" };
+                    }
+                    return yield* waitForAbort();
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
     );
     const response = await handlers.POST({
       request: new Request("http://localhost/api/card-chat/interruption", {
@@ -467,7 +461,7 @@ forEachRuntime((runtime) => {
     while (true) {
       const item = await reader.read();
       expect(item.done).toBe(false);
-      if (decoder.decode(item.value).includes("TEXT_MESSAGE_CONTENT")) {
+      if (decoder.decode(item.value).includes("text-delta")) {
         break;
       }
     }
@@ -481,11 +475,15 @@ forEachRuntime((runtime) => {
       request: new Request("http://localhost/api/card-chat/interruption"),
       params: { thread: "interruption" },
     });
-    const events = (await reopened.text())
-      .split("\n\n")
-      .filter(Boolean)
-      .map((event) => JSON.parse(event.slice(6)));
-    const view = events.find((event) => event.type === EventType.CUSTOM).value;
+    const events: ChatRunEvent[] = [];
+    await readDurableStreamResponse(reopened, (item) => {
+      events.push(item as ChatRunEvent);
+    });
+    const finished = events.find((event) => event.type === "finished");
+    if (!finished || finished.type !== "finished") {
+      throw new Error("Expected finished event");
+    }
+    const view = finished.view;
     expect(view.turns).toHaveLength(1);
     expect(view.turns[0].status).toBe("running");
   });

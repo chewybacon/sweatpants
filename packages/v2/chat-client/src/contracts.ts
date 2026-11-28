@@ -1,5 +1,12 @@
 import type { Operation, Outcome } from "@standard-durability/core";
+import type {
+  ChatCommand,
+  ChatEventDecoder,
+  ChatStreamUpdate,
+  ChatView,
+} from "@sweatpan.ts/chat/wire";
 import type { Stream } from "@sweatpan.ts/runtime";
+import type { ToolInteractionContract } from "@sweatpan.ts/tools";
 
 /** Application-defined response frames and cursors; this is not a persistent event log. */
 export interface ResponseSubscriptions<Cursor, Frame, Close, Y> {
@@ -154,23 +161,54 @@ export interface ToolPresentationSource {
   subscribe(notify: () => void): () => void;
 }
 
-import type { ChatCommand, ChatTurnPartView, ChatView } from "@sweatpan.ts/protocols";
-import type { ToolInteractionContract } from "@sweatpan.ts/tools";
+/** One text part in a user or assistant message. */
+export type TextPart = { readonly type: "text"; readonly text: string };
 
-/** A decoded frame can carry both a view and its confirmation. A view alone is not a receipt. */
-export type ChatStreamUpdate =
-  | { type: "text-start" }
-  | { type: "text-delta"; delta: string }
-  | { type: "view"; value: unknown }
-  | { type: "confirmed"; thread: string }
-  | { type: "error"; message: string };
+/** Model-called or owned-child tool invocation identity. */
+export type Invocation =
+  | { readonly kind: "model"; readonly callId: string }
+  | { readonly kind: "owned"; readonly execution: string };
 
-/** Interpret one parsed SSE data frame. Ignore unrelated events by returning an empty array. */
-export type ChatEventDecoder = (frame: unknown) => readonly ChatStreamUpdate[];
+/** Discriminated tool execution state; only completed carries a raw result. */
+export type ToolState =
+  | { readonly state: "pending" }
+  | { readonly state: "running" }
+  | { readonly state: "completed"; readonly result: unknown }
+  | { readonly state: "cancelled" };
+
+/** One session-bound interaction nested inside its owning tool. */
+export type InteractionPart = {
+  readonly type: "interaction";
+  readonly question: ToolPresentationQuestion;
+};
+
+/** One ordered child of a tool invocation. */
+export type ToolChild = ToolPart | InteractionPart;
+
+/** One tool invocation with ordered nested children and discriminated state. */
+export type ToolPart = {
+  readonly type: "tool";
+  readonly name: string;
+  readonly invocation: Invocation;
+  readonly parts: readonly ToolChild[];
+} & ToolState;
+
+/** One ordered part of an assistant message. */
+export type AssistantPart = TextPart | ToolPart;
+
+/** One folded user or assistant message ready for rendering. */
+export type ChatMessage =
+  | { readonly id: string; readonly role: "user"; readonly parts: readonly TextPart[] }
+  | { readonly id: string; readonly role: "assistant"; readonly parts: readonly AssistantPart[] };
+
+/** Readonly ordered transcript exposed by headless sessions and React bindings. */
+export type Messages = readonly ChatMessage[];
+
+export type { ChatEventDecoder, ChatStreamUpdate };
 
 /** Browser transport configuration. Tool declarations supply question context schemas. */
 export interface HttpChatClientConfig {
-  /** Defaults to the browser-safe AG-UI decoder. */
+  /** Override the native event decoder for a custom endpoint. */
   readonly decodeEvent?: ChatEventDecoder;
   readonly endpoint: string;
   readonly tools: readonly ToolInteractionContract[];
@@ -193,15 +231,14 @@ export interface HttpChatState {
   readonly busy: boolean;
   readonly view: ChatView | undefined;
   readonly error: string | undefined;
-  readonly text: string;
+  readonly messages: Messages;
+  readonly waiting: boolean;
+  readonly running: boolean;
+  readonly canSend: boolean;
   readonly pending: ChatCommand | undefined;
   readonly threads: readonly { readonly thread: string; readonly title: string }[];
   readonly current: string | undefined;
 }
-/** A recorded assistant part, a user prompt, or provisional assistant progress. */
-export type ChatMessageView =
-  | ChatTurnPartView
-  | { readonly type: "prompt" | "progress"; readonly id: string; readonly text: string };
 
 /** Explicit actions; retries are never triggered by mounting or refreshing. */
 export interface HttpChatActions {

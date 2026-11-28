@@ -234,20 +234,21 @@ is not an accepted history entry. See [SQLite inspection](./storage-sqlite/READM
 
 ## FG-014 — Publishing terminal success before native cleanup joins
 
-A command returns a view but its resource cleanup fails. Publishing `RUN_FINISHED`
-inside that command's scope advertises success before the owner has its outcome.
-Native scope failures can also bypass a surrounding generator `catch`.
+A command returns a view but its resource cleanup fails. Publishing `finished` (or
+AG-UI `RUN_FINISHED`) inside that command's scope advertises success before the
+owner has its outcome. Native scope failures can also bypass a surrounding generator `catch`.
 
-**Boundary:** The AG-UI run adapter joins a nested command scope before publishing
-success. Its outer finalizer emits a public failure fallback if execution began but
-no terminal event was published, then closes readers. Pre-aborted work emits no run.
-Application-selected terminal outcome projection runs after successful cleanup;
-projection or cloning failure publishes a public error instead of `RUN_FINISHED`.
+**Boundary:** `createChatRun` joins a nested command scope before publishing
+`finished` with a cloned `ChatView` snapshot. Its outer finalizer emits a public
+`error` fallback if execution began but no terminal event was published, then closes
+readers. Pre-aborted work emits no run. Output adapters such as `toAgUiEvents` project
+those `ChatRunEvent` values lazily per reader after the run emits them.
 
-**Author responsibility:** Keep public error text separate from private exceptions.
+**Author responsibility:** Keep public error text separate from private exceptions
+and resume using offsets from the delivered stream, not the source stream.
 An attempt's terminal frame is a presentation fact, not durable cancellation,
 rollback, objective verification or permission to retry an uncertain external effect.
-See [run projection](./protocols-ag-ui/README.md).
+See [AG-UI stream adapter](./ag-ui/README.md) and [Durable Streams transport](./durable-streams/README.md).
 
 ## FG-015 — Confusing session ownership with native context inheritance
 

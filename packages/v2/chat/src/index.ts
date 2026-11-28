@@ -34,3 +34,33 @@ export type {
   ChatSamplingError,
 } from "./contracts.ts";
 export { limitChatRounds } from "./middleware.ts";
+export {
+  chatCommand,
+  chatInteractionPartView,
+  chatQuestionView,
+  chatToolChildView,
+  chatToolInvocationView,
+  chatToolPartView,
+  chatTurnPartView,
+  chatTurnView,
+  chatView,
+  decodeNativeChatEvent,
+  iterateChatPartQuestions,
+} from "./wire.ts";
+export type {
+  ChatCommand,
+  ChatEventDecoder,
+  ChatInteractionPartView,
+  ChatQuestionView,
+  ChatResolutionGrant,
+  ChatRunEvent,
+  ChatSampleDelta,
+  ChatSampleDeltaSink,
+  ChatStreamUpdate,
+  ChatToolChildView,
+  ChatToolInvocationView,
+  ChatToolPartView,
+  ChatTurnPartView,
+  ChatTurnView,
+  ChatView,
+} from "./contracts.ts";

@@ -37,7 +37,13 @@ export function createToolSession<
   }
   const name = `tool:${journal.id}`;
   const effects = createEffectCapabilities(runtime, name);
-  const acquisition = createToolAcquisition(runtime, effects, tool, `${name}:acquire`);
+  const acquisition = createToolAcquisition(
+    runtime,
+    effects,
+    tool,
+    `${name}:acquire`,
+    options.placement,
+  );
   const admission = createToolAdmission(runtime, `${name}:admit`, tool, journal);
   const recovery = (
     options.recovery ?? ((config) => createRecovery(runtime.composition, config))

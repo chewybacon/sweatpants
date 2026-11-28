@@ -8,7 +8,7 @@ export type {
 } from "./contracts.ts";
 export { admitTool } from "./admission.ts";
 export { installElicitHandlers } from "./middleware.ts";
-export { createToolAcquisition } from "./acquisition.ts";
+export { createToolGuest, createToolAcquisition } from "./acquisition.ts";
 export type { ToolAcquisition } from "./contracts.ts";
 export { createToolAdmission } from "./apis.ts";
 export type { ToolAdmission } from "./contracts.ts";

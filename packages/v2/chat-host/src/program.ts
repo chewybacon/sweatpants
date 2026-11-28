@@ -1,4 +1,4 @@
-import { defineEffect } from "@sweatpan.ts/core";
+import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   drainSample,
@@ -23,6 +23,7 @@ import type { Operation } from "@standard-durability/core";
 import type {
   ChatProgram,
   ChatProgramOptions,
+  ChatGuestInput,
   ChatProgramBinding,
   RecordedChatExecution,
   RecordedChatRecord,
@@ -70,7 +71,50 @@ export function defineChatProgram<R>(options: ChatProgramOptions<R>): ChatProgra
     }
     return undefined;
   }
+  function guest({ initial, definitions }: ChatGuestInput) {
+    return createScopedGuest(function* (scope) {
+      const fingerprint = createHistoryFingerprint(definitions);
+      let historyLength = 0;
+      const completed = yield* runChat(scope, {
+        history: initial,
+        allowUnknownToolNames: !!rejectToolCall,
+        tools: definitions.map((definition) => ({ definition })),
+        *sample(request) {
+          for (const message of request.history.slice(historyLength)) {
+            fingerprint.append(message);
+          }
+          historyLength = request.history.length;
+          const answer = yield* sample.call({
+            round: request.round,
+            historyLength,
+            historyHash: fingerprint.digest(),
+          });
+          if (!answer.ok) {
+            throw new Error(recordedChatFailureMessage(answer.error), {
+              cause: answer.error,
+            });
+          }
+          return answer;
+        },
+        *executeTools(requested) {
+          const answer = yield* batch.call(requested);
+          if (!answer.ok) {
+            throw new Error("Chat tool batch failed", { cause: answer.error });
+          }
+          if (!Array.isArray(answer.value) || answer.value.length !== requested.length) {
+            throw new Error("Chat batch result count differs from calls");
+          }
+          return requested.map((call, index) => ({
+            ...toolResult(answer.value[index], structuredClone(call)),
+            toolCallId: call.id,
+          }));
+        },
+      });
+      return result(completed);
+    });
+  }
   return Object.freeze({
+    guest,
     id,
     decode,
     bind<Y>(runtime: Runtime<Y>, binding: ChatProgramBinding<R, Y>): RecordedChatExecution<R, Y> {
@@ -104,52 +148,17 @@ export function defineChatProgram<R>(options: ChatProgramOptions<R>): ChatProgra
           calls: decodeRecordedChatCalls,
           outcome: (values) => ({ ok: true, value: { ok: true, value: values } }),
         },
-        *acquire(grant, definitions) {
+        *acquire(_grant, definitions) {
           const snapshot = yield* binding.journal.read();
           if (!snapshot.admission) {
             throw new Error("Chat program requires admitted input");
           }
           const initial = yield* initialHistory(snapshot.admission.input);
-          return createScopedGuest(function* (scope) {
-            const fingerprint = createHistoryFingerprint(definitions);
-            let historyLength = 0;
-            const completed = yield* runChat(scope, {
-              history: initial,
-              allowUnknownToolNames: !!rejectToolCall,
-              tools: definitions.map((definition) => ({ definition })),
-              *sample(request) {
-                for (const message of request.history.slice(historyLength)) {
-                  fingerprint.append(message);
-                }
-                historyLength = request.history.length;
-                const answer = yield* grant.capabilities.sample({
-                  round: request.round,
-                  historyLength,
-                  historyHash: fingerprint.digest(),
-                });
-                if (!answer.ok) {
-                  throw new Error(recordedChatFailureMessage(answer.error), {
-                    cause: answer.error,
-                  });
-                }
-                return answer;
-              },
-              *executeTools(requested) {
-                const answer = yield* grant.capabilities.batch(requested);
-                if (!answer.ok) {
-                  throw new Error("Chat tool batch failed", { cause: answer.error });
-                }
-                if (!Array.isArray(answer.value) || answer.value.length !== requested.length) {
-                  throw new Error("Chat batch result count differs from calls");
-                }
-                return requested.map((call, index) => ({
-                  ...toolResult(answer.value[index], structuredClone(call)),
-                  toolCallId: call.id,
-                }));
-              },
-            });
-            return result(completed);
-          });
+          const input = { initial, definitions };
+          if (binding.placement) {
+            return yield* binding.placement.acquire<R, CapabilityRequest>({ program: id, input });
+          }
+          return guest(input);
         },
         *configure({ host, effects }) {
           let prepared:
@@ -183,15 +192,10 @@ export function defineChatProgram<R>(options: ChatProgramOptions<R>): ChatProgra
             }
             const value = prepared.value;
             prepared = undefined;
-            let text = "";
+            const sink = binding.textDeltas;
             return yield* drainSample(
               binding.sampling.stream(value),
-              binding.onText
-                ? (delta) => {
-                    text += delta;
-                    binding.onText!(text);
-                  }
-                : undefined,
+              sink ? (delta) => sink.send({ messageId: grant.requestId, delta }) : undefined,
             );
           });
           if (binding.configure) {

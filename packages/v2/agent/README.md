@@ -58,7 +58,7 @@ returns `{ program, handlers, createRun }`. The app ID and thread form a collisi
 conversation key; version the ID when changing replay-visible behavior.
 
 `openStore` acquires storage in each run scope and owns registering its cleanup.
-Each mutation resolves `sampling(publishText)` before opening the store. A GET only
+Each mutation resolves `sampling()` before opening the store. The host attaches transcript observation to the root sample invocation, using its journal request identity. Provider response IDs are metadata. Nested tool samples do not publish into the conversation. A GET only
 reads accepted journals and never resolves provider credentials or acquires a Guest.
 Tool return values are passed to the model as strings or direct JSON serialization.
 
@@ -75,16 +75,22 @@ on success, failure or cancellation. The model is a `provider/model` slug; the
 optional environment override is `OPENAI_BASE_URL`. The portable root does not
 import this entry point or its concrete adapters.
 
-### Selecting a run protocol
+### Node worker placement
 
-Both facades default to AG-UI. Pass `createRun` in the config to select a different adapter, independently of the domain setup hook:
+Set `worker` on the Node preset to a trusted Node-loadable entry URL. The entry calls `await serveChatWorker({ id, tools })` from `@sweatpan.ts/agent/worker` with the same versioned app and inventory. Ship that entry and its imports with the server. Each guest acquisition opens one Node worker thread; root and child workers do not call one another. Parking releases compute. A later command recovers from SQLite in fresh workers. Reads do not acquire workers. Provider access, journal writes, command lifetime and grant checks stay on the host.
+
+Worker tools can elicit or request declared host effects. Closure-based `ctx.record` and `ctx.await` require local placement. Workers execute trusted application modules, not sandboxed code. There is no worker pool or detached attempt scheduler.
+
+### Serving AG-UI output
+
+App runs always emit native chat events. For an AG-UI consumer, adapt only the output stream:
 
 ```ts
-const app = createNodeChatApp({ ...config, createRun: createSummaryRun });
-const attempt = app.createRun(thread, null); // inferred return type of createSummaryRun
+const run = app.createRun(thread, command);
+const events = toAgUiEvents(run.events());
 ```
 
-The factory receives `(runtime, { thread, command, execute })`. Constructing a run or subscribing to `events(offset)` must not start execution. Inside `run(signal)`, the adapter owns cancellation, invokes `execute(command, publishText)` in scope, and returns the resulting `ChatView`. It owns its event format, safe error projection and stream closure. HTTP still accepts `ChatCommand` and frames each JSON-serializable event as SSE. The browser client defaults to AG-UI. Pass a matching `decodeEvent` in the config for `useChatSession` or `createHttpChatClient` to use another format. Return `[]` for unrelated frames. A `view` update alone never confirms delivery: emit `confirmed` with the thread ID only when the server confirms the attempt. See `../acceptance/__tests__/applications/chat-run-adapter.acceptance.test.ts` for a complete adapter and both facades in use.
+The run owner still calls `run.run()`. To expose a separate HTTP route, use `createChatHttpHandlers(runtime, app, toAgUiEvents)` with the app's runtime. Existing app handlers and the default chat client stay native.
 
 Integration acceptance and the repository gate are run by the assembly owner;
 package-local checks alone do not establish durability or browser isolation.

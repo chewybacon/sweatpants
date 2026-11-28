@@ -14,6 +14,7 @@ import type {
   ToolUIPlugin,
   ToolUIProviderProps,
   ToolOutletProps,
+  ToolQuestionProps,
 } from "./contracts.ts";
 
 /** Pure declaration shared by standalone and conversation presentation sources.
@@ -88,38 +89,55 @@ export function ToolUIProvider(props: ToolUIProviderProps) {
   return createElement(UI.Provider, { value: { ...props, registry } }, props.children);
 }
 
-/** Render questions at their selected location. The message tree owns surrounding
- * text, nested activity and results; this outlet never flattens or owns that tree. */
+function renderQuestion(
+  registry: ReadonlyMap<string, ToolUIPlugin>,
+  entry: ToolPresentationQuestion,
+): ReactNode {
+  const plugin = registry.get(entry.program);
+  if (!plugin) {
+    return createElement(
+      "p",
+      { key: entry.id, role: "status" },
+      `No UI registered for ${entry.program}`,
+    );
+  }
+  return createElement(Fragment, { key: entry.id }, plugin.render(entry));
+}
+
+/** Render one session-bound question directly from a folded message tree without
+ * subscribing to or scanning the flat presentation store. */
+export function ToolQuestion({ question, placement = "inline" }: ToolQuestionProps) {
+  const ui = useContext(UI);
+  if (!ui) {
+    throw new Error("Missing ToolUIProvider");
+  }
+  if ((ui.placement?.(question) ?? "inline") !== placement) {
+    return null;
+  }
+  return renderQuestion(ui.registry, question);
+}
+
+/** Render questions from a ToolPresentationSource at their selected location.
+ * The message tree owns surrounding text, nested activity and results; this outlet
+ * never flattens or owns that tree. */
 export function ToolOutlet({ placement = "inline", execution, question }: ToolOutletProps) {
   const ui = useContext(UI);
   if (!ui) {
     throw new Error("Missing ToolUIProvider");
+  }
+  if (!ui.source) {
+    throw new Error("ToolOutlet requires a ToolUIProvider source");
   }
   const entries = useSyncExternalStore(
     ui.source.subscribe,
     ui.source.getSnapshot,
     ui.source.getSnapshot,
   );
-  return createElement(
-    Fragment,
-    null,
-    ...entries
-      .filter(
-        (entry) =>
-          (ui.placement?.(entry) ?? "inline") === placement &&
-          (execution === undefined || entry.execution === execution) &&
-          (question === undefined || entry.id === question),
-      )
-      .map((entry) => {
-        const plugin = ui.registry.get(entry.program);
-        if (!plugin) {
-          return createElement(
-            "p",
-            { key: entry.id, role: "status" },
-            `No UI registered for ${entry.program}`,
-          );
-        }
-        return createElement(Fragment, { key: entry.id }, plugin.render(entry));
-      }),
+  const items = entries.filter(
+    (entry) =>
+      (ui.placement?.(entry) ?? "inline") === placement &&
+      (execution === undefined || entry.execution === execution) &&
+      (question === undefined || entry.id === question),
   );
+  return createElement(Fragment, null, ...items.map((entry) => renderQuestion(ui.registry, entry)));
 }

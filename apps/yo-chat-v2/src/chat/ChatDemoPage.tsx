@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
-import { ToolUIProvider, ToolOutlet, useChat } from "@sweatpan.tsx/chat";
+import { Fragment, useState } from "react";
+import { ToolUIProvider, ToolQuestion, useChat } from "@sweatpan.tsx/chat";
 import {
   ChatComposer,
   ChatLayout,
@@ -21,6 +21,7 @@ import {
   defaultHttpChatEnvironment,
   type HttpChatClientConfig,
   type HttpChatEnvironment,
+  type ToolPart,
 } from "@sweatpan.ts/chat-client";
 
 export interface ChatDemoPageProps {
@@ -54,6 +55,70 @@ function ParkedLayout({ children, composer }: ComponentProps<typeof ChatLayout>)
       {children}
       {composer}
     </VStack>
+  );
+}
+
+function hasDirectPendingInteraction(part: ToolPart): boolean {
+  return part.parts.some(
+    (child) => child.type === "interaction" && child.question.state === "pending",
+  );
+}
+
+function ToolPartCard({
+  part,
+  copy,
+  renderResult,
+  nested = false,
+}: {
+  part: ToolPart;
+  copy: {
+    showToolLabel?: boolean;
+    toolLabel?: string;
+    workingLabel?: string;
+    waitingLabel?: string;
+    completedLabel?: string;
+  };
+  renderResult(value: unknown): ReactNode;
+  nested?: boolean;
+}) {
+  const label = nested ? part.name : (copy.toolLabel ?? part.name);
+  return (
+    <Card padding={4}>
+      <VStack gap={3}>
+        {copy.showToolLabel !== false && label && <Text type="label">{label}</Text>}
+        {!part.parts.length && part.state !== "completed" && part.state !== "cancelled" && (
+          <Text color="secondary">{copy.workingLabel}</Text>
+        )}
+        {part.parts.map((child) =>
+          child.type === "interaction" ? (
+            <ToolQuestion key={child.question.id} question={child.question} />
+          ) : (
+            <ToolPartCard
+              key={
+                child.invocation.kind === "model"
+                  ? child.invocation.callId
+                  : child.invocation.execution
+              }
+              part={child}
+              copy={copy}
+              renderResult={renderResult}
+              nested
+            />
+          ),
+        )}
+        {hasDirectPendingInteraction(part) && copy.waitingLabel && (
+          <Text type="supporting">{copy.waitingLabel}</Text>
+        )}
+        {!nested && part.state === "completed" && (
+          <VStack gap={2}>
+            <Text type="supporting" color="secondary">
+              {copy.completedLabel}
+            </Text>
+            {renderResult(part.result)}
+          </VStack>
+        )}
+      </VStack>
+    </Card>
   );
 }
 
@@ -174,49 +239,44 @@ export function ChatDemoPage({
             </VStack>
           )}
           <ChatMessageList xstyle={styles.aligned}>
-            {messages.map((message) =>
-              message.type === "prompt" ? (
-                <ChatMessage key={message.id} sender="user">
-                  <ChatMessageBubble>{message.text}</ChatMessageBubble>
-                </ChatMessage>
-              ) : (
-                <ChatMessage key={message.id} sender="assistant">
-                  <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
-                    {message.type === "tool" ? (
-                      <Card padding={4}>
-                        <VStack gap={3}>
-                          {copy.showToolLabel !== false && (
-                            <Text type="label">{copy.toolLabel}</Text>
-                          )}
-                          {!message.questions.length && (
-                            <Text color="secondary">{copy.workingLabel}</Text>
-                          )}
-                          {message.questions.map((question) => (
-                            <ToolOutlet key={question.id} question={question.id} />
-                          ))}
-                          {message.questions.some((question) => question.state === "open") && (
-                            <Text type="supporting">{copy.waitingLabel}</Text>
-                          )}
-                          {message.status === "completed" && (
-                            <VStack gap={2}>
-                              <Text type="supporting" color="secondary">
-                                {copy.completedLabel}
-                              </Text>
-                              {renderResult(message.result)}
-                            </VStack>
-                          )}
-                        </VStack>
-                      </Card>
-                    ) : message.text ? (
-                      <Markdown>{message.text}</Markdown>
-                    ) : (
-                      <Text color="secondary" role="status">
-                        Thinking…
-                      </Text>
-                    )}
-                  </ChatMessageBubble>
-                </ChatMessage>
-              ),
+            {messages.map((message) => (
+              <ChatMessage key={message.id} sender={message.role}>
+                <ChatMessageBubble
+                  variant={message.role === "assistant" ? "ghost" : undefined}
+                  width={message.role === "assistant" ? "100%" : undefined}
+                  xstyle={message.role === "assistant" ? styles.tool : undefined}
+                >
+                  {message.role === "user"
+                    ? message.parts.map((part, index) => (
+                        <Fragment key={index}>{part.text}</Fragment>
+                      ))
+                    : message.parts.map((part, index) =>
+                        part.type === "tool" ? (
+                          <ToolPartCard
+                            key={
+                              part.invocation.kind === "model"
+                                ? part.invocation.callId
+                                : part.invocation.execution
+                            }
+                            part={part}
+                            copy={copy}
+                            renderResult={renderResult}
+                          />
+                        ) : (
+                          <Markdown key={index}>{part.text}</Markdown>
+                        ),
+                      )}
+                </ChatMessageBubble>
+              </ChatMessage>
+            ))}
+            {state.busy && messages.at(-1)?.role !== "assistant" && (
+              <ChatMessage key="busy-status" sender="assistant">
+                <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
+                  <Text color="secondary" role="status">
+                    Thinking…
+                  </Text>
+                </ChatMessageBubble>
+              </ChatMessage>
             )}
           </ChatMessageList>
         </Layout>

@@ -8,7 +8,7 @@ import type {
   ResolutionGrant,
   JournalReader,
 } from "@sweatpan.ts/durable";
-import type { GuestWork } from "@sweatpan.ts/execution";
+import type { GuestWork, Guest, GuestPlacement } from "@sweatpan.ts/execution";
 import type {
   ChildHostingResult,
   EffectCapabilities,
@@ -17,7 +17,7 @@ import type {
   Hosting,
 } from "@sweatpan.ts/hosting";
 import type { ChatToolCall, ChatToolDefinition } from "@sweatpan.ts/providers";
-import type { Stream, Runtime } from "@sweatpan.ts/runtime";
+import type { Runtime, Stream, StreamingRun } from "@sweatpan.ts/runtime";
 import type {
   ToolInteraction,
   ToolInteractionContract,
@@ -25,13 +25,16 @@ import type {
   ToolSession,
 } from "@sweatpan.ts/tools";
 import type {
+  ChatCommand,
   ChatHistoryMessage,
   ChatLoopResult,
   ChatLoopSample,
+  ChatRunEvent,
+  ChatSampleDeltaSink,
   ChatSampling,
   ChatToolResult,
+  ChatView,
 } from "@sweatpan.ts/chat";
-import type { ChatView } from "@sweatpan.ts/protocols";
 
 /** A routing or schema error before authored tool execution. */
 export type ChatToolRejection =
@@ -59,6 +62,7 @@ export interface ChatProgramOptions<R> {
 
 /** Per-connection infrastructure. Sampling adapters own provider wire validation. */
 export interface ChatProgramBinding<R, Y> {
+  readonly placement?: GuestPlacement<Y>;
   readonly journal: OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;
   readonly tools: readonly ChatToolBinding<Y>[];
   /** Private descendant contracts for discovery and answer validation, not model calls. */
@@ -70,8 +74,8 @@ export interface ChatProgramBinding<R, Y> {
     | undefined;
   readonly recovery: ChatRecoveryFactory<Y>;
   readonly sampling: ChatSampling<Y>;
-  /** Optional cumulative text observer for dispatched root samples. */
-  readonly onText?: (snapshot: string) => void;
+  /** Receive ephemeral text deltas pulled from a dispatched root sample stream. */
+  readonly textDeltas?: ChatSampleDeltaSink;
   /** Prefix the projected history with immutable messages referenced by admission. */
   readonly historySource?: ChatHistorySource<Y>;
   readonly matches: (actual: CapabilityRequest, accepted: CapabilityRequest) => boolean;
@@ -99,8 +103,16 @@ export type RecordedChatRecord =
       }[];
     };
 
+/** Serializable initial values for a recorded chat guest; never includes host drivers. */
+export interface ChatGuestInput {
+  readonly initial: readonly ChatHistoryMessage[];
+  readonly definitions: readonly ChatToolDefinition[];
+}
+
 /** Recorded sampling and owned tool-batch protocol, shared by every binding/reopen. */
 export interface ChatProgram<R> {
+  /** Construct only the portable evaluator; grant enforcement stays on the host. */
+  guest(input: ChatGuestInput): Guest<R, CapabilityRequest, never>;
   /** Persist this complete ID, including the framework protocol revision, at admission. */
   readonly id: string;
   /** Decode this program's request and optional accepted outcome. Other effects return
@@ -119,6 +131,7 @@ export type ChatRecoveryFactory<Y> = ToolRecoveryFactory<Y>;
 
 /** Typed construction recipe; captures a tool's result type before catalog erasure. */
 export interface ChatToolBindingOptions<R, Y, Input = unknown> {
+  readonly placement?: GuestPlacement<Y>;
   readonly definition: ChatToolDefinition;
   readonly recovery: ChatRecoveryFactory<Y>;
   readonly matches: (actual: CapabilityRequest, accepted: CapabilityRequest) => boolean;
@@ -305,9 +318,28 @@ export interface ChatConversationOptions<Y> {
 
 /** Pinned program and declarations for read-only journal projection. */
 export interface ReadChatTurnViewOptions<Y> {
+  readonly command: string;
   readonly program: ChatProgram<ChatLoopResult>;
   readonly root: string;
   readonly prompt: string;
   readonly reader: JournalReader<unknown, unknown, unknown, unknown, unknown, Y>;
   readonly tools: readonly ToolInteractionContract[];
 }
+
+/** Input to a host-owned chat run. Execute only inside the attempt owner's scope. */
+export interface ChatRunOptions<Y> {
+  readonly thread: string;
+  /** Optional externally assigned attempt identity; generated on execution otherwise. */
+  readonly runId?: string;
+  readonly command: ChatCommand | null;
+  /** Public-safe failure text; the original error still propagates to the run owner. */
+  readonly errorMessage?: string;
+  execute(
+    command: ChatCommand | null,
+    textDeltas: ChatSampleDeltaSink,
+    emitView: (view: ChatView) => void,
+  ): Operation<ChatView, Y>;
+}
+
+/** Single-owner chat attempt emitting protocol-neutral ChatRunEvent values. */
+export type ChatRun<Y> = StreamingRun<ChatView, ChatRunEvent, Y>;

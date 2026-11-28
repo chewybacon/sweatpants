@@ -120,11 +120,13 @@ they never change internally.
 
 ## HTTP chat sessions
 
-`createHttpChatClient({ endpoint, tools }, environment)` owns a browser SSE connection,
+`createHttpChatClient({ endpoint, tools, decodeEvent }, environment)` owns a browser SSE connection,
 thread selection and explicit command retries. `tools` contains declarations (or projected
 contracts) for every displayed question's program; unknown contracts and invalid contexts
 fail closed. Inputs are decoded once per arriving view through Standard Schema, including
-asynchronous schemas. `presentation` plugs directly into `ToolUIProvider`.
+asynchronous schemas. The snapshot exposes folded `messages` (with session-bound
+`ToolPresentationQuestion` entries inside nested `InteractionPart`s), plus `waiting`,
+`running`, and `canSend`. `presentation` plugs directly into `ToolUIProvider`.
 
 Call `connect()` to restore threads and read the selected conversation, and `disconnect()`
 to abort transport observation. Neither reconnect nor `refresh()` retries a mutation.

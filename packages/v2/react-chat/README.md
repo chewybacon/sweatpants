@@ -173,12 +173,13 @@ must provide that destination's outlet.
 
 ## HTTP chat sessions
 
-Use `useChat({ endpoint, tools })` for a threaded chat UI. It calls `useChatSession` once and adds ordered `messages`, `waiting`, `running`, and `canSend`. Render `messages` directly: pending prompts and streamed assistant progress are already included. For a custom UI over raw session state, call `useChatSession` instead, not both. To derive the same transcript from an existing session, call `projectChat(session)` from `@sweatpan.ts/chat-client` without opening another connection.
-
-`useChatSession({ endpoint, tools }, environment?)` captures one client for the component
-lifetime and returns reactive `loaded`, `busy`, `view`, `error`, `text`, `pending`,
-`threads`, and `current` state, plus `presentation` and bound `submit`, `select`, `retry`,
-`resume`, and `refresh` actions. Pass `chat.presentation` as `ToolUIProvider`'s source.
+Use `useChat({ endpoint, tools })` or `useChatSession({ endpoint, tools }, environment?)` for
+a threaded chat UI. The session snapshot exposes folded `messages` (including pending
+prompts, disposable assistant text previews, nested tool parts, and session-bound
+`ToolPresentationQuestion` interactions), along with `waiting`, `running`, `canSend`,
+`loaded`, `busy`, `view`, `error`, `pending`, `threads`, and `current` state, plus
+`presentation` and bound `submit`, `select`, `retry`, `resume`, and `refresh` actions.
+Wrap the tree in `<ToolUIProvider plugins={plugins}>` and render `<ToolQuestion question={child.question} />` for each folded `InteractionPart` (or pass `source={chat.presentation}` when using store-driven `<ToolOutlet />`).
 Remount to change endpoint, tool declarations or environment.
 
 The hook uses `useSyncExternalStore`, connects on mount and disconnects on unmount.

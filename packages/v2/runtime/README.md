@@ -283,7 +283,7 @@ acquisition-time or per-operation policy, including synchronous consumers.
 `createSession(runtime, createAttempt)` acquires an owner for native attempts in
 the executing scope. The factory maps one application input to a fresh, unstarted
 `AttemptProducer<Event, End, Y>` with `run()` and independent `events(offset?)`.
-`createAgUiRun` satisfies this shape; runtime does not depend on AG-UI or chat.
+`createChatRun` satisfies this shape; runtime does not depend on chat or wire codecs.
 
 ```ts
 const session = yield * createSession(runtime, makeAttempt);

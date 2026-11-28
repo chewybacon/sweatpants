@@ -1,2 +1,8 @@
-/* eslint-disable unicorn/no-empty-file -- Bare scaffold; remove when implemented. */
-// Internal types shared by implementation modules; not part of the public API.
+import type { z } from "zod";
+import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { ToolDefinition } from "@sweatpan.ts/tools";
+
+type Effects = Record<string, EffectDefinition>;
+
+/** Erased local tool representation used internally by defineAgent and serveChatWorker. */
+export type BoundTool = ToolDefinition<z.ZodType, Effects, Effects, unknown>;

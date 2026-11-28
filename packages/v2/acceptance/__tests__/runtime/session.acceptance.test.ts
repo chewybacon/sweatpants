@@ -1,4 +1,6 @@
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
+import type { ChatRunEvent, ChatView } from "@sweatpan.ts/chat";
+import { createChatRun } from "@sweatpan.ts/chat-host";
 import {
   createReadableStream,
   createSession,
@@ -6,13 +8,10 @@ import {
   type Runtime,
   type Session,
 } from "@sweatpan.ts/runtime";
-import { createAgUiRun, type AgUiRunEvent } from "@sweatpan.ts/protocols-ag-ui";
 import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "./assembly.ts";
 
 type Input = { id: string };
-type View = { state: string };
-type End = { pending: readonly string[] };
 
 async function readEvents<Event, Result, Y>(
   runtime: Runtime<Y>,
@@ -33,8 +32,8 @@ async function readEvents<Event, Result, Y>(
 }
 
 forEachRuntime(<Y>(runtime: Runtime<Y>) => {
-  type PublicAttempt = Attempt<AgUiRunEvent<View>, End, Y>;
-  type PublicSession = Session<Input, AgUiRunEvent<View>, End, Y>;
+  type PublicAttempt = Attempt<ChatRunEvent, ChatView, Y>;
+  type PublicSession = Session<Input, ChatRunEvent, ChatView, Y>;
 
   it(`${runtime.name}: the acquisition scope owns eager production independently of send, reader and result-waiter scopes`, async () => {
     const ready = createLatch<{ session: PublicSession; attempt: PublicAttempt }>();
@@ -49,21 +48,23 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const owner = runtime.start(function* () {
       const session = yield* createSession(runtime, (input: Input) => {
         created++;
-        return createAgUiRun<End, View, Y>(runtime, {
-          threadId: "session",
+        return createChatRun<Y>(runtime, {
+          thread: "session",
+          command: null,
           errorMessage: "Public failure",
-          *execute(publish) {
+          *execute(_command, textDeltas, emitView) {
             executions++;
             yield* runtime.composition.ensure(function* () {
               cleaning.resolve();
               yield* runtime.fromPromise(() => releaseCleanup.promise);
               cleaned = true;
             });
-            publish.text("Waiting");
+            textDeltas.send({ messageId: "old", delta: "Waiting" });
             entered.resolve();
             yield* runtime.fromPromise(() => finish.promise);
-            publish.custom("view", { state: "waiting" });
-            return { pending: [input.id] };
+            const view: ChatView = { thread: "session", latest: input.id, turns: [] };
+            emitView?.(view);
+            return view;
           },
         });
       });
@@ -107,17 +108,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(returned).toBe(false);
     releaseCleanup.resolve();
     const end = await result.result;
-    expectTypeOf(end).toEqualTypeOf<End>();
-    expect(end).toEqual({ pending: ["approval"] });
+    expectTypeOf(end).toEqualTypeOf<ChatView>();
+    expect(end).toEqual({ thread: "session", latest: "approval", turns: [] });
     expect(await runtime.start(() => attempt.result()).result).toEqual(end);
     const replay = await readEvents(runtime, attempt, 1);
-    expect(replay.map((event) => event.type)).toEqual([
-      "TEXT_MESSAGE_START",
-      "TEXT_MESSAGE_CONTENT",
-      "CUSTOM",
-      "TEXT_MESSAGE_END",
-      "RUN_FINISHED",
-    ]);
+    expect(replay.map((event) => event.type)).toEqual(["text-delta", "view", "finished"]);
     expect(created).toBe(1);
     expect(executions).toBe(1);
     expect(cleaned).toBe(true);
@@ -140,8 +135,9 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const owner = runtime.start(function* () {
         const session = yield* createSession(runtime, (input: Input) => {
           const index = Number(input.id);
-          return createAgUiRun<End, View, Y>(runtime, {
-            threadId: "shutdown",
+          return createChatRun<Y>(runtime, {
+            thread: "shutdown",
+            command: null,
             errorMessage: "Public stop",
             *execute() {
               yield* runtime.composition.ensure(function* () {
@@ -195,8 +191,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(cleaned.sort()).toEqual(["0", "1"]);
       for (const attempt of attempts) {
         expect((await readEvents(runtime, attempt)).map((event) => event.type)).toEqual([
-          "RUN_STARTED",
-          "RUN_ERROR",
+          "started",
+          "error",
         ]);
       }
     });
@@ -210,8 +206,9 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       let dispatched = false;
       const owner = runtime.start(function* () {
         const session = yield* createSession(runtime, (_input: Input) =>
-          createAgUiRun<End, View, Y>(runtime, {
-            threadId: "failure",
+          createChatRun<Y>(runtime, {
+            thread: "failure",
+            command: null,
             errorMessage: "Public failure",
             *execute() {
               dispatched = true;
@@ -219,7 +216,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 yield* runtime.composition.ensure(function* () {
                   throw original;
                 });
-                return { pending: [] };
+                return { thread: "failure", latest: null, turns: [] };
               }
               throw original;
             },
@@ -239,8 +236,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       );
       expect(dispatched).toBe(true);
       const events = await readEvents(runtime, attempt);
-      expect(events.map((event) => event.type)).toEqual(["RUN_STARTED", "RUN_ERROR"]);
-      expect(events.at(-1)).toEqual({ type: "RUN_ERROR", message: "Public failure" });
+      expect(events.map((event) => event.type)).toEqual(["started", "error"]);
+      expect(events.at(-1)).toEqual({ type: "error", message: "Public failure" });
       expect(JSON.stringify(events)).not.toContain("Private provider");
       releaseOwner.resolve();
       await owner.result;

@@ -2,7 +2,14 @@ import type { Operation } from "@standard-durability/core";
 import type { JournalReader } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ChatQuestionView, ChatTurnPartView, ChatTurnView } from "@sweatpan.ts/protocols";
+import type {
+  ChatQuestionView,
+  ChatToolChildView,
+  ChatToolInvocationView,
+  ChatToolPartView,
+  ChatTurnPartView,
+  ChatTurnView,
+} from "@sweatpan.ts/chat";
 import type { ReadChatTurnViewOptions } from "./contracts.ts";
 
 type Reader<Y> = JournalReader<unknown, unknown, unknown, unknown, unknown, Y>;
@@ -30,6 +37,22 @@ function* entries<Y>(reader: Reader<Y>) {
   return { state, records };
 }
 
+function buildToolPart(
+  name: string,
+  invocation: ChatToolInvocationView,
+  parts: ChatToolChildView[],
+  detail: { readonly status: "running" | "completed" | "cancelled"; readonly value?: unknown },
+): ChatToolPartView {
+  const base = { type: "tool" as const, name, invocation, parts };
+  if (detail.status === "completed") {
+    return { ...base, state: "completed", result: detail.value };
+  }
+  if (detail.status === "cancelled") {
+    return { ...base, state: "cancelled" };
+  }
+  return { ...base, state: "running" };
+}
+
 /** Project persisted history and owned descendants without acquiring or running a Guest. */
 export function* readChatTurnView<Y>(
   runtime: Runtime<Y>,
@@ -40,12 +63,12 @@ export function* readChatTurnView<Y>(
   if (state.program !== program.id) {
     throw new Error("Wrong chat program");
   }
-  const parts: ChatTurnPartView[] = [];
-  const calls = new Map<string, Extract<ChatTurnPartView, { type: "tool" }>>();
-  function* questions(child: Reader<Y>): Operation<ChatQuestionView[], Y> {
+  const messages: { role: "assistant"; id: string; parts: ChatTurnPartView[] }[] = [];
+  const calls = new Map<string, { parts: ChatTurnPartView[]; index: number; name: string }>();
+  function* readToolChildren(child: Reader<Y>): Operation<ChatToolChildView[], Y> {
     const detail = yield* entries(child);
     const contract = options.tools.find((tool) => tool.id === detail.state.program);
-    const result: ChatQuestionView[] = [];
+    const children: ChatToolChildView[] = [];
     for (const entry of detail.records) {
       const request = entry.request as CapabilityRequest;
       const declaration = Object.values(contract?.elicits ?? {}).find(
@@ -59,7 +82,7 @@ export function* readChatTurnView<Y>(
           throw new Error("Invalid stored tool interaction input");
         }
         const base = {
-          id: JSON.stringify([child.id, entry.id]),
+          id: entry.id,
           execution: child.id,
           root,
           program: detail.state.program,
@@ -69,49 +92,60 @@ export function* readChatTurnView<Y>(
         const outcome = entry.outcome as
           | { ok: boolean; value?: { ok: boolean; value?: unknown } }
           | undefined;
+        let question: ChatQuestionView;
         if (outcome?.ok && outcome.value?.ok) {
-          result.push({ ...base, state: "answered", value: outcome.value.value });
+          question = { ...base, state: "answered", value: outcome.value.value };
         } else if (
           detail.state.status === "running" &&
           detail.state.pending?.id === entry.id &&
           detail.state.interaction?.state === "waiting"
         ) {
-          result.push({ ...base, state: "open", grant: detail.state.interaction.grant });
+          question = { ...base, state: "open", grant: detail.state.interaction.grant };
         } else {
-          result.push({
+          question = {
             ...base,
             state: detail.state.status === "cancelled" ? "cancelled" : "blocked",
-          });
+          };
         }
+        children.push({ type: "interaction", question });
       }
       const links = yield* child.readChildren(entry.id);
       for (const link of links) {
         const descendant = yield* child.openChild(link.childId);
-        const nested = yield* questions(descendant);
-        result.push(...nested);
+        const descendantState = yield* descendant.read();
+        const nestedParts = yield* readToolChildren(descendant);
+        children.push(
+          buildToolPart(
+            descendantState.program,
+            { kind: "owned", execution: descendant.id },
+            nestedParts,
+            descendantState,
+          ),
+        );
       }
     }
-    return result;
+    return children;
   }
   for (const entry of records) {
     const record = program.decode(entry);
     if (record?.kind === "sample" && record.sample) {
-      for (const [index, content] of record.sample.response.message.content.entries()) {
-        const id = JSON.stringify([root, entry.id, index]);
+      const parts: ChatTurnPartView[] = [];
+      const id = entry.id;
+      messages.push({ role: "assistant", id, parts });
+      for (const content of record.sample.response.message.content) {
         if (content.type === "text" && content.text) {
-          parts.push({ type: "text", id, text: content.text });
+          parts.push({ type: "text", text: content.text });
         }
         if (content.type === "tool-call") {
-          const part: Extract<ChatTurnPartView, { type: "tool" }> = {
+          const index = parts.length;
+          parts.push({
             type: "tool",
-            id,
             name: content.toolCall.name,
-            status: "running",
-            questions: [],
-            result: null,
-          };
-          parts.push(part);
-          calls.set(content.toolCall.id, part);
+            invocation: { kind: "model", callId: content.toolCall.id },
+            state: "pending",
+            parts: [],
+          });
+          calls.set(content.toolCall.id, { parts, index, name: content.toolCall.name });
         }
       }
     }
@@ -121,20 +155,22 @@ export function* readChatTurnView<Y>(
         throw new Error("Tool batch cardinality mismatch");
       }
       for (const [index, link] of links.entries()) {
-        const part = calls.get(record.calls[index]!.id);
-        if (!part) {
+        const call = record.calls[index]!;
+        const slot = calls.get(call.id);
+        if (!slot) {
           throw new Error("Missing recorded tool call");
         }
         const child = yield* reader.openChild(link.childId);
         const detail = yield* child.read();
-        parts[parts.indexOf(part)] = {
-          ...part,
-          status: detail.status,
-          result: detail.status === "completed" ? detail.value : null,
-          questions: yield* questions(child),
-        };
+        const nestedParts = yield* readToolChildren(child);
+        slot.parts[slot.index] = buildToolPart(
+          slot.name,
+          { kind: "model", callId: call.id },
+          nestedParts,
+          detail,
+        );
       }
     }
   }
-  return { execution: root, prompt, status: state.status, parts };
+  return { execution: root, prompt, status: state.status, command: options.command, messages };
 }

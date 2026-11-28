@@ -1,20 +1,39 @@
-import { EventType } from "@ag-ui/core";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StrictMode } from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { expect, it, onTestFinished } from "vitest";
-import { EventSchemas } from "@ag-ui/core/schemas";
-import { createProviderChatSampling } from "@sweatpan.ts/chat";
+import { expect, expectTypeOf, it, onTestFinished } from "vitest";
+import {
+  chatView,
+  createProviderChatSampling,
+  iterateChatPartQuestions,
+  type ChatCommand,
+  type ChatRunEvent,
+} from "@sweatpan.ts/chat";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
+import { defineToolUI, type ToolUIProps } from "@sweatpan.tsx/chat";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
-import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
 import { Chat } from "../../../../../apps/yo-chat-v2/src/chat/Chat.tsx";
-import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
+import { pickMove, playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
+
+// TC-007 compile-time inference check (REQ-009): defineToolUI infers board input & response from pickMove
+void defineToolUI(playTtt, {
+  pickMove(props: ToolUIProps<typeof pickMove>) {
+    expectTypeOf(props.input).toEqualTypeOf<{
+      board: ("X" | "O" | null)[];
+      seat: "X" | "O";
+    }>();
+    expectTypeOf(props.respond).toEqualTypeOf<(value: { position: number }) => Promise<void>>();
+    // @ts-expect-error incompatible pickMove response shape must fail type checking
+    void props.respond({ square: 0 });
+    return null;
+  },
+});
 
 forEachRuntime((runtime) => {
   it(`${runtime.name}: Markdown and tic-tac-toe threads survive reconnect, occupied moves and lost acknowledgement`, async () => {
@@ -97,12 +116,16 @@ forEachRuntime((runtime) => {
         params: { thread },
       };
       const response = await (command ? handlers.POST(context) : handlers.GET(context));
-      const events = (await response.text())
-        .split("\n\n")
-        .filter(Boolean)
-        .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
-      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
-      return chatView.parse(events.find((event) => event.type === EventType.CUSTOM)?.value);
+      const events: ChatRunEvent[] = [];
+      await readDurableStreamResponse(response, (item) => {
+        events.push(item as ChatRunEvent);
+      });
+      const finished = events.at(-1);
+      expect(finished?.type).toBe("finished");
+      if (!finished || finished.type !== "finished") {
+        throw new Error("Expected finished event");
+      }
+      return chatView.parse(finished.view);
     }
     ui = mount();
     await waitFor(() =>
@@ -151,10 +174,10 @@ forEachRuntime((runtime) => {
     expect(bodies.at(-1)).toBe(lostBody);
     expect(requests).toHaveLength(2);
     const afterX = await exchange(threadB);
-    const question = afterX.turns[0].parts
-      .flatMap((part) => (part.type === "tool" ? part.questions : []))
-      .find((item) => item.state === "open");
-    if (!question) {
+    const question = [...iterateChatPartQuestions(afterX.turns[0].messages[0].parts)].find(
+      (item) => item.state === "open",
+    );
+    if (!question || question.state !== "open") {
       throw new Error("Expected O question");
     }
     const rejected = await exchange(threadB, {
@@ -164,9 +187,9 @@ forEachRuntime((runtime) => {
       grant: question.grant,
       value: { position: 0 },
     });
-    const next = rejected.turns[0].parts
-      .flatMap((part) => (part.type === "tool" ? part.questions : []))
-      .find((item) => item.state === "open");
+    const next = [...iterateChatPartQuestions(rejected.turns[0].messages[0].parts)].find(
+      (item) => item.state === "open",
+    );
     expect(next?.input).toEqual(question.input);
     expect(next?.id).not.toBe(question.id);
     ui.unmount();
@@ -192,9 +215,11 @@ forEachRuntime((runtime) => {
     expect(requests[2].input.filter((entry) => entry.role === "user")).toHaveLength(1);
     const completed = await exchange(threadB);
     expect(completed.turns).toHaveLength(1);
-    expect(completed.turns[0].parts.find((part) => part.type === "tool")).toMatchObject({
-      result,
-    });
+    expect(completed.turns[0].messages[0].parts.find((part) => part.type === "tool")).toMatchObject(
+      {
+        result,
+      },
+    );
     fireEvent.click(ui.getByRole("button", { name: "Explain React hooks" }));
     await ui.findByRole("heading", { name: "React Hooks" });
     expect(ui.queryByRole("button", { name: /^Square/ })).toBeNull();

@@ -8,8 +8,15 @@ import { expect, it, onTestFinished } from "vitest";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
-import { singleSampleStream } from "@sweatpan.ts/chat";
-import { chatView, type ChatCommand } from "@sweatpan.ts/protocols";
+import { createChatHttpHandlers } from "@sweatpan.ts/agent";
+import { toAgUiEvents } from "@sweatpan.ts/ag-ui";
+import {
+  chatView,
+  iterateChatPartQuestions,
+  singleSampleStream,
+  type ChatCommand,
+} from "@sweatpan.ts/chat";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {
@@ -23,7 +30,7 @@ forEachRuntime((runtime) => {
       rmSync(directory, { recursive: true, force: true });
     });
     let samples = 0;
-    const { handlers } = createAcceptanceChatApp(
+    const app = createAcceptanceChatApp(
       runtime,
       cardChatConfig,
       () => {
@@ -44,15 +51,18 @@ forEachRuntime((runtime) => {
                     role: "assistant" as const,
                     content: request.history.some((entry) => entry.role === "tool")
                       ? [{ type: "text" as const, text: "Both selections accepted" }]
-                      : ["first", "second"].map((id) => ({
-                          type: "tool-call" as const,
-                          toolCall: {
-                            id,
-                            name: "pick_card",
-                            input: { count: 1 },
-                            thoughtSignature: null,
-                          },
-                        })),
+                      : [
+                          { type: "text" as const, text: "Pick one from each hand." },
+                          ...["first", "second"].map((id) => ({
+                            type: "tool-call" as const,
+                            toolCall: {
+                              id,
+                              name: "pick_card",
+                              input: { count: 1 },
+                              thoughtSignature: null,
+                            },
+                          })),
+                        ],
                   },
                   source: null,
                   usage: null,
@@ -66,6 +76,7 @@ forEachRuntime((runtime) => {
       }),
       setupCardChat,
     );
+    const handlers = createChatHttpHandlers(runtime, app, toAgUiEvents);
     async function read(command?: ChatCommand) {
       const context = {
         request: new Request(
@@ -80,10 +91,10 @@ forEachRuntime((runtime) => {
         params: { thread: "interrupts" },
       };
       const response = await (command ? handlers.POST(context) : handlers.GET(context));
-      const events = (await response.text())
-        .split("\n\n")
-        .filter((frame) => frame.startsWith("data: "))
-        .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
+      const events: ReturnType<typeof EventSchemas.parse>[] = [];
+      await readDurableStreamResponse(response, (item) => {
+        events.push(EventSchemas.parse(item));
+      });
       return {
         terminal: events.at(-1),
         view: chatView.parse(events.find((event) => event.type === EventType.CUSTOM)?.value),
@@ -95,9 +106,26 @@ forEachRuntime((runtime) => {
       prompt: "Pick two cards",
       after: null,
     });
-    const questions = initial.view.turns.flatMap((turn) =>
-      turn.parts.flatMap((part) => (part.type === "tool" ? part.questions : [])),
-    );
+    const questions = initial.view.turns.flatMap((turn) => [
+      ...iterateChatPartQuestions(turn.messages[0].parts),
+    ]);
+    const [message] = initial.view.turns[0].messages;
+    expect(initial.view.turns[0].messages).toHaveLength(1);
+    expect(message.parts).toMatchObject([
+      { type: "text", text: "Pick one from each hand." },
+      {
+        type: "tool",
+        invocation: { kind: "model", callId: "first" },
+        state: "running",
+        parts: [{ type: "interaction", question: { state: "open" } }],
+      },
+      {
+        type: "tool",
+        invocation: { kind: "model", callId: "second" },
+        state: "running",
+        parts: [{ type: "interaction", question: { state: "open" } }],
+      },
+    ]);
     expect(questions).toHaveLength(2);
     const expected = questions.map((question) => ({
       id: question.id,
@@ -112,7 +140,7 @@ forEachRuntime((runtime) => {
       outcome: { type: "interrupt", interrupts: expected },
     });
     expect(samples).toBe(1);
-    for (const [index, question] of questions.entries()) {
+    for (const [index, question] of [...questions].reverse().entries()) {
       if (question.state !== "open") {
         throw new Error("Expected open question");
       }
@@ -126,8 +154,30 @@ forEachRuntime((runtime) => {
       });
       if (index === 0) {
         expect(answered.terminal).toMatchObject({
-          outcome: { type: "interrupt", interrupts: [expected[1]] },
+          outcome: { type: "interrupt", interrupts: [expected[0]] },
         });
+        const restored = await read();
+        expect(restored.view).toEqual(answered.view);
+        expect(restored.view.turns[0].messages).toMatchObject([
+          {
+            id: message.id,
+            parts: [
+              { type: "text", text: "Pick one from each hand." },
+              {
+                type: "tool",
+                invocation: { kind: "model", callId: "first" },
+                parts: [{ type: "interaction", question: { id: questions[0].id, state: "open" } }],
+              },
+              {
+                type: "tool",
+                invocation: { kind: "model", callId: "second" },
+                parts: [
+                  { type: "interaction", question: { id: questions[1].id, state: "answered" } },
+                ],
+              },
+            ],
+          },
+        ]);
         const terminal = answered.terminal;
         if (terminal?.type === EventType.RUN_FINISHED && terminal.outcome?.type === "interrupt") {
           expect(terminal.outcome.interrupts).toHaveLength(1);
