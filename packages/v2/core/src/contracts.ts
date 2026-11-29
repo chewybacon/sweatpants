@@ -1,6 +1,11 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 
+/** Branded rejection returned by an effect's `resolve(context, response)` hook. */
+export interface EffectRejection {
+  readonly reason: string;
+}
+
 /** Exchange request data; the hosting journal supplies invocation correlation. */
 export interface CapabilityRequest {
   /** Stable registered definition key; invocation identity belongs to the journal. */
@@ -28,6 +33,9 @@ export interface EffectDefinition<
   readonly context: StandardSchemaV1<CallerContext, Context>;
   /** Optional transformation of successful handler values; failures bypass it. */
   readonly response?: StandardSchemaV1<HandlerResponse, Response>;
+  /** Optional pure domain check/refinement over parsed context and successful response.
+   * Return the refined value to accept, or `reject(reason)` to reject the reply/answer. */
+  resolve?(context: Context, response: unknown): Response | EffectRejection;
   /** Construct a Guest operation; advancing it requests delivery without executing a handler. */
   call(context: CallerContext): Operation<Outcome<Response, Failure>, CapabilityRequest>;
 }

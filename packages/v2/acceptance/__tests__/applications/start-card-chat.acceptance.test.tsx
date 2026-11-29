@@ -3,7 +3,7 @@ import { chatView, iterateChatPartQuestions, type ChatRunEvent } from "@sweatpan
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
-import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
+import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +24,7 @@ forEachRuntime((runtime) => {
     const connections: DatabaseSync[] = [];
     const { handlers } = createAcceptanceChatApp(
       runtime,
-      cardChatConfig,
+      { ...cardChatConfig, effects: installCardDeck },
       () => {
         const db = new DatabaseSync(join(directory, "chat.sqlite"));
         connections.push(db);
@@ -85,7 +85,6 @@ forEachRuntime((runtime) => {
           },
         } satisfies ChatSampling<never>;
       },
-      setupCardChat,
     );
     let lose = true;
     const bodies: string[] = [];
@@ -225,7 +224,7 @@ forEachRuntime((runtime) => {
     };
     const app = createAcceptanceChatApp(
       runtime,
-      cardChatConfig,
+      { ...cardChatConfig, effects: installCardDeck },
       open,
       async () => {
         const result = {
@@ -270,7 +269,6 @@ forEachRuntime((runtime) => {
           },
         };
       },
-      setupCardChat,
     );
     const run = app.createRun("stream-test", {
       type: "message",
@@ -334,12 +332,11 @@ forEachRuntime((runtime) => {
     // A fresh request reconstructs accepted history without replaying transient deltas.
     const reopened = createAcceptanceChatApp(
       runtime,
-      cardChatConfig,
+      { ...cardChatConfig, effects: installCardDeck },
       open,
       async () => {
         throw new Error("Read cannot resolve provider");
       },
-      setupCardChat,
     ).createRun("stream-test", null);
     const replay = createReadableStream(runtime, reopened.events()).getReader();
     const readOwner = runtime.start(() => reopened.run());
@@ -364,7 +361,7 @@ forEachRuntime((runtime) => {
   it(`${runtime.name}: an aborted request closes the stream even before production begins`, async () => {
     const { handlers } = createAcceptanceChatApp(
       runtime,
-      cardChatConfig,
+      { ...cardChatConfig, effects: installCardDeck },
       () => {
         throw new Error("Must not open");
       },
@@ -393,7 +390,7 @@ forEachRuntime((runtime) => {
     let aborted = false;
     const { handlers } = createAcceptanceChatApp(
       runtime,
-      cardChatConfig,
+      { ...cardChatConfig, effects: installCardDeck },
       () => {
         const db = new DatabaseSync(join(directory, "chat.sqlite"));
         connections.push(db);

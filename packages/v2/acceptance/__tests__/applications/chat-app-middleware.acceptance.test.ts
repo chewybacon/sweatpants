@@ -37,6 +37,7 @@ const privateReview = defineTool("demo/private-review/1")
     return { selected: answer.value.selected };
   });
 const review = defineTool("demo/review/2")
+  .named("review_item")
   .description("Review item")
   .parameters(z.object({}))
   .capabilities({ privateReview })
@@ -53,17 +54,17 @@ forEachRuntime((runtime) => {
     expect(() =>
       defineAgent({
         tools: [
-          { tool: review, name: "dup" },
-          { tool: privateReview, name: "dup" },
+          { ...review, name: "dup" },
+          { ...privateReview, name: "dup" },
         ],
       }),
     ).toThrow();
-    expect(() => defineAgent({ tools: [{ tool: review, name: "  " }] })).toThrow();
+    expect(() => defineAgent({ tools: [{ ...review, name: "  " }] })).toThrow();
     expect(() =>
       defineAgent({
         tools: [
-          { tool: review, name: "one" },
-          { tool: review, name: "two" },
+          { ...review, name: "one" },
+          { ...review, name: "two" },
         ],
       }),
     ).toThrow();
@@ -76,7 +77,31 @@ forEachRuntime((runtime) => {
       {
         id: "acceptance/review/1",
         system: "Review the item",
-        tools: [{ tool: review, name: "review_item" }],
+        tools: [review],
+        *configureConversation(conversation) {
+          yield* conversation.around({
+            *answer([input], next) {
+              const open = yield* conversation.operations.interactions(input.root);
+              const question = open.find(
+                (item) =>
+                  item.execution === input.execution &&
+                  item.grant.requestId === input.grant.requestId &&
+                  item.grant.resolutionId === input.grant.resolutionId,
+              );
+              // Structural validation remains owned by the declared response schema.
+              const parsed = confirmResponse.safeParse(input.value);
+              if (
+                question &&
+                parsed.success &&
+                !confirmInput.parse(question.input).offered.includes(parsed.data.selected)
+              ) {
+                domainRejections++;
+                throw new Error("Selection not offered");
+              }
+              return yield* next(input);
+            },
+          });
+        },
       },
       () => {
         const db = new DatabaseSync(join(directory, "chat.sqlite"));
@@ -118,30 +143,6 @@ forEachRuntime((runtime) => {
             };
           }),
       }),
-      function* ({ conversation }) {
-        yield* conversation.around({
-          *answer([input], next) {
-            const open = yield* conversation.operations.interactions(input.root);
-            const question = open.find(
-              (item) =>
-                item.execution === input.execution &&
-                item.grant.requestId === input.grant.requestId &&
-                item.grant.resolutionId === input.grant.resolutionId,
-            );
-            // Structural validation remains owned by the declared response schema.
-            const parsed = confirmResponse.safeParse(input.value);
-            if (
-              question &&
-              parsed.success &&
-              !confirmInput.parse(question.input).offered.includes(parsed.data.selected)
-            ) {
-              domainRejections++;
-              throw new Error("Selection not offered");
-            }
-            return yield* next(input);
-          },
-        });
-      },
     );
     onTestFinished(() => {
       for (const db of connections) {

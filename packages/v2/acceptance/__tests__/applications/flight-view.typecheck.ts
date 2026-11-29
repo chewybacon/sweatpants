@@ -17,8 +17,8 @@ import type {
   FlightQuestionContract,
   FlightOutput,
 } from "../../examples/flight-view-contract.ts";
-import type { ConversationNode } from "@sweatpan.ts/chat-client";
-import { materializeConversation } from "@sweatpan.ts/chat-client";
+import type { ConversationNode } from "@sweatpan.ts/chat-client/view";
+import { materializeConversation } from "@sweatpan.ts/chat-client/view";
 
 export function renderTypedQuestion(part: FlightPart) {
   if (part.type === "question" && part.kind === "seat") {

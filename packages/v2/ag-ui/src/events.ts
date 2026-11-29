@@ -1,5 +1,10 @@
 import { EventType, type RunFinishedEvent } from "@ag-ui/core";
-import { iterateChatPartQuestions, type ChatRunEvent, type ChatView } from "@sweatpan.ts/chat/wire";
+import {
+  iterateChatPartQuestions,
+  type ChatRunEvent,
+  type ChatStreamUpdate,
+  type ChatView,
+} from "@sweatpan.ts/chat/wire";
 import type { Stream } from "@sweatpan.ts/runtime";
 import { CHAT_VIEW_EVENT, type AgUiChatEvent } from "./contracts.ts";
 
@@ -116,3 +121,47 @@ export function toAgUiEvents<Y>(
     },
   };
 }
+
+/** Companion browser decoder for `toAgUiEvents` streams, pluggable into `useChat({ decodeEvent })`. */
+export function decodeAgUiChatEvent(frame: unknown): readonly ChatStreamUpdate[] {
+  if (!frame || typeof frame !== "object" || !("type" in frame)) {
+    throw new Error("Invalid AG-UI frame");
+  }
+  switch (frame.type) {
+    case "RUN_ERROR":
+      return [
+        {
+          type: "error",
+          message:
+            "message" in frame && typeof frame.message === "string"
+              ? frame.message
+              : "Chat request failed",
+        },
+      ];
+    case "TEXT_MESSAGE_CONTENT":
+      if (!("delta" in frame) || typeof frame.delta !== "string") {
+        throw new Error("Invalid AG-UI text delta");
+      }
+      if (!("messageId" in frame) || typeof frame.messageId !== "string") {
+        throw new Error("Invalid text identity");
+      }
+      return [{ type: "text-delta", messageId: frame.messageId, delta: frame.delta }];
+    case "CUSTOM":
+      return "name" in frame && frame.name === CHAT_VIEW_EVENT && "value" in frame
+        ? [{ type: "view", value: frame.value }]
+        : [];
+    case "RUN_FINISHED":
+      if (!("threadId" in frame) || typeof frame.threadId !== "string") {
+        throw new Error("Invalid AG-UI confirmation");
+      }
+      return [{ type: "confirmed", thread: frame.threadId }];
+    default:
+      return [];
+  }
+}
+
+/** Matched AG-UI server/client protocol pair: pass `agUi.project` on the server and `agUi.decode` on the client. */
+export const agUi = Object.freeze({
+  project: toAgUiEvents,
+  decode: decodeAgUiChatEvent,
+});

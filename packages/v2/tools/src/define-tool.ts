@@ -19,30 +19,38 @@ export function isAuthoredTool(effect: EffectDefinition): effect is AuthoredTool
   return authoredTools.has(effect);
 }
 
+interface ToolMetadataBuilder {
+  /** Declare the default model-facing name, separate from the versioned durable `id`. */
+  named(name: string): ToolMetadataBuilder;
+  /** Set the model-facing description. */
+  description(text: string): ToolMetadataBuilder;
+  /** Set the schema converting caller input to the body's normalized input. */
+  parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S>;
+}
+
 /**
  * Declare a callable tool and infer its result from an evaluator-owned body.
  * This creates no runtime or grant. Definitions retain schemas and executable
  * bodies; importing one is not a browser-safe contract splitting mechanism.
  */
-export function defineTool(name: string) {
-  return Object.freeze({
-    ...parameterBuilder(name),
-    description(text: string) {
-      return parameterBuilder(name, text);
-    },
-  });
+export function defineTool(id: string): ToolMetadataBuilder {
+  return metadataBuilder(id);
 }
 
-function parameterBuilder(
-  name: string,
+function metadataBuilder(
+  id: string,
+  modelName?: string,
   description?: string,
-): {
-  /** Set the schema converting caller input to the body's normalized input. */
-  parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S>;
-} {
+): ToolMetadataBuilder {
   return Object.freeze({
+    named(name: string) {
+      return metadataBuilder(id, name, description);
+    },
+    description(text: string) {
+      return metadataBuilder(id, modelName, text);
+    },
     parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S> {
-      return builder(name, schema, Object.freeze({}), Object.freeze({}), description);
+      return builder(id, schema, Object.freeze({}), Object.freeze({}), modelName, description);
     },
   });
 }
@@ -52,28 +60,54 @@ function builder<
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
 >(
-  name: string,
+  id: string,
   schema: S,
   capabilities: D,
   elicits: L,
+  modelName?: string,
   description?: string,
 ): ToolBuilder<S, D, L> {
   return Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
-      return builder(name, schema, Object.freeze({ ...definitions }), elicits, description);
+      for (const key of Object.keys(definitions)) {
+        if (Object.hasOwn(capabilities, key)) {
+          throw new Error(`Duplicate tool capability: ${key}`);
+        }
+      }
+      return builder(
+        id,
+        schema,
+        Object.freeze({ ...capabilities, ...definitions }),
+        elicits,
+        modelName,
+        description,
+      );
     },
     elicits<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
-      return builder(name, schema, capabilities, Object.freeze({ ...definitions }), description);
+      for (const key of Object.keys(definitions)) {
+        if (Object.hasOwn(elicits, key)) {
+          throw new Error(`Duplicate tool elicitation: ${key}`);
+        }
+      }
+      return builder(
+        id,
+        schema,
+        capabilities,
+        Object.freeze({ ...elicits, ...definitions }),
+        modelName,
+        description,
+      );
     },
     samples(): ReturnType<ToolBuilder<S, D, L>["samples"]> {
       if (Object.hasOwn(capabilities, "sample")) {
         throw new Error("Reserved sampling capability");
       }
       const next = builder(
-        name,
+        id,
         schema,
         Object.freeze({ ...capabilities, sample: toolSample }),
         elicits,
+        modelName,
         description,
       );
       return {
@@ -97,7 +131,7 @@ function builder<
       };
     },
     execute<R>(body: ToolDefinition<S, D, L, R>["body"]): ToolDefinition<S, D, L, R> {
-      const effect = defineEffect({ key: name, context: schema }, function* (): Operation<
+      const effect = defineEffect({ key: id, context: schema }, function* (): Operation<
         Outcome<R, never>,
         never
       > {
@@ -105,6 +139,7 @@ function builder<
       });
       const tool = Object.freeze({
         id: effect.id,
+        name: modelName,
         description,
         context: schema,
         call: effect.call,

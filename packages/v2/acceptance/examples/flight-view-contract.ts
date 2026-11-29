@@ -1,9 +1,9 @@
-import type { QuestionContext, QuestionAnswer } from "@sweatpan.ts/chat-client";
+import type { QuestionContext, QuestionAnswer } from "@sweatpan.ts/chat-client/view";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { z } from "zod";
 import type { flightResult, itineraryResult } from "./flight-chat.ts";
-import type { ConversationPart } from "@sweatpan.ts/chat-client";
-import type { ChatClient } from "@sweatpan.ts/chat-client";
+import type { ConversationPart } from "@sweatpan.ts/chat-client/view";
+import type { ChatClient } from "@sweatpan.ts/chat-client/view";
 
 export type FlightQuestionContract =
   | {

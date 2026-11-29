@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ConversationPart } from "@sweatpan.ts/chat-client";
+import type { ConversationPart } from "@sweatpan.ts/chat-client/view";
 import type { FileQuestionContract } from "./file-conversation-view.ts";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ConversationQuestion, ConversationAnswerReceipt } from "./file-conversation-view.ts";

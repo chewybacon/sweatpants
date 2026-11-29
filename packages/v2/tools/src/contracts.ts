@@ -43,6 +43,32 @@ export interface ToolContext<
   /** Calls declared capabilities, returning their domain Outcomes as data.
    * Rejection does not implicitly throw; the host separately grants authority. */
   readonly capabilities: { readonly [K in keyof D]: D[K]["call"] };
+  /** Calls declared capabilities and unwraps the Outcome (throwing on domain failure).
+   * Use `ctx.capabilities` when you want to branch on `outcome.ok`. */
+  readonly call: {
+    readonly [K in keyof D]: D[K] extends EffectDefinition<
+      unknown,
+      infer R,
+      infer I,
+      unknown,
+      unknown
+    >
+      ? (context: I) => Operation<R, CapabilityRequest>
+      : never;
+  };
+  /** Requests declared elicitations and unwraps the Outcome (throwing on decline).
+   * Use `ctx.elicit` when you want to branch on `outcome.ok`. */
+  readonly ask: {
+    readonly [K in keyof L]: L[K] extends EffectDefinition<
+      unknown,
+      infer R,
+      infer I,
+      unknown,
+      unknown
+    >
+      ? (context: I) => Operation<R, CapabilityRequest>
+      : never;
+  };
   /** Logical scope owning the body's registered cleanup and critical regions. */
   readonly scope: LogicalScope;
   /** Existing journal sandwich; omitted keys use positional recording identity. */
@@ -78,6 +104,8 @@ export interface ToolDefinition<
   R,
   never
 > {
+  /** Optional default model-facing tool name (independent of the versioned durable `id`). */
+  readonly name?: string | undefined;
   /** Model-facing text; declaration alone does not expose the tool. */
   readonly description?: string | undefined;
   /** Original parameter schema, retained for admission and contract inspection. */
@@ -124,14 +152,14 @@ export interface ToolBuilder<
   D extends Record<string, EffectDefinition> = {},
   L extends Record<string, EffectDefinition> = {},
 > {
-  /** Replace the declared capabilities without granting execution authority. */
+  /** Add declared capabilities without granting execution authority. Duplicate keys throw. */
   capabilities<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
-  ): ToolBuilder<S, Next, L>;
-  /** Replace the declared external interactions. */
+  ): ToolBuilder<S, D & Next, L>;
+  /** Add declared external interactions. Duplicate keys throw. */
   elicits<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
-  ): ToolBuilder<S, D, Next>;
+  ): ToolBuilder<S, D, L & Next>;
   /** Grant structured sampling only to this evaluator. The host installs its sampler. */
   samples(): {
     execute<R>(

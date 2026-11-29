@@ -92,6 +92,7 @@ export const chatToolPartView: z.ZodType<ChatToolPartView> = z.lazy(() => {
   const base = {
     type: z.literal("tool"),
     name: z.string(),
+    program: z.string().optional(),
     invocation: chatToolInvocationView,
     parts: z.array(chatToolChildView),
   };

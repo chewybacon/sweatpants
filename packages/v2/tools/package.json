@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./participant": {
+      "development": {
+        "types": "./src/participant.ts",
+        "import": "./src/participant.ts"
+      },
+      "types": "./dist/participant.d.ts",
+      "import": "./dist/participant.js"
     }
   },
   "scripts": {

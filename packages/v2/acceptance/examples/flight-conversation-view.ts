@@ -1,4 +1,4 @@
-import type { QuestionHistory } from "@sweatpan.ts/chat-client";
+import type { QuestionHistory } from "@sweatpan.ts/chat-client/view";
 import { z } from "zod";
 import type { Operation, Outcome } from "@standard-durability/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -7,7 +7,7 @@ import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { ChatExecution } from "@sweatpan.ts/chat-host";
 import type { ChatLoopResult } from "@sweatpan.ts/chat";
 import { flightChat, flightResult, itineraryResult } from "./flight-chat.ts";
-import { materializeConversation, type ConversationNode } from "@sweatpan.ts/chat-client";
+import { materializeConversation, type ConversationNode } from "@sweatpan.ts/chat-client/view";
 import type {
   FlightQuestion,
   FlightQuestionContract,

@@ -29,7 +29,7 @@ const rg = defineTool("rg")
 const agent = defineAgent({ tools: [rg] });
 ```
 
-At definition time the agent projects each tool’s Zod **input** schema to JSON Schema. Duplicate names and conversion failures throw before a model request. Bare entries use the tool ID as the model name. An entry `{ tool, name }` publishes an alias while preserving the tool ID in durable child journals. Empty names, duplicate model names and duplicate tool IDs reject at declaration. Tool results are unchanged: the forwarding generator above returns the effect's `Outcome`. The chat program owns result formatting, history and program identity. Version its ID when changing the inventory or replay-visible behavior.
+At definition time the agent projects each tool’s Zod **input** schema to JSON Schema. Duplicate names and conversion failures throw before a model request. Use `.named(name)` on a tool declaration to publish a model alias without changing its durable ID. The default model name is the tool ID. Empty names, duplicate model names and duplicate tool IDs reject at declaration. Tool results are unchanged: the forwarding generator above returns the effect's `Outcome`. The chat program owns result formatting, history and program identity. Version its ID when changing the inventory or replay-visible behavior.
 
 At run time, supply the existing chat program, runtime, admitted journal and sampling adapter. Bind again for a different run or a reopened journal.
 
@@ -52,7 +52,7 @@ For custom evaluators, custom matching, use `createChatToolBinding` directly. Se
 
 ## Chat application assembly
 
-`createChatApp(runtime, { id, system, tools, openStore, sampling }, setup)` combines
+`createChatApp(runtime, { id, system, tools, openStore, sampling })` combines
 recorded chat, conversation coordination, AG-UI runs and Web HTTP handlers. It
 returns `{ program, handlers, createRun }`. The app ID and thread form a collision-free
 conversation key; version the ID when changing replay-visible behavior.
@@ -62,13 +62,11 @@ Each mutation resolves `sampling()` before opening the store. The host attaches 
 reads accepted journals and never resolves provider credentials or acquires a Guest.
 Tool return values are passed to the model as strings or direct JSON serialization.
 
-The optional setup defaults to `defaultChatAppSetup`, a no-op. It receives
-`{ conversation, sampling, installEffects }`: install domain rules through
-`conversation.around(...)` and register tool effect installers with `installEffects`.
-Installers run in each tool host scope, including private authored children. Setup
-and middleware belong to the run, not a global singleton. Callers own authorization.
+Set `effects` to one installer or an array. Each receives `{ effects, sampling }`
+in the tool host scope, including for private children. Use `configureConversation` to install
+run-scoped conversation middleware. Callers own authorization.
 
-`createNodeChatApp({ id, database, model, system, tools }, setup)` from
+`createNodeChatApp({ id, database, model, system, tools })` from
 `@sweatpan.ts/agent/node` selects Effection, SQLite and the Pi catalog. It creates
 parent directories, opens a fresh database per executing run, and registers close
 on success, failure or cancellation. The model is a `provider/model` slug; the

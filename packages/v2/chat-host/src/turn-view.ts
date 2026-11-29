@@ -41,9 +41,13 @@ function buildToolPart(
   name: string,
   invocation: ChatToolInvocationView,
   parts: ChatToolChildView[],
-  detail: { readonly status: "running" | "completed" | "cancelled"; readonly value?: unknown },
+  detail: {
+    readonly program: string;
+    readonly status: "running" | "completed" | "cancelled";
+    readonly value?: unknown;
+  },
 ): ChatToolPartView {
-  const base = { type: "tool" as const, name, invocation, parts };
+  const base = { type: "tool" as const, name, program: detail.program, invocation, parts };
   if (detail.status === "completed") {
     return { ...base, state: "completed", result: detail.value };
   }

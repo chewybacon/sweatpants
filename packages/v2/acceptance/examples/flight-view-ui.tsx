@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createChatContext, defineToolUI, ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
+import { definePlugin, ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
+import { createChatContext } from "@sweatpan.tsx/chat/participant";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ToolPresentationQuestion } from "@sweatpan.ts/chat-client";
 import type {
@@ -9,7 +10,10 @@ import type {
   FlightCommand,
   FlightReceipt,
 } from "./flight-view-contract.ts";
-import { chooseFlight, saveItinerary } from "./flight-chat.ts";
+import {
+  chooseFlightContract as chooseFlight,
+  saveItineraryContract as saveItinerary,
+} from "./flight-tool-contracts.ts";
 import { flightPartLabel } from "./flight-view-presentation.ts";
 
 export const { ChatProvider, useChat } = createChatContext<
@@ -18,42 +22,57 @@ export const { ChatProvider, useChat } = createChatContext<
   FlightReceipt
 >();
 
+function ActionButton<T>({
+  label,
+  value,
+  onRespond,
+}: {
+  readonly label: string;
+  readonly value: T;
+  readonly onRespond: (value: T) => void;
+}) {
+  return <button onClick={() => onRespond(value)}>{label}</button>;
+}
+
 const plugins = [
-  defineToolUI(chooseFlight, {
-    pickFlight: ({ input, disabled, respond, outcome }) => (
-      <button
-        disabled={disabled}
-        onClick={() => {
-          const flight = input[0]?.id;
-          if (flight === "flight-1" || flight === "flight-2") {
-            void respond(flight);
-          }
-        }}
-      >
-        {outcome?.ok ? `Selected flight ${outcome.value}` : "Answer flight"}
-      </button>
-    ),
-    pickSeat: ({ input, disabled, respond, outcome }) => (
-      <button
-        disabled={disabled}
-        onClick={() => {
-          const seat = input.seats[0];
-          if (seat === "2A" || seat === "2B") {
-            void respond(seat);
-          }
-        }}
-      >
-        {outcome?.ok ? `Selected seat ${outcome.value}` : "Answer seat"}
-      </button>
-    ),
-  }),
-  defineToolUI(saveItinerary, {
-    confirmSave: ({ disabled, respond, outcome }) => (
-      <button disabled={disabled} onClick={() => void respond("save")}>
-        {outcome?.ok ? "Saved" : "Answer save"}
-      </button>
-    ),
-  }),
+  definePlugin(chooseFlight)
+    .onElicit({
+      *pickFlight(flights, ctx) {
+        const flight = flights[0]?.id;
+        return yield* ctx.render(ActionButton<"flight-1" | "flight-2">, {
+          label: "Answer flight",
+          value: flight === "flight-2" ? "flight-2" : "flight-1",
+        });
+      },
+      *pickSeat(input, ctx) {
+        const seat = input.seats[0];
+        return yield* ctx.render(ActionButton<"2A" | "2B">, {
+          label: "Answer seat",
+          value: seat === "2B" ? "2B" : "2A",
+        });
+      },
+    })
+    .answered({
+      pickFlight: ({ outcome }) => (
+        <button disabled>
+          {outcome?.ok ? `Selected flight ${outcome.value}` : "Answer flight"}
+        </button>
+      ),
+      pickSeat: ({ outcome }) => (
+        <button disabled>{outcome?.ok ? `Selected seat ${outcome.value}` : "Answer seat"}</button>
+      ),
+    }),
+  definePlugin(saveItinerary)
+    .onElicit({
+      *confirmSave(_input, ctx) {
+        return yield* ctx.render(ActionButton<"save">, { label: "Answer save", value: "save" });
+      },
+    })
+    .answered({
+      confirmSave: ({ outcome }) => (
+        <button disabled>{outcome?.ok ? "Saved" : "Answer save"}</button>
+      ),
+    }),
 ];
 
 /** The application still owns observation, commands and advancement. */

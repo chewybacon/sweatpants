@@ -2,7 +2,7 @@ import type { Runtime, RuntimeExecution } from "@sweatpan.ts/runtime";
 import type { Outcome } from "@standard-durability/core";
 import type { z } from "zod";
 import { chooseFlight, flightId, seatId, type flightOption } from "./flight.ts";
-import { createReactElicitHost } from "@sweatpan.tsx/chat";
+import { createReactElicitHost } from "@sweatpan.tsx/chat/participant";
 import { SeatPicker } from "./react-elicit.tsx";
 import type { BrowserChat } from "./transport.ts";
 import { supportSchema } from "./elicit-support.ts";

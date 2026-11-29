@@ -4,7 +4,7 @@ Declare a typed context once in an application module. This creates a provider/h
 pair, not a client or conversation:
 
 ```tsx
-import { createChatContext } from "@sweatpan.tsx/chat";
+import { createChatContext } from "@sweatpan.tsx/chat/participant";
 
 export const { ChatProvider, useChat } = createChatContext<
   ConversationView,
@@ -58,7 +58,9 @@ or global plugin registry is included. SSR/hydration and Vue/Svelte/native
 integrations have not been validated. Server rendering needs an application-prepared
 snapshot; the hook does not fetch during render.
 
-## Typed elicitation rendering
+## Typed elicitation rendering (`@sweatpan.tsx/chat/participant`)
+
+This host runs selected participant handlers against an application-owned runtime. For threaded HTTP chat, register UI with `definePlugin` from `@sweatpan.tsx/chat`.
 
 `createReactElicitHost(runtime)` binds existing tool plugin declarations and scoped
 responders to a session-local React presentation store. The concrete component's
@@ -106,19 +108,21 @@ establishes the answer. Accepted-history presentation comes from the conversatio
 view, not retained live React nodes. Completed-component replay, progressive Markdown,
 and a general nested render pipeline remain separate work.
 
-## Register a tool UI and choose its placement
+## Register a tool UI plugin and choose its placement
 
 ```tsx
-const cardUI = defineToolUI(pickCard, {
-  chooseCard: ({ input, respond, disabled, outcome }) => (
-    <CardChoices
-      cards={input.cards}
-      disabled={disabled}
-      selected={outcome?.ok ? outcome.value : undefined}
-      onChoose={respond}
-    />
-  ),
-});
+const cardUI = definePlugin(pickCardContract)
+  .elicit({ chooseCard: CardHand }) // or .onElicit({ *chooseCard(input, ctx) { ... } }) for multi-step wizards
+  .answered({
+    chooseCard: (props) => {
+      const selected =
+        props.phase === "accepted" || props.phase === "submitting" || props.phase === "unconfirmed"
+          ? props.value
+          : undefined;
+      return <CardHand prompt={props.input.prompt} cards={props.input.cards} selected={selected} />;
+    },
+  })
+  .result(({ value }) => <Text>{value.card.display}</Text>);
 
 // The application supplies a transport-independent presentation source.
 <ToolUIProvider source={presentation} plugins={[cardUI]}>
@@ -126,7 +130,7 @@ const cardUI = defineToolUI(pickCard, {
 </ToolUIProvider>;
 ```
 
-The declaration infers each component's input and response from the authored tool.
+`definePlugin(contract)` is a pure, module-level declaration. Inside `.onElicit({ ... })`, each handler is a structured-concurrency generator that may yield `ctx.render(Component, props)` as many times as needed (for single-step pickers or multi-step wizards) and register local cleanup with `ctx.ensure(fn)`, before returning the final answer (or `decline(error)`). The declaration infers each handler's input, response, answered props, and completed result type from the browser-safe declaration. A result renderer receives the decoded result only after the contract's schema succeeds. Validation failures show an alert instead.
 `submitted` contains the original response input; `outcome` contains the accepted,
 schema-transformed result. Renderers must not transform accepted results again.
 `state` reports the last observed question state: pending, answered, cancelled or failed.
@@ -173,13 +177,10 @@ must provide that destination's outlet.
 
 ## HTTP chat sessions
 
-Use `useChat({ endpoint, tools })` or `useChatSession({ endpoint, tools }, environment?)` for
-a threaded chat UI. The session snapshot exposes folded `messages` (including pending
-prompts, disposable assistant text previews, nested tool parts, and session-bound
-`ToolPresentationQuestion` interactions), along with `waiting`, `running`, `canSend`,
-`loaded`, `busy`, `view`, `error`, `pending`, `threads`, and `current` state, plus
-`presentation` and bound `submit`, `select`, `retry`, `resume`, and `refresh` actions.
-Wrap the tree in `<ToolUIProvider plugins={plugins}>` and render `<ToolQuestion question={child.question} />` for each folded `InteractionPart` (or pass `source={chat.presentation}` when using store-driven `<ToolOutlet />`).
+Use `useChat({ endpoint, plugins }, environment?)` for threaded chat. Render its `messages`
+with `<ChatTranscript>` inside `<ChatSessionProvider session={chat}>`. Each tool part has a
+stable `id` and a `phase`. The session exposes `phase`, `canSend`, and `recovery` actions.
+Use `newThread()` or `switchThread(id)` to change conversations.
 Remount to change endpoint, tool declarations or environment.
 
 The hook uses `useSyncExternalStore`, connects on mount and disconnects on unmount.

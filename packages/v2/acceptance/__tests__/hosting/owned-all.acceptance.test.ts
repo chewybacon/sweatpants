@@ -96,7 +96,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             raceCancellation = false;
             // Activation has observed this sibling's old boundary. Commit the other
             // child's cancellation now, before this host registers that boundary.
-            expect(yield* runChild(children[0]!)).toBe(true);
+            expect(yield* runChild(children[0]!)).toEqual({ state: "reactivate" });
           }
           return "wait";
         },
@@ -190,7 +190,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               id: pending.id,
               *run() {
                 if (deferChildren) {
-                  return false;
+                  return { state: "blocked", reason: "unknown" } as const;
                 }
                 if (raceCancellation) {
                   return yield* runChild(children[1]!);

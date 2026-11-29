@@ -1,3 +1,4 @@
+import type { Operation, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import { createScopedGuest, type GuestPlacement } from "@sweatpan.ts/execution";
@@ -27,13 +28,42 @@ export function createToolGuest<
     await: noRecordedClosure,
   },
 ) {
+  function* requireOutcome<T, E>(
+    operation: Operation<Outcome<T, E>, CapabilityRequest>,
+    message?: string | ((error: E) => string),
+  ): Operation<T, CapabilityRequest> {
+    const outcome = yield* operation;
+    if (!outcome.ok) {
+      const text =
+        typeof message === "function"
+          ? message(outcome.error)
+          : (message ??
+            (outcome.error instanceof Error ? outcome.error.message : String(outcome.error)));
+      throw new Error(text, { cause: outcome.error });
+    }
+    return outcome.value;
+  }
   const capabilities = Object.fromEntries(
     Object.entries(tool.capabilities).map(([key, effect]) => [key, effect.call]),
   ) as ToolContext<D, L, Y>["capabilities"];
+  const call = Object.fromEntries(
+    Object.entries(tool.capabilities).map(([key, effect]) => [
+      key,
+      (context: unknown) => requireOutcome(effect.call(context)),
+    ]),
+  ) as ToolContext<D, L, Y>["call"];
+  const ask = Object.fromEntries(
+    Object.entries(tool.elicits).map(([key, effect]) => [
+      key,
+      (context: unknown) => requireOutcome(effect.call(context)),
+    ]),
+  ) as ToolContext<D, L, Y>["ask"];
   return createScopedGuest((scope) =>
     tool.body(input, {
       scope,
       capabilities,
+      call,
+      ask,
       ...recording,
       elicit<K extends keyof L>(key: K, ...args: Parameters<L[K]["call"]>) {
         return tool.elicits[key].call(args[0]) as ReturnType<L[K]["call"]>;

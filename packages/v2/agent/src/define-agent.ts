@@ -12,7 +12,7 @@ import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Operation } from "@standard-durability/core";
 import { createToolSession, installToolRouting, isAuthoredTool } from "@sweatpan.ts/tools";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { AgentDefinition, AgentRun, AgentToolEntry } from "./contracts.ts";
+import type { AgentDefinition, AgentRun, AgentTool } from "./contracts.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
 import type { BoundTool } from "./types.ts";
 
@@ -32,16 +32,12 @@ function directAuthoredChildren(tool: BoundTool): readonly BoundTool[] {
 }
 
 /** Select authored tools once. Neither selection nor binding starts an execution. */
-export function defineAgent({
-  tools,
-}: {
-  readonly tools: readonly AgentToolEntry[];
-}): AgentDefinition {
+export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] }): AgentDefinition {
   const names = new Set<string>();
   const ids = new Set<string>();
   const catalog = tools.map((entry) => {
-    const tool = ("tool" in entry ? entry.tool : entry) as BoundTool;
-    const name = "tool" in entry ? entry.name : tool.id;
+    const tool = entry as BoundTool;
+    const name = tool.name ?? tool.id;
     if (!name.trim()) {
       throw new Error("Empty model tool name");
     }

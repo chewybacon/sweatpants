@@ -6,7 +6,7 @@ import { createRecovery, type OwnedJournal } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { chooseFlight, flightResult } from "./flight.ts";
-import { installSelectedElicitHandlers } from "@sweatpan.ts/tools";
+import { installSelectedElicitHandlers } from "@sweatpan.ts/tools/participant";
 import { createCodeBinding } from "./code-mode.ts";
 import { codeResult } from "./code-contracts.ts";
 import { selectionSchema } from "./elicit-support.ts";

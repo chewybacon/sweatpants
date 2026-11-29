@@ -185,12 +185,21 @@ export type InteractionPart = {
 /** One ordered child of a tool invocation. */
 export type ToolChild = ToolPart | InteractionPart;
 
+/** Derived presentation phase of a tool invocation. */
+export type ToolPartPhase = "starting" | "running" | "awaiting-input" | "completed" | "cancelled";
+
 /** One tool invocation with ordered nested children and discriminated state. */
 export type ToolPart = {
   readonly type: "tool";
+  /** Stable key derived from model callId or owned child execution ID. */
+  readonly id: string;
   readonly name: string;
+  /** Durable program ID once admitted as an execution; omitted while still pending model dispatch. */
+  readonly program?: string;
   readonly invocation: Invocation;
   readonly parts: readonly ToolChild[];
+  /** Derived presentation phase so renderers never infer "starting" from empty children + negative checks. */
+  readonly phase: ToolPartPhase;
 } & ToolState;
 
 /** One ordered part of an assistant message. */
@@ -225,17 +234,36 @@ export interface HttpChatEnvironment {
   readonly fetch: typeof globalThis.fetch;
   readonly storage: HttpChatStorage;
 }
+/** One currently eligible recovery action derived from authoritative session state. */
+export interface ChatRecoveryAction {
+  readonly kind: "retry" | "continue" | "refresh";
+  readonly label: string;
+  readonly disabled: boolean;
+  run(this: void): Promise<void>;
+}
+
+/** Discriminated high-level phase of a browser chat session. */
+export type ChatPhase =
+  | { readonly kind: "loading" }
+  | { readonly kind: "idle" }
+  | { readonly kind: "busy" }
+  | { readonly kind: "awaiting-input" }
+  | { readonly kind: "running"; readonly canContinue: boolean }
+  | { readonly kind: "uncertain"; readonly pending: ChatCommand };
+
 /** Immutable external-store snapshot of a browser chat session. */
 export interface HttpChatState {
-  readonly loaded: boolean;
+  readonly phase: ChatPhase;
   readonly busy: boolean;
   readonly view: ChatView | undefined;
   readonly error: string | undefined;
   readonly messages: Messages;
-  readonly waiting: boolean;
-  readonly running: boolean;
   readonly canSend: boolean;
   readonly pending: ChatCommand | undefined;
+  /** True while a request is in flight and no assistant message or preview is visible yet. */
+  readonly thinking: boolean;
+  /** Currently eligible recovery actions (retry / continue / refresh) derived from session state. */
+  readonly recovery: readonly ChatRecoveryAction[];
   readonly threads: readonly { readonly thread: string; readonly title: string }[];
   readonly current: string | undefined;
 }
@@ -244,8 +272,10 @@ export interface HttpChatState {
 export interface HttpChatActions {
   /** Submit a new prompt when no command is uncertain and the predecessor completed. */
   submit(this: void, prompt: string): Promise<void>;
-  /** Select a saved thread, or create one when omitted. Busy sessions cannot switch. */
-  select(this: void, thread?: string): Promise<void>;
+  /** Start and switch to a fresh thread. Inert while busy. */
+  newThread(this: void): Promise<void>;
+  /** Switch to an existing saved thread by ID. Inert while busy. */
+  switchThread(this: void, thread: string): Promise<void>;
   /** Resend the exact retained body; inert when nothing is pending. */
   retry(this: void): Promise<void>;
   /** Explicitly continue the latest turn. */

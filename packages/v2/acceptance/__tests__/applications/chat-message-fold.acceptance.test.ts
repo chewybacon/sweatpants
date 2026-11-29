@@ -240,9 +240,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const pendingTool = synthClient.getSnapshot().messages[1]!.parts[0] as ToolPart;
     expect(pendingTool).toEqual({
       type: "tool",
+      id: "call_1",
       name: "gated_tool",
       invocation: { kind: "model", callId: "call_1" },
       state: "pending",
+      phase: "starting",
       parts: [],
     });
     expect("result" in pendingTool).toBe(false);
@@ -252,9 +254,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const cancelledTool = synthClient.getSnapshot().messages[1]!.parts[0] as ToolPart;
     expect(cancelledTool).toEqual({
       type: "tool",
+      id: "call_1",
       name: "gated_tool",
       invocation: { kind: "model", callId: "call_1" },
       state: "cancelled",
+      phase: "cancelled",
       parts: [],
     });
     expect("result" in cancelledTool).toBe(false);
@@ -541,7 +545,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     });
 
     // Part B: two parallel nested pickers answered out of order + reopen (REQ-003, REQ-005)
-    await client.select();
+    await client.newThread();
     await client.submit("Parallel");
     const assistant = client.getSnapshot().messages[1]!;
     expect(assistant.role).toBe("assistant");
@@ -682,22 +686,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
     const app = createAcceptanceChatApp(
       runtime,
-      { id: "fold/tc004/1", system: "Be helpful", tools: [privateSampler] },
-      () => {
-        const db = new DatabaseSync(join(dir, "chat.sqlite"));
-        connections.push(db);
-        return db;
-      },
-      async () => {
-        const { model, provider } = await createPiAiCatalogProvider(
-          runtime,
-          "openai/gpt-4o-mini",
-          server.baseUrl,
-        );
-        return createProviderChatSampling(model, provider);
-      },
-      function* ({ installEffects, sampling }) {
-        installEffects(function* (effects) {
+      {
+        id: "fold/tc004/1",
+        system: "Be helpful",
+        tools: [privateSampler],
+        *effects({ effects, sampling }) {
           yield* effects.install(privateTipEffect, function* ({ topic }) {
             const res = yield* drainSample(
               sampling.stream({
@@ -717,7 +710,20 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 .join(""),
             };
           });
-        });
+        },
+      },
+      () => {
+        const db = new DatabaseSync(join(dir, "chat.sqlite"));
+        connections.push(db);
+        return db;
+      },
+      async () => {
+        const { model, provider } = await createPiAiCatalogProvider(
+          runtime,
+          "openai/gpt-4o-mini",
+          server.baseUrl,
+        );
+        return createProviderChatSampling(model, provider);
       },
     );
 
@@ -900,7 +906,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(client.getSnapshot().messages.some((m) => m.role === "assistant")).toBe(false);
 
     // Thread switch: create a second thread and verify thread B stays completely clean
-    await client.select();
+    await client.newThread();
     expect(client.getSnapshot().messages).toEqual([]);
   });
 
@@ -1025,7 +1031,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(userRows.map((m) => m.parts[0]!.text)).toEqual(["Hello", "Hello"]);
 
     // 5. Answer command produces zero user messages
-    await client.select();
+    await client.newThread();
     await client.submit("Play");
     const game = client.getSnapshot().messages[1]!.parts[0] as ToolPart;
     const offer = game.parts[0]!;

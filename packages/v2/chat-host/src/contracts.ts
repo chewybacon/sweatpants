@@ -36,6 +36,16 @@ import type {
   ChatView,
 } from "@sweatpan.ts/chat";
 
+/** Journal shape used by recorded chat turns and their owned tool children. */
+export type ChatOwnedJournal<R, Y> = OwnedJournal<
+  R,
+  CapabilityRequest,
+  unknown,
+  string,
+  unknown,
+  Y
+>;
+
 /** A routing or schema error before authored tool execution. */
 export type ChatToolRejection =
   | { readonly reason: "unknown-tool"; readonly name: string }
@@ -63,7 +73,7 @@ export interface ChatProgramOptions<R> {
 /** Per-connection infrastructure. Sampling adapters own provider wire validation. */
 export interface ChatProgramBinding<R, Y> {
   readonly placement?: GuestPlacement<Y>;
-  readonly journal: OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;
+  readonly journal: ChatOwnedJournal<R, Y>;
   readonly tools: readonly ChatToolBinding<Y>[];
   /** Private descendant contracts for discovery and answer validation, not model calls. */
   readonly descendantInteractionContracts?:
@@ -164,7 +174,7 @@ export interface ChatToolBinding<Y> {
 export interface ChatExecutionOptions<R, D extends Record<string, EffectDefinition>, Y> {
   readonly name: string;
   readonly program: string;
-  readonly journal: OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;
+  readonly journal: ChatOwnedJournal<R, Y>;
   readonly effects: D;
   readonly tools: readonly ChatToolBinding<Y>[];
   /** Private descendant contracts for discovery and answer validation, not model calls. */
@@ -272,7 +282,7 @@ export interface ChatConversationStore<Y> {
     conversation: string,
     execution: string,
     program: string,
-  ): Operation<OwnedJournal<ChatLoopResult, CapabilityRequest, unknown, string, unknown, Y>, Y>;
+  ): Operation<ChatOwnedJournal<ChatLoopResult, Y>, Y>;
 }
 
 /** Scoped conversation commands and strictly observational reads. */
@@ -312,7 +322,7 @@ export interface ChatConversationOptions<Y> {
   readonly store: ChatConversationStore<Y>;
   /** Bind execution to an ownership-checked root; construction must not run work. */
   bindTurn(
-    journal: OwnedJournal<ChatLoopResult, CapabilityRequest, unknown, string, unknown, Y>,
+    journal: ChatOwnedJournal<ChatLoopResult, Y>,
   ): Pick<ChatExecution<ChatLoopResult, Y>, "run" | "answer" | "interactions">;
 }
 

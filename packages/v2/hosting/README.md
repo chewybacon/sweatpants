@@ -147,40 +147,6 @@ lexical deadlines, alarm scheduling and recoverable cancellation unwinding remai
 separate work. In particular, an answer winning this request race does not decide
 whether an enclosing deadline scope has been cancelled.
 
-## Alarm boundary scaffold
-
-`AlarmScheduler<Y>` and `AlarmReceiver<Y>` are type-only proposed contracts;
-`AlarmIntent` is exported from durable and re-exported here. No scheduler, receiver,
-deadline builder, persisted alarm store or alarm acceptance evidence exists yet.
-They do not add required options to `createHosting` or change authored tools.
-
-An adapter is bound to one execution. `schedule({ id, dueAt })` installs a wakeup
-from already-committed intent; the immutable ID identifies a deadline instance,
-and `dueAt` is an absolute Unix timestamp. Repeated identical installation is
-idempotent. Changing a deadline creates a new ID so old installation/removal cannot
-change a newer deadline. `cancel(id)` removes delivery infrastructure; it does not
-cancel the workflow. `deliver(id)` asks the host to consult durable state.
-
-Implementation still requires these durable transitions, not just an alarm adapter:
-
-- Record scope/deadline identity and scheduling intent atomically. Resolve relative
-  duration once using authoritative time; recovery must retain the original expiry.
-- Reconcile committed intents with platform alarms, via a scan or transactional
-  outbox, including recovery from lost installation acknowledgements.
-- Record scope expiry/cancellation and invalidate its current wait atomically.
-  An accepted answer must not erase cancellation of its enclosing scope. Enforcing
-  strict deadlines also requires answer admission to consult that scope/time state;
-  the current standalone interaction invalidation cannot establish this guarantee.
-- Retire intent on scope exit. Ignore late/duplicate wakeups by checking durable
-  state even if physical alarm removal appeared to succeed.
-- Reconstruct and unwind the cancelled scope through the evaluator, allowing cleanup
-  to park again. Scheduling an alarm alone does not provide this behavior.
-
-A platform with one physical alarm per execution can multiplex several logical
-intents onto its earliest wakeup. That bookkeeping belongs in the adapter; each
-logical intent keeps its own immutable ID. These boundaries leave room for
-Cloudflare alarms and an in-process scripted scheduler without leaking their types.
-
 ## Invalidating a live attempt
 
 Supply `attemptControl` from the same journal, then call

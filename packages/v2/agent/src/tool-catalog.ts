@@ -1,11 +1,11 @@
 import { isAuthoredTool } from "@sweatpan.ts/tools";
-import type { AgentToolEntry } from "./contracts.ts";
+import type { AgentTool } from "./contracts.ts";
 import type { BoundTool } from "./types.ts";
 
 /** Collect every reachable authored tool (roots and arbitrary-depth descendants).
  * Rejects distinct definitions that claim the same tool ID. */
 export function collectAuthoredTools(
-  entries: readonly AgentToolEntry[],
+  entries: readonly AgentTool[],
   reservedId?: string,
 ): ReadonlyMap<string, BoundTool> {
   const byId = new Map<string, BoundTool>();
@@ -28,7 +28,7 @@ export function collectAuthoredTools(
     }
   }
   for (const entry of entries) {
-    visit(("tool" in entry ? entry.tool : entry) as BoundTool);
+    visit(entry as BoundTool);
   }
   return byId;
 }

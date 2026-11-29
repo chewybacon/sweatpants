@@ -1,84 +1,48 @@
 import { z } from "zod";
-import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineEffect } from "@sweatpan.ts/agent";
 import {
-  route,
+  bookFlightContract,
   flight,
+  pickFlight,
+  pickSeat,
+  route,
   seatMap,
-  flightInput,
-  seatInput,
-  flightChoice,
-  seatChoice,
-  offeredFlight,
-  availableSeat,
 } from "../flights/contracts.ts";
+
+export { pickFlight, pickSeat };
 
 export const searchFlights = defineEffect({
   key: "yo-chat/flights/search/1",
   context: route,
   response: z.array(flight),
 });
+
 export const loadSeats = defineEffect({
   key: "yo-chat/flights/seats/1",
   context: flight,
   response: seatMap,
 });
+
 export const travelTip = defineEffect({
   key: "yo-chat/flights/tip/1",
   context: route,
   response: z.string(),
 });
+
 export const issueTicket = defineEffect({
   key: "yo-chat/flights/ticket/1",
   context: z.object({ flight, seat: z.string(), route }),
   response: z.string(),
 });
-export const pickFlight = defineEffect({
-  key: "yo-chat/flights/pick/1",
-  context: flightInput,
-  response: flightChoice,
-});
-export const pickSeat = defineEffect({
-  key: "yo-chat/flights/pick-seat/1",
-  context: seatInput,
-  response: seatChoice,
-});
 
-export const bookFlight = defineTool("yo-chat/flights/book/1")
-  .description(
-    "Search simulated flights and let the user select a flight and an available seat before issuing a demo ticket.",
-  )
-  .parameters(route)
-  .capabilities({ searchFlights, loadSeats, travelTip, issueTicket })
-  .elicits({ pickFlight, pickSeat })
+export const bookFlight = bookFlightContract
+  .withCapabilities({ searchFlights, loadSeats, travelTip, issueTicket })
   .execute(function* (route, ctx) {
-    const found = yield* ctx.capabilities.searchFlights(route);
-    if (!found.ok) {
-      throw new Error("Flight search unavailable");
-    }
-    const input = { route, flights: found.value };
-    const choice = yield* ctx.elicit("pickFlight", input);
-    const flight = choice.ok ? offeredFlight(input, choice.value) : undefined;
-    if (!flight) {
-      throw new Error("Selected flight was not offered");
-    }
-    const seats = yield* ctx.capabilities.loadSeats(flight);
-    if (!seats.ok) {
-      throw new Error("Seat map unavailable");
-    }
-    const seatContext = { flight, seatMap: seats.value };
-    const selected = yield* ctx.elicit("pickSeat", seatContext);
-    if (!selected.ok || !availableSeat(seatContext, selected.value)) {
-      throw new Error("Selected seat is unavailable");
-    }
-    const seat = `${selected.value.row}${selected.value.seat}`;
-    const tip = yield* ctx.capabilities.travelTip(route);
-    if (!tip.ok) {
-      throw new Error("Travel tip unavailable");
-    }
-    const ticket = yield* ctx.capabilities.issueTicket({ flight, seat, route });
-    if (!ticket.ok) {
-      throw new Error("Ticket service unavailable");
-    }
-    return { ticket: ticket.value, flight, seat, route, travelTip: tip.value };
+    const flights = yield* ctx.call.searchFlights(route);
+    const flight = yield* ctx.ask.pickFlight({ route, flights });
+    const seatMap = yield* ctx.call.loadSeats(flight);
+    const seat = yield* ctx.ask.pickSeat({ flight, seatMap });
+    const travelTip = yield* ctx.call.travelTip(route);
+    const ticket = yield* ctx.call.issueTicket({ flight, seat, route });
+    return { ticket, flight, seat, route, travelTip };
   });

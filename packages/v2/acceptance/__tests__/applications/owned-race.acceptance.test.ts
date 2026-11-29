@@ -170,7 +170,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           children[index] = child;
           boundary = child.link.requestId;
           if (paused === index) {
-            return false;
+            return { state: "blocked", reason: "unknown" } as const;
           }
           const childGrant = effects.grant({ answer, cleanup });
           const childRecovery = createRecovery(runtime, {

@@ -66,13 +66,10 @@ export function createHosting<R, Q, V, E, S, Y>(
               throw new Error("Cannot replace an effect attempt with an owned call");
             }
             const result = yield* child.run();
-            if (typeof result !== "boolean") {
+            if (result.state !== "reactivate") {
               return result.state === "yielded"
                 ? result
                 : { state: "child", childId: child.id, reason: result.reason };
-            }
-            if (!result) {
-              return { state: "child", childId: child.id };
             }
             continue;
           }

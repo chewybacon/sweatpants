@@ -1,5 +1,5 @@
 import { act, fireEvent, render, within, waitFor } from "@testing-library/react";
-import { createChatClient } from "@sweatpan.ts/chat-client";
+import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import { createFlightConversationView } from "../../examples/flight-conversation-view.ts";
 import { StrictMode } from "react";
 import { ChatProvider, FlightMessages, FlightPanel } from "../../examples/flight-view-ui.tsx";

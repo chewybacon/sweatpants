@@ -18,7 +18,7 @@ import { program, flightProgram, codeProgram, legacyCodeProgram, bindTurn } from
 import type { TextSampling } from "./sampling.ts";
 import { chooseFlight } from "./flight.ts";
 import { selectionSchema, supportSchema } from "./elicit-support.ts";
-import { selectToolSupport } from "@sweatpan.ts/tools";
+import { selectToolSupport } from "@sweatpan.ts/tools/participant";
 import { z } from "zod";
 import type { JournalReader, ChildLink } from "@sweatpan.ts/durable";
 import { codeInput, codeResult, codeToolId, legacyCodeToolId } from "./code-contracts.ts";

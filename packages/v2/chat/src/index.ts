@@ -9,6 +9,7 @@ export type {
 export {
   createProviderChatSampling,
   drainSample,
+  sampleText,
   singleSampleStream,
 } from "./provider-sampling.ts";
 export { prepareChatInference } from "./inference.ts";

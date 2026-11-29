@@ -1,6 +1,6 @@
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { isValidElement, StrictMode } from "react";
-import { createReactElicitHost, ElicitViews } from "@sweatpan.tsx/chat";
+import { createReactElicitHost, ElicitViews } from "@sweatpan.tsx/chat/participant";
 import { SeatPicker } from "../../examples/chat-prototype/react-elicit.tsx";
 import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
@@ -11,18 +11,22 @@ import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
 import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/chat-host";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
+import { type ToolInteraction } from "@sweatpan.ts/tools";
 import {
   installSelectedElicitHandlers,
   createElicitResponder,
-  type ToolInteraction,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/participant";
 import {
   chooseFlight,
   flightResult,
   searchFlights,
   travelTip,
 } from "../../examples/flight-chat.ts";
-import { defineElicitPlugin, defineElicitPlugins, selectToolSupport } from "@sweatpan.ts/tools";
+import {
+  defineElicitPlugin,
+  defineElicitPlugins,
+  selectToolSupport,
+} from "@sweatpan.ts/tools/participant";
 import { selectionSchema } from "../../examples/chat-prototype/elicit-support.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 

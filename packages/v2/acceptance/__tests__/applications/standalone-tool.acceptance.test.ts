@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
-import { defineTool, projectToolContract } from "@sweatpan.ts/tools";
-import { defineToolUI } from "@sweatpan.tsx/chat";
+import { defineToolContract, projectToolContract } from "@sweatpan.ts/tools";
+import { definePlugin } from "@sweatpan.tsx/chat";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
@@ -23,38 +23,50 @@ forEachRuntime((runtime) => {
       context: z.number(),
       response: z.boolean(),
     });
-    const tool = defineTool("client/sequence/1")
-      .parameters(z.string())
-      .elicits({ amount, confirm })
-      .execute(function* (label, ctx) {
-        const number = yield* ctx.elicit("amount", label);
-        if (!number.ok) {
-          return { amount: 0, confirmed: false };
-        }
-        const approved = yield* ctx.elicit("confirm", number.value);
-        if (!approved.ok) {
-          throw new Error("Confirmation declined");
-        }
-        return { amount: number.value, confirmed: approved.value };
-      });
-    defineToolUI(tool, {
-      amount: (props) => {
-        expectTypeOf(props.input).toEqualTypeOf<{ label: string }>();
-        expectTypeOf(props.respond).parameter(0).toEqualTypeOf<string>();
-        if (props.submitted?.ok) {
-          expectTypeOf(props.submitted.value).toEqualTypeOf<string>();
-        }
-        if (props.outcome?.ok) {
-          expectTypeOf(props.outcome.value).toEqualTypeOf<number>();
-        }
-        return null;
-      },
-      confirm: (props) => {
-        expectTypeOf(props.input).toEqualTypeOf<number>();
-        expectTypeOf(props.respond).parameter(0).toEqualTypeOf<boolean>();
-        return null;
-      },
+    const contract = defineToolContract({
+      id: "client/sequence/1",
+      parameters: z.string(),
+      elicits: { amount, confirm },
+      result: z.object({ amount: z.number(), confirmed: z.boolean() }),
     });
+    const tool = contract.execute(function* (label, ctx) {
+      const number = yield* ctx.elicit("amount", label);
+      if (!number.ok) {
+        return { amount: 0, confirmed: false };
+      }
+      const approved = yield* ctx.elicit("confirm", number.value);
+      if (!approved.ok) {
+        throw new Error("Confirmation declined");
+      }
+      return { amount: number.value, confirmed: approved.value };
+    });
+    definePlugin(contract)
+      .onElicit({
+        *amount(input) {
+          expectTypeOf(input).toEqualTypeOf<{ label: string }>();
+          return "42";
+        },
+        *confirm(input) {
+          expectTypeOf(input).toEqualTypeOf<number>();
+          return true;
+        },
+      })
+      .answered({
+        amount: (props) => {
+          expectTypeOf(props.input).toEqualTypeOf<{ label: string }>();
+          if (props.submitted?.ok) {
+            expectTypeOf(props.submitted.value).toEqualTypeOf<string>();
+          }
+          if (props.outcome?.ok) {
+            expectTypeOf(props.outcome.value).toEqualTypeOf<number>();
+          }
+          return null;
+        },
+      })
+      .result(({ value }) => {
+        expectTypeOf(value).toEqualTypeOf<{ amount: number; confirmed: boolean }>();
+        return null;
+      });
     const db = new DatabaseSync(":memory:");
     onTestFinished(() => db.close());
     let configurations = 0;

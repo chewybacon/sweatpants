@@ -6,13 +6,21 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react"
 import { StrictMode } from "react";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
-import { ToolUIProvider, ToolOutlet, type ToolUIProps } from "@sweatpan.tsx/chat";
+import {
+  ToolUIProvider,
+  ToolOutlet,
+  definePlugin,
+  type PluginElicitHandler,
+} from "@sweatpan.tsx/chat";
 import { pickCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
 import { CardPicker } from "../../../../../apps/yo-chat-v2/src/cards/CardPicker.tsx";
 import { cardUI } from "../../../../../apps/yo-chat-v2/src/cards/card-ui.tsx";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";
 import { cardApplicationOptions } from "../../../../../apps/yo-chat-v2/src/server/pick-card.ts";
-import type { PlayingCard } from "../../../../../apps/yo-chat-v2/src/cards/contracts.ts";
+import {
+  pickCardContract,
+  type PlayingCard,
+} from "../../../../../apps/yo-chat-v2/src/cards/contracts.ts";
 import { drawCards, chooseCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
@@ -244,9 +252,11 @@ forEachRuntime((runtime) => {
     await client.connect();
     await client.start({});
     expect(cardUI.program).toBe(pickCard.id);
-    expectTypeOf<ToolUIProps<typeof chooseCard>["respond"]>()
-      .parameter(0)
-      .toEqualTypeOf<PlayingCard>();
+    const checkChoose: PluginElicitHandler<typeof chooseCard> = function* (input) {
+      expectTypeOf(input.cards).toEqualTypeOf<PlayingCard[]>();
+      return input.cards[0]!;
+    };
+    void definePlugin(pickCardContract).onElicit({ chooseCard: checkChoose });
     const question = client.presentation.getSnapshot()[0]!;
     const layout = (placement: string) => (
       <StrictMode>
@@ -315,5 +325,123 @@ forEachRuntime((runtime) => {
       );
       expect(ui.getByText(`No UI registered for ${pickCard.id}/future/effect`)).toBeTruthy();
     }
+  });
+
+  it(`${runtime.name}: definePlugin generator runs multi-step ctx.render wizard and runs ctx.ensure cleanup on unmount`, async () => {
+    const cleanups: string[] = [];
+    const answers: unknown[] = [];
+    function StepOne({ onRespond }: { readonly onRespond: (draft: string) => void }) {
+      return <button onClick={() => onRespond("A♠")}>Pick draft</button>;
+    }
+    function StepTwo({
+      draft,
+      onRespond,
+    }: {
+      readonly draft: string;
+      readonly onRespond: (confirmed: boolean) => void;
+    }) {
+      return (
+        <div>
+          <span>Confirm {draft}?</span>
+          <button onClick={() => onRespond(false)}>Back</button>
+          <button onClick={() => onRespond(true)}>Confirm</button>
+        </div>
+      );
+    }
+    const multiStepPlugin = definePlugin(pickCardContract).onElicit({
+      *chooseCard(input, ctx) {
+        yield* ctx.ensure(() => {
+          cleanups.push("wizard-closed");
+        });
+        while (true) {
+          const draft = yield* ctx.render(StepOne, {});
+          const ok = yield* ctx.render(StepTwo, { draft });
+          if (ok) {
+            return input.cards[0]!;
+          }
+        }
+      },
+    });
+    const question = {
+      id: "q-wizard",
+      execution: "exec-1",
+      program: pickCard.id,
+      effect: chooseCard.id,
+      input: {
+        prompt: "Pick a card",
+        cards: [{ rank: "A", suit: "spades", display: "A♠" }],
+      },
+      state: "pending" as const,
+      delivery: "idle" as const,
+      canRespond: true,
+      async respond(value: unknown) {
+        answers.push(value);
+      },
+    };
+    const snapshot = [question];
+    const source = { getSnapshot: () => snapshot, subscribe: () => () => {} };
+    const ui = render(
+      <StrictMode>
+        <ToolUIProvider source={source} plugins={[multiStepPlugin]}>
+          <ToolOutlet />
+        </ToolUIProvider>
+      </StrictMode>,
+    );
+    onTestFinished(() => ui.unmount());
+    // Step 1 -> Step 2 -> Back -> Step 1 -> Step 2 -> Confirm -> single answer
+    fireEvent.click(await ui.findByRole("button", { name: "Pick draft" }));
+    expect(await ui.findByText("Confirm A♠?")).toBeTruthy();
+    expect(answers).toHaveLength(0);
+    fireEvent.click(ui.getByRole("button", { name: "Back" }));
+    fireEvent.click(await ui.findByRole("button", { name: "Pick draft" }));
+    fireEvent.click(await ui.findByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(answers[0]).toEqual({ rank: "A", suit: "spades", display: "A♠" });
+    expect(cleanups).toContain("wizard-closed");
+  });
+
+  it(`${runtime.name}: definePlugin surfaces generator errors via onPluginError and alert role`, async () => {
+    const reported: unknown[] = [];
+    const brokenPlugin = definePlugin(pickCardContract).onElicit({
+      *chooseCard() {
+        throw new Error("Wizard exploded");
+      },
+    });
+    const question = {
+      id: "q-broken",
+      execution: "exec-broken",
+      program: pickCard.id,
+      effect: chooseCard.id,
+      input: {
+        prompt: "Pick a card",
+        cards: [{ rank: "A", suit: "spades", display: "A♠" }],
+      },
+      state: "pending" as const,
+      delivery: "idle" as const,
+      canRespond: true,
+      async respond() {},
+    };
+    const snapshot = [question];
+    const source = { getSnapshot: () => snapshot, subscribe: () => () => {} };
+    const ui = render(
+      <StrictMode>
+        <ToolUIProvider
+          source={source}
+          plugins={[brokenPlugin]}
+          onPluginError={(failure) => reported.push(failure)}
+        >
+          <ToolOutlet />
+        </ToolUIProvider>
+      </StrictMode>,
+    );
+    onTestFinished(() => ui.unmount());
+    const alert = await ui.findByRole("alert");
+    expect(alert.textContent).toContain("Wizard exploded");
+    expect(reported.length).toBeGreaterThanOrEqual(1);
+    expect(reported[0]).toMatchObject({
+      program: pickCard.id,
+      effect: chooseCard.id,
+      questionId: "q-broken",
+    });
   });
 });

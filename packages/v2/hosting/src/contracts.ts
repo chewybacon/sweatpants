@@ -11,7 +11,6 @@ import type {
   Activation,
   RootCancellation,
   AttemptControl,
-  AlarmIntent,
   AttemptGrant,
   RetrySafety,
   Attempts,
@@ -40,13 +39,12 @@ export type ActivationDecision =
       readonly reason: string;
     };
 
-/** Why a nonterminal child tree stopped. Unknown includes legacy boolean callbacks. */
+/** Why a nonterminal child tree stopped. */
 export type ChildBlockingReason = "waiting" | "occupied" | "invalidated" | "unknown";
 
-/** Terminal settlement (true), legacy unknown blocking (false), or an explicit disposition.
- * Use childHostingResult and joinChildHostingResults rather than truthiness checks. */
+/** Reactivate the parent, propagate a yield, or report why its child blocked. */
 export type ChildHostingResult =
-  | boolean
+  | { readonly state: "reactivate" }
   | ActivationYield
   | {
       readonly state: "blocked";
@@ -149,42 +147,6 @@ export interface HostingOptions<R, Q, V, E, S, Y> {
   readonly handle: Handler<Q, Y, Outcome<V, E>>;
 }
 
-/**
- * Proposed platform alarm adapter, bound to one execution. No implementation yet.
- * Hosting reconciles this delivery mechanism against durable AlarmIntent records;
- * the scheduler does not decide whether a scope has expired or may be unwound.
- * Methods can be composed with existing OperationMiddleware and scoped APIs.
- */
-export interface AlarmScheduler<Y> {
-  /**
-   * Install a wakeup from committed intent. Repeating the same ID/time is idempotent;
-   * reusing an ID with a different time must reject. Scheduling an overdue intent
-   * requests prompt delivery. Installation must survive disposal of this host.
-   * Duplicate or delayed deliveries are allowed; no callback or live scope is retained.
-   */
-  schedule(intent: AlarmIntent): Operation<void, Y>;
-  /**
-   * Idempotently remove this ID's platform wakeup. First retire its durable intent.
-   * Delivery may already be in flight, and a stale installation may race removal;
-   * the receiver must consult durable state rather than trusting physical removal.
-   */
-  cancel(id: string): Operation<void, Y>;
-}
-
-/**
- * Proposed ingress for platform wakeups, bound to the same execution. No implementation yet.
- * Remote adapters authenticate/route delivery; an alarm ID is not cancellation authority.
- */
-export interface AlarmReceiver<Y> {
-  /**
-   * Re-read durable intent, scope state and authoritative time before acting.
-   * Ignore retired/duplicate deliveries. Acknowledge only after recording the
-   * applicable durable transition (or ensuring another wakeup for an early delivery).
-   * Expiry requests scope cancellation; it does not directly unwind a live Guest.
-   */
-  deliver(id: string): Operation<void, Y>;
-}
-
 /** Optional execution-bound notifications. Loss/delay never grants permission to commit. */
 export interface AttemptNotifications<Y> {
   /**
@@ -211,9 +173,9 @@ export type EffectGrant<D extends Record<string, EffectDefinition>, Y> = {
   };
   /**
    * Validate/transform an already received authored Outcome using the granted request's
-   * response schema, without executing a handler or parsing request context again.
-   * Failures bypass the success schema. Dynamic ingress accepts unknown payloads;
-   * the selected definition restores the response contract at runtime.
+   * response schema and optional accept predicate, without executing a handler.
+   * Failures bypass the success schema and accept predicate. Dynamic ingress accepts
+   * unknown payloads; the selected definition restores the response contract at runtime.
    */
   respond(
     request: CapabilityRequest,
@@ -235,6 +197,12 @@ export interface EffectCapabilities<Y> {
   install<C, R, I, O, E>(
     definition: EffectDefinition<C, R, I, O, E>,
     handler: (context: NoInfer<C>) => Operation<Outcome<NoInfer<O>, NoInfer<E>>, Y>,
+  ): Operation<void, Y>;
+  /** Install a synchronous value-returning handler that wraps its return value as
+   * `{ ok: true, value }`. Exceptions remain delivery errors; use `install` for Operations or domain failures. */
+  provide<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E>,
+    handler: (context: NoInfer<C>) => NoInfer<O>,
   ): Operation<void, Y>;
   /** Access scoped handler middleware over normalized context and raw success values. */
   api<C, R, I, O, E>(

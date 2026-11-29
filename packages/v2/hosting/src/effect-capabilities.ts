@@ -2,7 +2,11 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import { recordDefinition } from "./record-definition.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
+import {
+  isEffectRejection,
+  type CapabilityRequest,
+  type EffectDefinition,
+} from "@sweatpan.ts/core";
 import type { EffectCapabilities, EffectGrant } from "./contracts.ts";
 
 type EffectImplementation<C, R, E, Y> = (context: C) => Operation<Outcome<R, E>, Y>;
@@ -37,7 +41,10 @@ export function createEffectCapabilities<Y>(
       definition: object;
       api: Api<EffectMethods<unknown, unknown, unknown, Y>, Y>;
       handle(input: unknown): Operation<Outcome<unknown, string>, Y>;
-      respond(outcome: Outcome<unknown, unknown>): Operation<Outcome<unknown, unknown>, Y>;
+      respond(
+        input: unknown,
+        outcome: Outcome<unknown, unknown>,
+      ): Operation<Outcome<unknown, unknown>, Y>;
     }
   >();
 
@@ -74,13 +81,44 @@ export function createEffectCapabilities<Y>(
       *handle(input: unknown): Operation<Outcome<unknown, string>, Y> {
         const normalized = yield* parse(definition.context, input);
         const outcome = yield* api.operations.handle(normalized);
-        return { ok: true, value: yield* prepared.respond(outcome) };
-      },
-      *respond(outcome: Outcome<unknown, unknown>): Operation<Outcome<unknown, unknown>, Y> {
         assertOutcome(outcome);
-        return outcome.ok && definition.response
-          ? { ok: true, value: yield* parse(definition.response, outcome.value) }
-          : outcome;
+        if (!outcome.ok) {
+          return { ok: true, value: outcome };
+        }
+        const parsed = definition.response
+          ? yield* parse(definition.response, outcome.value)
+          : outcome.value;
+        let value = parsed;
+        if (definition.resolve) {
+          const resolved = definition.resolve(normalized, parsed);
+          if (isEffectRejection(resolved)) {
+            throw new Error(resolved.reason);
+          }
+          value = resolved;
+        }
+        return { ok: true, value: { ok: true, value } };
+      },
+      *respond(
+        input: unknown,
+        outcome: Outcome<unknown, unknown>,
+      ): Operation<Outcome<unknown, unknown>, Y> {
+        assertOutcome(outcome);
+        if (!outcome.ok) {
+          return outcome;
+        }
+        const parsed = definition.response
+          ? yield* parse(definition.response, outcome.value)
+          : outcome.value;
+        let value = parsed;
+        if (definition.resolve) {
+          const normalized = yield* parse(definition.context, input);
+          const resolved = definition.resolve(normalized, parsed);
+          if (isEffectRejection(resolved)) {
+            throw new Error(resolved.reason);
+          }
+          value = resolved;
+        }
+        return { ok: true, value };
       },
     };
     definitions.set(definition.id, prepared);
@@ -116,6 +154,15 @@ export function createEffectCapabilities<Y>(
       throw new Error("Effect implementation is required");
     }
     yield* api(definition).install({ handle: handler });
+  }
+
+  function* provide<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E>,
+    handler: (context: NoInfer<C>) => NoInfer<O>,
+  ): Operation<void, Y> {
+    yield* install(definition, function* (context) {
+      return { ok: true as const, value: handler(context) };
+    });
   }
 
   function bindRecordedWork() {
@@ -243,12 +290,12 @@ export function createEffectCapabilities<Y>(
         request: CapabilityRequest,
         outcome: Outcome<unknown, unknown>,
       ): Operation<Outcome<unknown, unknown>, Y> {
-        return yield* resolve(request).respond(outcome);
+        return yield* resolve(request).respond(request.input, outcome);
       },
       *handle(request: CapabilityRequest): Operation<Outcome<unknown, string>, Y> {
         return yield* resolve(request).handle(request.input);
       },
     };
   }
-  return { install, api, grant };
+  return { install, provide, api, grant };
 }

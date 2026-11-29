@@ -12,6 +12,7 @@ import {
 } from "@sweatpan.ts/chat";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { plainChat } from "../../../../../apps/yo-chat-v2/src/server/plain-chat.ts";
+import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -86,7 +87,7 @@ forEachRuntime((runtime) => {
       throw new Error("Expected board");
     }
     expect(acquired).toContain(app.program.id);
-    expect(acquired).toContain("play_ttt");
+    expect(acquired).toContain(playTtt.id);
     expect(closed.sort()).toEqual(acquired.sort());
     acquired.length = 0;
     closed.length = 0;
@@ -104,7 +105,7 @@ forEachRuntime((runtime) => {
       execution: question.execution,
       input: { seat: "O", board: ["X", null, null, null, null, null, null, null, null] },
     });
-    expect(acquired).toContain("play_ttt");
+    expect(acquired).toContain(playTtt.id);
     expect(closed.sort()).toEqual(acquired.sort());
     expect(server.requests).toHaveLength(1);
   }, 30000);

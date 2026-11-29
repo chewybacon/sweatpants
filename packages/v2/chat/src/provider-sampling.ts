@@ -26,6 +26,31 @@ export function* drainSample<Y, Sample extends ChatLoopSample = ChatLoopSample>(
   }
 }
 
+/** Sample a single prompt through a stream-first ChatSampling capability and extract text.
+ * Preserves policy denials as typed Outcome errors; provider/transport failures propagate. */
+export function* sampleText<Y, Sample extends ChatLoopSample = ChatLoopSample>(
+  sampling: ChatSampling<Y, Sample>,
+  prompt: string,
+): Operation<Outcome<string, ChatSamplingError>, Y> {
+  const result = yield* drainSample(
+    sampling.stream({
+      round: 0,
+      tools: [],
+      history: [{ role: "user", content: prompt }],
+    }),
+  );
+  if (!result.ok) {
+    return result;
+  }
+  return {
+    ok: true as const,
+    value: result.value.response.message.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join(""),
+  };
+}
+
 /** Lift a single-result sample operation into a Stream with no intermediate text deltas. */
 export function singleSampleStream<T, Y>(work: () => Operation<T, Y>): Stream<string, T, Y> {
   return {

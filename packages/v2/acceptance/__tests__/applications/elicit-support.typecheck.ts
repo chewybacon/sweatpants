@@ -1,5 +1,9 @@
 import { chooseFlight } from "../../examples/flight-chat.ts";
-import { defineElicitPlugin, defineElicitPlugins, createElicitResponder } from "@sweatpan.ts/tools";
+import {
+  defineElicitPlugin,
+  defineElicitPlugins,
+  createElicitResponder,
+} from "@sweatpan.ts/tools/participant";
 
 const registration = defineElicitPlugin(chooseFlight);
 export const seatPlugin = registration.onElicit({
@@ -27,7 +31,7 @@ export const wrongName = registration.onElicit({
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { Operation, Outcome } from "@standard-durability/core";
 import type { ToolInteraction } from "@sweatpan.ts/tools";
-import type { ElicitSelection } from "@sweatpan.ts/tools";
+import type { ElicitSelection } from "@sweatpan.ts/tools/participant";
 
 export function inferredHandlerRuntime<Y>(
   runtime: Runtime<Y>,
@@ -58,7 +62,7 @@ export function inferredHandlerRuntime<Y>(
   return { response, portable };
 }
 
-import { createReactElicitHost } from "@sweatpan.tsx/chat";
+import { createReactElicitHost } from "@sweatpan.tsx/chat/participant";
 import { SeatPicker } from "../../examples/chat-prototype/react-elicit.tsx";
 
 export function reactHandlerTypes<Y>(runtime: Runtime<Y>) {

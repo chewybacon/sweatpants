@@ -421,7 +421,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         *run(child) {
           runs++;
           expect(child.link.input).toBe("input");
-          return false;
+          return { state: "blocked", reason: "unknown" } as const;
         },
       });
       yield* runtime.composition.scoped(function* () {

@@ -236,6 +236,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               review.body("SRC", {
                 scope,
                 capabilities: parent.capabilities,
+                call: {} as never,
+                ask: {} as never,
                 record: parent.record,
                 *await() {
                   throw new Error("Parent does not await recorded work");
@@ -317,7 +319,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                           return yield* runTool(security, owned);
                         }
                         if (deferPerformance) {
-                          return false;
+                          return { state: "blocked", reason: "unknown" } as const;
                         }
                         return yield* runTool(performance, owned);
                       },

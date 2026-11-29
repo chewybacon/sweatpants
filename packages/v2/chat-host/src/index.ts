@@ -9,6 +9,7 @@ export type {
   ChatProgramBinding,
 } from "./contracts.ts";
 export type {
+  ChatOwnedJournal,
   ChatExecution,
   ChatExecutionOptions,
   ChatToolBinding,

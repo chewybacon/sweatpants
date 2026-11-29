@@ -199,7 +199,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 *run(child, branch, index) {
                   const childPath = `${path}/${index}`;
                   if (paused.has(childPath)) {
-                    return false;
+                    return { state: "blocked", reason: "unknown" } as const;
                   }
                   const result = yield* drive(child.journal, child.link.program, branch, childPath);
                   return childHostingResult(result);

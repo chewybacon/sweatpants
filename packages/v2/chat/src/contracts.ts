@@ -246,6 +246,8 @@ export type ChatInteractionPartView = {
 export type ChatToolPartView = {
   readonly type: "tool";
   readonly name: string;
+  /** Durable program ID once admitted as an execution; omitted while still pending model dispatch. */
+  readonly program?: string;
   readonly invocation: ChatToolInvocationView;
   readonly parts: readonly ChatToolChildView[];
 } & (

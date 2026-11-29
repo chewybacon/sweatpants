@@ -1,4 +1,4 @@
-import { conversationText } from "@sweatpan.ts/chat-client";
+import { conversationText } from "@sweatpan.ts/chat-client/view";
 import { createConversationViewer } from "../../examples/conversation-viewer.ts";
 import { isDeepStrictEqual } from "node:util";
 import { expect, it, onTestFinished } from "vitest";

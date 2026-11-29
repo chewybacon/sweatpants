@@ -25,7 +25,7 @@ Follow these files for the main integration path:
 
 1. `tools/pick-card.ts` authors the tool, description, capabilities and elicitation.
 2. `server/card-chat-program.ts` declares the app ID, system prompt and tool alias;
-   `server/card-chat-setup.ts` installs recorded draws and domain answer middleware.
+   `server/card-capabilities.ts` installs recorded draws; offered-card validation lives on `chooseCard`.
 3. `server/chat.ts` calls `createNodeChatApp` from `@sweatpan.ts/agent/node`.
    The package owns SQLite lifetimes, turn sequencing, projection and SSE handlers.
 4. `card-chat/CardChat.tsx` supplies endpoint, tools, UI plugin and result rendering
@@ -77,7 +77,7 @@ keeps the conversation list and exact pending commands; SQLite owns accepted his
 Reload and switching only read, without provider credentials or implicit advancement.
 
 The server registers the versioned `pickCard` tool as `pick_card`, preserving its
-standalone use. Its description lives on `defineTool`. `setupCardChat` uses
+standalone use. Its description and model name live on `defineTool`. `installCardDeck` uses
 `conversation.around({ *answer(...) })` to reject a card outside the offered hand
 before acceptance. Exact accepted retries pass through to receipt validation.
 Raw `{ card }` results go to the model; React formats the selected card for display.
@@ -101,7 +101,7 @@ browser session formats are not migrated.
 `/chat/flight` registers `bookFlight` as `book_flight`. The tool elicits a flight,
 then a seat, and records search, seat-map, ticket and travel-tip capabilities.
 `server/flight-chat-setup.ts` installs the simulated services and answer middleware
-that rejects unoffered flights and unavailable seats. `createFlightChatSetup(services)`
+that rejects unoffered flights and unavailable seats. `createFlightEffects(services)`
 lets acceptance journeys inject counted services while retaining the real assembly.
 The flight result component renders the raw booking; the model receives its JSON.
 No real booking or payment takes place.
@@ -123,7 +123,7 @@ The shared thread selector restores each independently, including an open game.
 ### Acceptance migration surface
 
 Portable journeys can call `createChatApp(runtime, { ...cardChatConfig, openStore,
-sampling }, setupCardChat)` or use `flightChatConfig` with `createFlightChatSetup`.
+sampling, effects: installCardDeck })` or use `flightChatConfig` with `createFlightEffects`.
 The main config is `plainChat` from `server/plain-chat.ts`. Each config contains only
 `id`, `system`, and `tools`; the test owns store cleanup and deterministic sampling.
 Use the returned `handlers` and `createRun` instead of removed local wrappers.
@@ -201,7 +201,7 @@ input, request cancellation and connection disposal. This is in-process acceptan
 process-crash or deployment evidence.
 
 The picker uses the application-local `useStandaloneTool(pickCard, { endpoint: "/api/cards" })` and
-`defineToolUI(pickCard, { chooseCard: ... })` for typed input and `respond(card)`.
+`definePlugin(pickCardContract).onElicit({ *chooseCard(input, ctx) { return yield* ctx.render(CardHand, input); } })` for typed structured-concurrency UI handlers.
 `ToolUIProvider` registers that plugin and `ToolOutlet` displays the question.
 The selected card remains visible after acceptance and reload. The local client
 composes `createChatClient` observation with explicit HTTP, identity, retention and retry
@@ -227,7 +227,7 @@ key and journal prefix; those local demo interactions are not migrated.
   wire/storage version strings are retained for local saved interactions; they are
   not framework exports or a supported general-purpose tool protocol.
 - `standalone/use-standalone-tool.ts` owns one local client per mount. Shared React UI
-  registration (`defineToolUI`, `ToolUIProvider`, `ToolOutlet`) remains independent of
+  registration (`definePlugin`, `ToolUIProvider`, `ToolOutlet`, `ToolQuestion`, `ToolResult`) remains independent of
   that ownership choice and also works in the conversation example.
 
 `standalone-tool.acceptance.test.ts` exercises this local assembly with sequential,

@@ -370,7 +370,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       },
     );
     await client.connect();
-    expect(client.getSnapshot().loaded).toBe(true);
+    expect(client.getSnapshot().phase.kind).not.toBe("loading");
     expect(client.getSnapshot().error).toBeUndefined();
     client.disconnect();
   });

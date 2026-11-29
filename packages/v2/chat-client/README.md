@@ -14,7 +14,9 @@ Reply caching, reconnect logic, server answer validation and durable deduplicati
 remain outside the handler facade. Canceling a pending handler releases its own UI
 work; an in-memory reply cache does not establish durable exactly-once behavior.
 
-## Observable chat client
+## Observable chat client (`@sweatpan.ts/chat-client/view`)
+
+Use this entry point for an application-defined view transport. For the threaded HTTP client, import `createHttpChatClient` from `@sweatpan.ts/chat-client`.
 
 `createChatClient({ transport })` is a caller-owned client over an application-defined
 public view, command and receipt. Construction is idle. It exposes `getSnapshot()`,
@@ -130,7 +132,7 @@ asynchronous schemas. The snapshot exposes folded `messages` (with session-bound
 
 Call `connect()` to restore threads and read the selected conversation, and `disconnect()`
 to abort transport observation. Neither reconnect nor `refresh()` retries a mutation.
-`submit(prompt)`, `select(thread?)`, `resume()` and `retry()` are bound actions. A lost
+`submit(prompt)`, `newThread()`, `switchThread(thread)`, `resume()` and `retry()` are bound actions. A lost
 confirmation retains the exact serialized body and answer question ID; conflicting
 commands stay disabled until an explicit retry receives both a matching view and
 `RUN_FINISHED`. Server-side idempotency and authorization remain server responsibilities.

@@ -14,6 +14,8 @@ import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type {
   AssistantPart,
   ChatMessage,
+  ChatPhase,
+  ChatRecoveryAction,
   HttpChatClient,
   HttpChatClientConfig,
   HttpChatEnvironment,
@@ -64,15 +66,15 @@ export function createHttpChatClient(
   const listeners = new Set<() => void>();
   const pending = () => (saved?.body ? chatCommand.parse(JSON.parse(saved.body)) : undefined);
   let snapshot: HttpChatState = Object.freeze({
-    loaded: false,
+    phase: Object.freeze({ kind: "loading" as const }),
     busy: false,
     view: undefined,
     error: undefined,
     messages: Object.freeze([]),
-    waiting: false,
-    running: false,
     canSend: false,
     pending: undefined,
+    thinking: false,
+    recovery: Object.freeze([]),
     threads: Object.freeze([]),
     current: undefined,
   });
@@ -124,11 +126,29 @@ export function createHttpChatClient(
       }
       return foldToolPart(child, questions);
     });
+    const id =
+      part.invocation.kind === "model" ? part.invocation.callId : part.invocation.execution;
+    const awaitingInput = children.some(
+      (child) => child.type === "interaction" && child.question.state === "pending",
+    );
+    const phase =
+      part.state === "completed"
+        ? ("completed" as const)
+        : part.state === "cancelled"
+          ? ("cancelled" as const)
+          : awaitingInput
+            ? ("awaiting-input" as const)
+            : children.length === 0
+              ? ("starting" as const)
+              : ("running" as const);
     const base = {
       type: "tool" as const,
+      id,
       name: part.name,
+      program: part.program,
       invocation: Object.freeze({ ...part.invocation }),
       parts: Object.freeze(children),
+      phase,
     };
     if (part.state === "completed") {
       return Object.freeze({ ...base, state: "completed" as const, result: part.result });
@@ -269,15 +289,59 @@ export function createHttpChatClient(
     const running = last?.status === "running";
     const canSend =
       connected && !!view && loaded && !busy && !command && (!last || last.status === "completed");
+    const canContinue = running && !recordedCache.waiting && !command;
+    const phase: ChatPhase = !loaded
+      ? Object.freeze({ kind: "loading" as const })
+      : command
+        ? Object.freeze({ kind: "uncertain" as const, pending: command })
+        : busy
+          ? Object.freeze({ kind: "busy" as const })
+          : recordedCache.waiting
+            ? Object.freeze({ kind: "awaiting-input" as const })
+            : running
+              ? Object.freeze({ kind: "running" as const, canContinue })
+              : Object.freeze({ kind: "idle" as const });
+    const thinking = busy && messages.at(-1)?.role !== "assistant";
+    const recovery: ChatRecoveryAction[] = [];
+    if (command) {
+      recovery.push(
+        Object.freeze({
+          kind: "retry" as const,
+          label: "Retry same command",
+          disabled: busy,
+          run: retryAction,
+        }),
+      );
+    }
+    if (canContinue) {
+      recovery.push(
+        Object.freeze({
+          kind: "continue" as const,
+          label: "Continue conversation",
+          disabled: busy,
+          run: resumeAction,
+        }),
+      );
+    }
+    if (error) {
+      recovery.push(
+        Object.freeze({
+          kind: "refresh" as const,
+          label: "Check status",
+          disabled: busy,
+          run: refreshAction,
+        }),
+      );
+    }
     snapshot = Object.freeze({
-      loaded,
+      phase,
       busy,
       view,
       error,
       messages,
-      waiting: recordedCache.waiting,
-      running,
       canSend,
+      thinking,
+      recovery: Object.freeze(recovery),
       current: saved?.thread,
       pending: command,
       threads: Object.freeze(threads.map(({ thread, title }) => Object.freeze({ thread, title }))),
@@ -462,6 +526,28 @@ export function createHttpChatClient(
     };
   };
 
+  const retryAction = () => (saved?.body ? exchange(saved.body) : Promise.resolve());
+  const refreshAction = () => exchange();
+  const resumeAction = () =>
+    view?.latest ? issue({ type: "continue", root: view.latest }) : Promise.resolve();
+
+  async function select(thread?: string) {
+    if (!connected || active) {
+      return;
+    }
+    const selected =
+      thread === undefined
+        ? { thread: crypto.randomUUID(), title: "New conversation" }
+        : threads.find((entry) => entry.thread === thread);
+    if (!selected) {
+      return;
+    }
+    saved = selected;
+    persist();
+    publish({ view: undefined, error: undefined, previews: [] });
+    await exchange();
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe,
@@ -529,22 +615,8 @@ export function createHttpChatClient(
       sendingAnswer = false;
       publish({ busy: false, previews: [] });
     },
-    async select(thread?: string) {
-      if (!connected || active) {
-        return;
-      }
-      const selected =
-        thread === undefined
-          ? { thread: crypto.randomUUID(), title: "New conversation" }
-          : threads.find((entry) => entry.thread === thread);
-      if (!selected) {
-        return;
-      }
-      saved = selected;
-      persist();
-      publish({ view: undefined, error: undefined, previews: [] });
-      await exchange();
-    },
+    newThread: () => select(),
+    switchThread: (thread: string) => select(thread),
     async submit(prompt: string) {
       if (!connected || !saved || !view || busy || saved.body || !prompt.trim()) {
         return;
@@ -564,9 +636,8 @@ export function createHttpChatClient(
       }
       await issue(command);
     },
-    retry: () => (saved?.body ? exchange(saved.body) : Promise.resolve()),
-    refresh: () => exchange(),
-    resume: () =>
-      view?.latest ? issue({ type: "continue", root: view.latest }) : Promise.resolve(),
+    retry: retryAction,
+    refresh: refreshAction,
+    resume: resumeAction,
   };
 }

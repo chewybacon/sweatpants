@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, useMemo, useSyncExternalStore } from "react";
-import type { ChatClient } from "@sweatpan.ts/chat-client";
+import type { ChatClient } from "@sweatpan.ts/chat-client/view";
 import type { ChatProviderProps, ChatState } from "./contracts.ts";
 
 /** Declare once outside components. Each declaration isolates a typed conversation

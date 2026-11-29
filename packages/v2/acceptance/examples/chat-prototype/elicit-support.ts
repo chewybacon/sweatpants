@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ElicitSupport, ElicitSelection } from "@sweatpan.ts/tools";
+import type { ElicitSupport, ElicitSelection } from "@sweatpan.ts/tools/participant";
 
 // Application wire decoding; handler coverage does not prove schema compatibility.
 export const supportSchema = z.object({

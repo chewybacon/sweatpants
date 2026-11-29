@@ -1,4 +1,4 @@
-import { createChatClient } from "@sweatpan.ts/chat-client";
+import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import {
   viewSchema,
   answerReceiptSchema,

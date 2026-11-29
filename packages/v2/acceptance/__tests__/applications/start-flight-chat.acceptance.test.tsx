@@ -16,7 +16,7 @@ import type { ModelResponse } from "@sweatpan.ts/providers";
 import { FlightChat } from "../../../../../apps/yo-chat-v2/src/flights/FlightChat.tsx";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { flightChatConfig } from "../../../../../apps/yo-chat-v2/src/server/flight-chat-program.ts";
-import { createFlightChatSetup } from "../../../../../apps/yo-chat-v2/src/server/flight-chat-setup.ts";
+import { createFlightEffects } from "../../../../../apps/yo-chat-v2/src/server/flight-chat-setup.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import {
   mockFlightSearch,
@@ -31,7 +31,7 @@ forEachRuntime((runtime) => {
     const connections: DatabaseSync[] = [];
     const requests: ChatLoopRequest[] = [];
     const deliveries = { search: 0, seats: 0, ticket: 0, tip: 0 };
-    const setup = createFlightChatSetup({
+    const effects = createFlightEffects({
       search(from, destination) {
         deliveries.search++;
         return mockFlightSearch(from, destination);
@@ -52,7 +52,7 @@ forEachRuntime((runtime) => {
     };
     const { handlers } = createAcceptanceChatApp(
       runtime,
-      flightChatConfig,
+      { ...flightChatConfig, effects },
       open,
       async () => {
         return {
@@ -114,7 +114,6 @@ forEachRuntime((runtime) => {
           },
         };
       },
-      setup,
     );
     let loseSeatConfirmation = true;
     const answerBodies: string[] = [];

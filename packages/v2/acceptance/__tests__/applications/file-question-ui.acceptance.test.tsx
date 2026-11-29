@@ -2,7 +2,7 @@ import {
   materializeConversation,
   type ConversationPart,
   type ConversationNode,
-} from "@sweatpan.ts/chat-client";
+} from "@sweatpan.ts/chat-client/view";
 import type { FileQuestionContract } from "../../examples/file-conversation-view.ts";
 import { act, fireEvent, within, waitFor } from "@testing-library/react";
 import { expect, it, onTestFinished } from "vitest";

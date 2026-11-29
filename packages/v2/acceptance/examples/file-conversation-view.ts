@@ -1,11 +1,11 @@
-import type { QuestionContract, QuestionAnswer } from "@sweatpan.ts/chat-client";
+import type { QuestionContract, QuestionAnswer } from "@sweatpan.ts/chat-client/view";
 import { z } from "zod";
 import type { Operation, Outcome } from "@standard-durability/core";
 import {
   materializeConversation,
   type ConversationPart,
   type ConversationNode,
-} from "@sweatpan.ts/chat-client";
+} from "@sweatpan.ts/chat-client/view";
 import type { JournalReader } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";

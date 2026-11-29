@@ -562,7 +562,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             return {
               id: child.link.childId,
               *run() {
-                return false;
+                return { state: "blocked", reason: "unknown" } as const;
               },
             };
           },

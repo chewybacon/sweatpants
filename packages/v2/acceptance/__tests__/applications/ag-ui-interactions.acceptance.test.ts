@@ -7,8 +7,7 @@ import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
-import { setupCardChat } from "../../../../../apps/yo-chat-v2/src/server/card-chat-setup.ts";
-import { createChatHttpHandlers } from "@sweatpan.ts/agent";
+import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";
 import { toAgUiEvents } from "@sweatpan.ts/ag-ui";
 import {
   chatView,
@@ -30,9 +29,9 @@ forEachRuntime((runtime) => {
       rmSync(directory, { recursive: true, force: true });
     });
     let samples = 0;
-    const app = createAcceptanceChatApp(
+    const { handlers } = createAcceptanceChatApp(
       runtime,
-      cardChatConfig,
+      { ...cardChatConfig, effects: installCardDeck, projectEvents: toAgUiEvents },
       () => {
         const db = new DatabaseSync(join(directory, "chat.sqlite"));
         connections.push(db);
@@ -74,9 +73,7 @@ forEachRuntime((runtime) => {
             };
           }),
       }),
-      setupCardChat,
     );
-    const handlers = createChatHttpHandlers(runtime, app, toAgUiEvents);
     async function read(command?: ChatCommand) {
       const context = {
         request: new Request(
