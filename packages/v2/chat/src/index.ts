@@ -29,6 +29,12 @@ export type {
 } from "./contracts.ts";
 
 export type {
+  ChatOwnedJournal,
+  ChatConversationTurnRecord,
+  ChatConversationStore,
+} from "./contracts.ts";
+
+export type {
   ChatModel,
   ChatSampling,
   ChatSamplingDriver,

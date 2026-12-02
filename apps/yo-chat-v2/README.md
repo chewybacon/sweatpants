@@ -37,10 +37,10 @@ imports only tool declarations, schemas and browser-safe client/React packages.
 ### Separate composition: a tool as durable RPC
 
 `/examples/tool-rpc` hosts a single tool directly, without a chat/model loop.
-Its `createToolApplication` commands, local Start adapter and local React hook are useful
+Its configured `createToolHost`, local Start adapter and local React hook are useful
 for an approval form, wizard or independently callable tool that can pause for input.
 It demonstrates another use of the same primitives, not a prerequisite for chat.
-The `cards/`, `server/pick-card.ts`, `server/card-handlers.ts` and `/api/cards/$execution`
+The `cards/`, `server/card-handlers.ts` and `/api/cards/$execution`
 files belong to that standalone example.
 
 The retired custom-server assembly lives in `packages/v2/acceptance/examples/chat-prototype` solely to preserve framework acceptance evidence. Its journeys do not test this Start app. Local SQLite data lives under ignored `data/` by default; model credentials remain server configuration.
@@ -88,11 +88,14 @@ Raw `{ card }` results go to the model; React formats the selected card for disp
 Read requests never require model credentials. The shared `chat-view` custom event
 carries retained history; AG-UI text events carry provisional streamed text.
 
-The HTTP response owns the request attempt. Disconnect stops local request work,
-not durable cancellation. Reopening reads accepted history. Lost confirmations
+The server owns each command. A disconnect ends only that reader: an accepted move
+still advances, samples the model and parks or completes. `server/chat.ts` closes the
+apps on HMR dispose; shutdown joins their turns without durable cancellation.
+Reopening reads accepted history. Lost confirmations
 retain the exact pending command for explicit retry; they do not automatically
 resample or submit new messages. `createRun(thread, command)` supports independent
-readers and attempt-local offsets, not durable cursors or a background run service.
+readers and attempt-local offsets in the caller's scope (for example a CLI), not
+durable cursors or a restart scheduler.
 App IDs isolate conversations sharing a database. Existing prototype database and
 browser session formats are not migrated.
 
@@ -129,7 +132,7 @@ The main config is `plainChat` from `server/plain-chat.ts`. Each config contains
 Use the returned `handlers` and `createRun` instead of removed local wrappers.
 `Chat`, `CardChat`, and `FlightChat` accept `{ environment: { fetch, storage } }` and
 retain the existing `fetch` prop for in-process journeys. Wire schemas and
-native chat wire contracts come from `@sweatpan.ts/chat`; `toAgUiEvents` and `CHAT_VIEW_EVENT` live in `@sweatpan.ts/ag-ui`; tool results are raw values.
+native chat wire contracts come from `@sweatpan.ts/chat`; `toAgUiEvents` and `CHAT_VIEW_EVENT` live in `@sweatpan.ts/protocol-ag-ui`; tool results are raw values.
 
 The parent task owns migration and execution of the public acceptance journeys.
 In-process reopen evidence does not establish process-crash or deployment behavior.
@@ -165,8 +168,9 @@ late responses after unmount. It is jsdom/in-process evidence, not a visual brow
 ## Standalone tool backend
 
 `src/tools/pick-card.ts` authors the tool with `defineTool`, `defineEffect` and `ctx.elicit`.
-`src/server/pick-card.ts` supplies the SQLite opening policy.
-`src/standalone/server.ts` binds `createToolApplication` commands to Start and defines this example's JSON view. The shared tools assembly owns admission, acquisition, recovery,
+`src/server/card-handlers.ts` is the composition site: one `createToolHost` with
+`sqliteToolStorage` and `installCardDeck`, the same effect installer the card chat uses.
+`src/standalone/server.ts` binds that host's commands to Start and defines this example's JSON view. The shared tools assembly owns admission, acquisition, recovery,
 participant routing and validated answer ingress. Its scoped command API is also
 available directly, without HTTP. Start routes only validate the HTTP envelope and
 own the native request task.
@@ -216,10 +220,9 @@ key and journal prefix; those local demo interactions are not migrated.
 
 ### Composition boundaries in the standalone example
 
-- `standalone/server.ts` uses `createToolApplication` for commands and an explicitly
-  scoped `journal.read()` for history projection. It consumes the existing
-  journal reader while the connection is open; all returned view data is detached.
-  The domain application's ordinary `read` has no renderer-specific history policy.
+- `standalone/server.ts` takes a configured host and a tool. It publishes the host's
+  detached `read` snapshot, including its declared question records; it opens no
+  journal and scans no history itself.
 - `standalone/client.ts` uses `createChatClient` for observation and command forwarding.
   It explicitly reads after confirmed commands. Saved execution IDs, exact pending
   answers, abort signals and retry controls are this example's policy.
@@ -241,8 +244,8 @@ packages expose no `ToolHttp*`, `createToolHttpHandlers`, `createToolClient` or 
 RPC example. Both hosts install `server/card-capabilities.ts` and both pages register
 `cards/card-ui.tsx`. The chat facade serializes the result directly as JSON for the model;
 its model parameter schema is derived from the tool's Zod input schema.
-Standalone GET opens an owned journal reader and detaches its observation before
-closing the connection. It does not construct a tool session or run `configure`.
+Standalone GET uses the host's `read`, which detaches its observation before closing
+the connection. It does not construct a tool session or run `configure`.
 
 This changes the demo's persisted protocol: the shared tool and conversation program
 now use revision 2, and browser storage uses fresh namespaces. Previous demo sessions

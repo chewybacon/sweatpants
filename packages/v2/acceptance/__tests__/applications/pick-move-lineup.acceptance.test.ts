@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { it, expect, onTestFinished } from "vitest";
 import { createLatch, createSqliteDatabaseRig } from "@sweatpan.ts/testing";
 import type { Runtime } from "@sweatpan.ts/runtime";
+import { createChatHttpServer, createChatRun } from "@sweatpan.ts/agent";
 import type { Operation } from "@standard-durability/core";
 import { forEachRuntime } from "../runtime/assembly.ts";
 import type { Player } from "../../examples/pick-move/contracts.ts";
@@ -133,6 +134,115 @@ forEachRuntime(<Y>(rt: Runtime<Y>) => {
       expect(t.calls.length + t.presentations.length).toBe(moves.length);
     });
   }
+  it(`${rt.name}: a host-owned match samples O and parks for X after the answer reader disconnects`, async () => {
+    const t = await table(rt);
+    const seats = { X: "picker/1", O: "sol" };
+    const match = t.bind(seats);
+    await t.run(match.play);
+    const { offer } = await t.run(match.current);
+    const { respond } = t.presentations[0]!;
+    const parked = createLatch<void>();
+    const accepted = createLatch<void>();
+    const resumeAfterDisconnect = createLatch<void>();
+    const server = createChatHttpServer(rt, {
+      createRun(thread, command) {
+        return createChatRun(rt, {
+          thread,
+          command,
+          *execute() {
+            if (
+              command?.type !== "answer" ||
+              thread !== offer.match ||
+              command.grant.resolutionId !== offer.grant.resolutionId ||
+              command.grant.requestId !== offer.grant.requestId
+            ) {
+              throw new Error("Wrong answer");
+            }
+            yield* respond({ position: Number((command.value as Move).position) });
+            yield* match.deliver(offer);
+            accepted.resolve();
+            yield* rt.fromPromise(() => resumeAfterDisconnect.promise);
+            const state = yield* match.play();
+            if (state.state !== "waiting") {
+              throw new Error("Expected next question");
+            }
+            parked.resolve();
+            return { thread, latest: null, turns: [] };
+          },
+        });
+      },
+    });
+    try {
+      const api = server.handlers;
+      const disconnect = new AbortController();
+      const response = await api.POST({
+        params: { thread: offer.match },
+        request: new Request("http://localhost/game", {
+          method: "POST",
+          signal: disconnect.signal,
+          body: JSON.stringify({
+            type: "answer",
+            root: offer.match,
+            execution: offer.match,
+            grant: offer.grant,
+            value: { position: 4 },
+          }),
+        }),
+      });
+      expect(response.status).toBe(200);
+      await accepted.promise; // No caller has pulled the response body.
+      disconnect.abort();
+      await expect(response.arrayBuffer()).rejects.toThrow();
+      expect(t.calls).toEqual([]);
+      t.script.push({ model: "sol", position: 0 });
+      resumeAfterDisconnect.resolve();
+      await parked.promise;
+      expect(t.calls).toEqual(["sol"]);
+      // A read-only reconnect cannot cause O to play.
+      const next = await t.run(t.bind(seats).current);
+      expect(next.offer).not.toEqual(offer);
+      expect(next.turn).toMatchObject({
+        seat: "X",
+        board: ["O", null, null, null, "X", null, null, null, null],
+      });
+    } finally {
+      resumeAfterDisconnect.resolve();
+      await server.close();
+    }
+  });
+  it(`${rt.name}: CLI exit after acceptance leaves the sampled reply for the next owner`, async () => {
+    const t = await table(rt);
+    const seats = { X: "picker/1", O: "sol" };
+    const match = t.bind(seats);
+    await t.run(match.play);
+    const { offer } = await t.run(match.current);
+    const accepted = createLatch<void>();
+    const released = createLatch<void>();
+    const owner = rt.start(function* () {
+      yield* t.presentations[0]!.respond({ position: 4 });
+      yield* match.deliver(offer);
+      accepted.resolve();
+      yield* rt.fromPromise(() => released.promise);
+      return yield* match.play();
+    });
+    try {
+      await Promise.race([accepted.promise, owner.result]);
+      await owner.cancel();
+    } finally {
+      released.resolve();
+      await owner.cancel();
+    }
+    expect(t.calls).toEqual([]);
+    t.db.reopen();
+    const reopened = t.bind(seats);
+    t.script.push({ model: "sol", position: 0 });
+    expect(await t.run(reopened.play)).toMatchObject({ state: "waiting" });
+    expect((await t.run(reopened.current)).turn).toMatchObject({
+      seat: "X",
+      board: ["O", null, null, null, "X", null, null, null, null],
+    });
+    expect(t.calls).toEqual(["sol"]);
+  });
   it(`${rt.name}: two games can ask the same Sol binding concurrently`, async () => {
     const t = await table(rt);
     const seats = { X: "sol", O: "picker/1" };

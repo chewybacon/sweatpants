@@ -4,7 +4,7 @@ import {
   createChatExecution,
   createChatToolBinding,
   ChatAnswerValidationError,
-} from "@sweatpan.ts/chat-host";
+} from "@sweatpan.ts/agent";
 import {
   childHostingResult,
   type ChildHostingResult,

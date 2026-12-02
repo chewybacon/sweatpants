@@ -6,8 +6,8 @@ import {
   type ChatHistoryMessage,
   type ChatLoopRequest,
 } from "@sweatpan.ts/chat";
-import { createChatExecution } from "./execution.ts";
-import { createHistoryFingerprint, createRecordedHistory } from "./history.ts";
+import { createChatExecution } from "./chat-execution.ts";
+import { createHistoryFingerprint, createRecordedHistory } from "./recorded-history.ts";
 import {
   decodeRecordedChatCalls,
   decodeRecordedChatRequest,
@@ -17,7 +17,7 @@ import {
   recordedChatCallsSchema,
   recordedChatValuesSchema,
   recordedChatFailureMessage,
-} from "./protocol.ts";
+} from "./recorded-protocol.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { Operation } from "@standard-durability/core";
 import type {

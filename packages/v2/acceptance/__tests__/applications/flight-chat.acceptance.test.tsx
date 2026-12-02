@@ -23,7 +23,7 @@ import {
   type ChatInference,
   type ChatLoopResult,
 } from "@sweatpan.ts/chat";
-import { createChatToolBinding } from "@sweatpan.ts/chat-host";
+import { createChatToolBinding } from "@sweatpan.ts/agent";
 import {
   createModelProvider,
   type ModelInfo,

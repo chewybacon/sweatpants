@@ -1,5 +1,5 @@
 {
-  "name": "@sweatpan.ts/protocols-mcp",
+  "name": "@sweatpan.ts/protocol-ag-ui",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -20,8 +20,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "lint": "cd ../../.. && oxlint --type-aware packages/v2/protocols-mcp",
-    "format:check": "cd ../../.. && oxfmt packages/v2/protocols-mcp --check"
+    "lint": "cd ../../.. && oxlint --type-aware packages/v2/protocol-ag-ui",
+    "format:check": "cd ../../.. && oxfmt packages/v2/protocol-ag-ui --check"
+  },
+  "dependencies": {
+    "@ag-ui/core": "1.0.4",
+    "@sweatpan.ts/chat": "workspace:*",
+    "@sweatpan.ts/runtime": "workspace:*"
   },
   "devDependencies": {
     "typescript": "catalog:"

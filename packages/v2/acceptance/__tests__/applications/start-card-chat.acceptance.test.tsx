@@ -384,11 +384,19 @@ forEachRuntime((runtime) => {
 });
 
 forEachRuntime((runtime) => {
-  it(`${runtime.name}: the HTTP owner joins interruption without logically cancelling the turn`, async () => {
-    const directory = mkdtempSync(join(tmpdir(), "card-request-owner-"));
+  const thread = "interruption";
+  const message = {
+    type: "message" as const,
+    command: crypto.randomUUID(),
+    prompt: "Hello",
+    after: null,
+  };
+  /** A card chat whose model streams once, then blocks until physically stopped. */
+  function blockingApp() {
+    const directory = mkdtempSync(join(tmpdir(), "card-owner-"));
     const connections: DatabaseSync[] = [];
-    let aborted = false;
-    const { handlers } = createAcceptanceChatApp(
+    const model = { aborted: false };
+    const app = createAcceptanceChatApp(
       runtime,
       { ...cardChatConfig, effects: installCardDeck },
       () => {
@@ -404,13 +412,13 @@ forEachRuntime((runtime) => {
                 signal.addEventListener(
                   "abort",
                   () => {
-                    aborted = true;
+                    model.aborted = true;
                     reject(signal.reason);
                   },
                   { once: true },
                 );
                 if (signal.aborted) {
-                  aborted = true;
+                  model.aborted = true;
                   reject(signal.reason);
                 }
               }),
@@ -435,25 +443,51 @@ forEachRuntime((runtime) => {
         };
       },
     );
-    const response = await handlers.POST({
-      request: new Request("http://localhost/api/card-chat/interruption", {
-        method: "POST",
-        body: JSON.stringify({
-          type: "message",
-          command: crypto.randomUUID(),
-          prompt: "Hello",
-          after: null,
-        }),
-      }),
-      params: { thread: "interruption" },
-    });
-    // Neither an unconsumed response nor its construction owns active work yet.
-    expect(connections).toHaveLength(0);
-    const reader = response.body!.getReader();
     onTestFinished(async () => {
-      await reader.cancel();
+      await app.close();
       rmSync(directory, { recursive: true, force: true });
     });
+    /** Read through a fresh app that cannot sample: shutdown recorded no cancellation. */
+    async function reopenedStatus() {
+      const { handlers } = createAcceptanceChatApp(
+        runtime,
+        { ...cardChatConfig, effects: installCardDeck },
+        () => new DatabaseSync(join(directory, "chat.sqlite")),
+        async () => {
+          throw new Error("Must not sample");
+        },
+      );
+      const events: ChatRunEvent[] = [];
+      await readDurableStreamResponse(
+        await handlers.GET({
+          request: new Request(`http://localhost/api/card-chat/${thread}`),
+          params: { thread },
+        }),
+        (item) => {
+          events.push(item as ChatRunEvent);
+        },
+      );
+      const finished = events.find((event) => event.type === "finished");
+      if (!finished) {
+        throw new Error("Expected finished event");
+      }
+      expect(finished.view.turns).toHaveLength(1);
+      return finished.view.turns[0].status;
+    }
+    return { app, connections, model, reopenedStatus };
+  }
+
+  it(`${runtime.name}: the server owns a turn past its reader and shutdown joins it without logically cancelling it`, async () => {
+    const { app, connections, model, reopenedStatus } = blockingApp();
+    const response = await app.handlers.POST({
+      request: new Request(`http://localhost/api/card-chat/${thread}`, {
+        method: "POST",
+        body: JSON.stringify(message),
+      }),
+      params: { thread },
+    });
+    const reader = response.body!.getReader();
+    onTestFinished(() => reader.cancel());
     const decoder = new TextDecoder();
     while (true) {
       const item = await reader.read();
@@ -462,26 +496,51 @@ forEachRuntime((runtime) => {
         break;
       }
     }
+    // Dropping the only reader is a delivery event: the turn keeps its store and model
+    // through a complete read round trip.
     await reader.cancel();
-    expect(connections.length).toBeGreaterThan(0);
+    const turnStore = connections[0];
+    const live = await app.handlers.GET({
+      request: new Request(`http://localhost/api/card-chat/${thread}`),
+      params: { thread },
+    });
+    await readDurableStreamResponse(live, () => {});
+    expect(model.aborted).toBe(false);
+    expect(() => turnStore.prepare("SELECT 1")).not.toThrow();
+    // Physical shutdown stops the model and joins cleanup before close resolves.
+    await app.close();
+    expect(model.aborted).toBe(true);
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();
     }
-    expect(aborted).toBe(true);
-    const reopened = await handlers.GET({
-      request: new Request("http://localhost/api/card-chat/interruption"),
-      params: { thread: "interruption" },
-    });
-    const events: ChatRunEvent[] = [];
-    await readDurableStreamResponse(reopened, (item) => {
-      events.push(item as ChatRunEvent);
-    });
-    const finished = events.find((event) => event.type === "finished");
-    if (!finished || finished.type !== "finished") {
-      throw new Error("Expected finished event");
+    expect(await reopenedStatus()).toBe("running");
+  });
+
+  it(`${runtime.name}: a caller-owned (CLI) turn stops with its scope without logically cancelling it`, async () => {
+    const { app, connections, model, reopenedStatus } = blockingApp();
+    const run = app.createRun(thread, message);
+    const owner = runtime.start(() => run.run());
+    onTestFinished(() => owner.cancel());
+    await runtime.start(function* () {
+      const events = yield* run.events();
+      while (true) {
+        const event = yield* events.next();
+        if (event.done) {
+          throw new Error("Expected streamed text");
+        }
+        if (event.value.type === "text-delta") {
+          return;
+        }
+      }
+    }).result;
+    expect(model.aborted).toBe(false);
+    // Exiting the owning scope stops advancement and joins cleanup.
+    await owner.cancel();
+    expect(model.aborted).toBe(true);
+    for (const db of connections) {
+      expect(() => db.prepare("SELECT 1")).toThrow();
     }
-    const view = finished.view;
-    expect(view.turns).toHaveLength(1);
-    expect(view.turns[0].status).toBe("running");
+    await expect(owner.result).rejects.toThrow();
+    expect(await reopenedStatus()).toBe("running");
   });
 });

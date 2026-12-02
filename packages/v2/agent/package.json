@@ -24,6 +24,14 @@
       "types": "./dist/worker.d.ts",
       "import": "./dist/worker.js"
     },
+    "./infrastructure": {
+      "development": {
+        "types": "./src/infrastructure.ts",
+        "import": "./src/infrastructure.ts"
+      },
+      "types": "./dist/infrastructure.d.ts",
+      "import": "./dist/infrastructure.js"
+    },
     "./node": {
       "development": {
         "types": "./src/node.ts",
@@ -40,15 +48,17 @@
     "format:check": "cd ../../.. && oxfmt packages/v2/agent --check"
   },
   "dependencies": {
+    "@noble/hashes": "^2.2.0",
     "@standard-durability/core": "workspace:*",
+    "@standard-schema/spec": "catalog:",
     "@sweatpan.ts/chat": "workspace:*",
-    "@sweatpan.ts/chat-host": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/durable": "workspace:*",
     "@sweatpan.ts/durable-streams": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/execution-worker": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
+    "@sweatpan.ts/providers": "workspace:*",
     "@sweatpan.ts/providers-pi-ai": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
     "@sweatpan.ts/runtime-effection": "workspace:*",

@@ -1,4 +1,4 @@
-import { defineChatProgram, createChatToolBinding } from "@sweatpan.ts/chat-host";
+import { defineChatProgram, createChatToolBinding } from "@sweatpan.ts/agent";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
 import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";

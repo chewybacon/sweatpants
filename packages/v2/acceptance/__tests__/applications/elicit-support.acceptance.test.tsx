@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Work } from "@standard-durability/core";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
-import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/chat-host";
+import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import { type ToolInteraction } from "@sweatpan.ts/tools";

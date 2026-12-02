@@ -410,34 +410,96 @@ export interface ToolSessionOptions<I, O, R, Y> {
   readonly recovery?: ToolRecoveryFactory<Y>;
 }
 
-/** Detached observation: no connection-bound history readers escape a command. */
-export type ToolApplicationSnapshot<R> = JournalSnapshot<R, CapabilityRequest, unknown> & {
+/** Detached question record for one declared elicitation in a tool execution.
+ * Sequence is stable across acceptance; capability requests are never included. */
+export type ToolQuestionRecord = {
+  readonly sequence: number;
+  readonly effect: string;
+  readonly input: unknown;
+} & (
+  | { readonly state: "answered"; readonly outcome: Outcome<unknown, unknown> }
+  | { readonly state: "failed"; readonly error: string }
+  | { readonly state: "waiting" }
+  | { readonly state: "blocked" }
+  | { readonly state: "cancelled" }
+);
+
+/** Detached observation: no connection-bound history readers escape a command.
+ * `interaction` carries the exact grant for the current wait; `questions` lists
+ * the tool's declared elicitations in journal order. */
+export type ToolHostSnapshot<R> = JournalSnapshot<R, CapabilityRequest, unknown> & {
   readonly interaction?: InteractionRegistration;
+  readonly questions: readonly ToolQuestionRecord[];
 };
 
-export interface ToolApplicationMethods<I, R, Y> {
-  start(execution: string, input: I): Operation<HostedResult<R, CapabilityRequest>, Y>;
-  run(execution: string): Operation<HostedResult<R, CapabilityRequest>, Y>;
-  read(execution: string): Operation<ToolApplicationSnapshot<R>, Y>;
-  answer(
+/** Storage port for a tool host. `open` runs inside each command's scope and must
+ * register connection cleanup there, including after partial acquisition. */
+export interface ToolStorage<Y> {
+  /** Request equality used by replay; must agree with the storage codec. */
+  readonly matches: (actual: CapabilityRequest, accepted: CapabilityRequest) => boolean;
+  /** Results are untyped at storage; the verified program pins their type. */
+  open(
+    execution: string,
+    program: string,
+  ): Operation<OwnedJournal<unknown, CapabilityRequest, unknown, string, unknown, Y>, Y>;
+}
+
+/** Commands over any tool the caller passes. Each opens storage in its own scope.
+ * `invoke` admits then advances; `answer` only accepts; `run` advances; `read` observes. */
+export interface ToolHostMethods<Y> {
+  invoke<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
+    execution: string,
+    input: StandardSchemaV1.InferInput<S>,
+  ): Operation<HostedResult<R, CapabilityRequest>, Y>;
+  run<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
+    execution: string,
+  ): Operation<HostedResult<R, CapabilityRequest>, Y>;
+  /** Never acquires a Guest or runs `configure`. */
+  read<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
+    execution: string,
+  ): Operation<ToolHostSnapshot<R>, Y>;
+  answer<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
     execution: string,
     grant: ResolutionGrant,
     outcome: Outcome<unknown, unknown>,
   ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
 }
 
-/** Stateless application recipe. Each command owns an inherited child scope.
- * Storage acquisition registers cleanup there. No implicit task, HTTP protocol,
- * global resource owner, authentication or background advancement. */
-export interface ToolApplicationOptions<I, O, R, Y> extends Omit<
-  ToolSessionOptions<I, O, R, Y>,
-  "journal" | "child"
-> {
+/** Host configuration: storage plus the effect implementations and policy applied
+ * to every tool it runs. No implicit task, HTTP protocol, global resource owner,
+ * authentication or background advancement. Installing a handler grants nothing:
+ * each tool's declarations still gate which effects it may request. */
+export interface ToolHostOptions<Y> {
   readonly name: string;
-  open(
-    execution: string,
-  ): Operation<OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>, Y>;
-  /** Runs for every command, including reads and answers. Use caller-owned contexts
-   * for transient identity; persisted input, not request context, drives replay. */
-  configure?(session: ToolSession<I, O, R, Y>): Operation<void, Y>;
+  readonly storage: ToolStorage<Y>;
+  readonly placement?: GuestPlacement<Y>;
+  /** Defaults to local replay. May select compatible placement and checkpoints. */
+  readonly recovery?: ToolRecoveryFactory<Y>;
+  /** Installs effects and policy on each command's session, after required wiring.
+   * Runs for invoke, run and answer. Use caller-owned contexts for transient identity. */
+  configure?(session: ToolSession<unknown, unknown, unknown, Y>): Operation<void, Y>;
 }

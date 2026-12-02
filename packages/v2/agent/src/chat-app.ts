@@ -1,15 +1,18 @@
 import { defineChatAppProgram } from "./chat-program.ts";
 import type { ChatSampling } from "@sweatpan.ts/chat";
-import { createChatConversation, createChatRun } from "@sweatpan.ts/chat-host";
+import { createChatConversation } from "./chat-conversation.ts";
+import { createChatRun } from "./chat-run.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { defineAgent } from "./define-agent.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
-import { createChatHttpHandlers } from "./http-handlers.ts";
+import { createChatHttpServer } from "./http-handlers.ts";
 import type { ChatApp, ChatAppConfig } from "./contracts.ts";
 
-/** Assemble request-owned chat execution. Setup runs in the command scope; store
- * cleanup must be registered by openStore. Reads never acquire sampling or a Guest.
- * Route authorization remains the caller's responsibility. */
+/** Assemble chat execution with two owners. `handlers` run commands in the app's
+ * server scope until `close`; `createRun` runs one in the caller's scope (for example
+ * a CLI). Setup runs in the command scope; store cleanup must be registered by
+ * openStore. Reads never acquire sampling or a Guest. Route authorization remains
+ * the caller's responsibility. */
 export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>): ChatApp<Y> {
   const agent = defineAgent({ tools: config.tools });
   const contracts = [...collectAuthoredTools(config.tools).values()];
@@ -80,9 +83,6 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
       },
     });
   };
-  return {
-    program,
-    createRun,
-    handlers: createChatHttpHandlers(runtime, { createRun }, config.projectEvents),
-  };
+  const server = createChatHttpServer(runtime, { createRun }, config.projectEvents);
+  return { program, createRun, handlers: server.handlers, close: () => server.close() };
 }

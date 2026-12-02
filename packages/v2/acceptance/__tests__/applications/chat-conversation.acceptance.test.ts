@@ -4,13 +4,10 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 import { createRecovery } from "@sweatpan.ts/durable";
-import {
-  createChatConversation,
-  defineChatProgram,
-  type ChatConversationStore,
-} from "@sweatpan.ts/chat-host";
+import { createChatConversation, defineChatProgram } from "@sweatpan.ts/agent";
 import {
   singleSampleStream,
+  type ChatConversationStore,
   type ChatHistoryMessage,
   type ChatLoopResult,
 } from "@sweatpan.ts/chat";

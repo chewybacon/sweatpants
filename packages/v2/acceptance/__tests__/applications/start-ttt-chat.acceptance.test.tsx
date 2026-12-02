@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +20,9 @@ import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { Chat } from "../../../../../apps/yo-chat-v2/src/chat/Chat.tsx";
 import { playTttContract } from "../../../../../apps/yo-chat-v2/src/ttt/contracts.ts";
 import { pickMove, playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
+import { plainChat } from "../../../../../apps/yo-chat-v2/src/server/plain-chat.ts";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 // TC-007 compile-time inference check (REQ-009): definePlugin infers board input, response, and result from playTtt
@@ -240,5 +243,121 @@ forEachRuntime((runtime) => {
     await ui.findByText("X wins!");
     await ui.findByText("X wins. Thanks for playing!");
     expect(requests).toHaveLength(3);
+  });
+});
+
+forEachRuntime((runtime) => {
+  it(`${runtime.name}: after the winning move is accepted, the server finishes the turn without a reader`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), "ttt-server-owner-"));
+    const connections: DatabaseSync[] = [];
+    const asked = createLatch<void>();
+    const reply = createLatch<void>();
+    const finished = createLatch<void>();
+    const winningMove = { position: 2 };
+    const { requests, baseUrl } = await responsesServer(
+      { tool: "play_ttt" },
+      { parts: [{ type: "text", chunks: [{ delta: "X wins.", wait: reply.promise }] }] },
+    );
+    const app = createAcceptanceChatApp(
+      runtime,
+      {
+        ...plainChat,
+        *configureConversation(conversation) {
+          yield* conversation.around({
+            *answer([input], next) {
+              yield* next(input);
+              if (isDeepStrictEqual(input.value, winningMove)) {
+                finished.resolve();
+              }
+            },
+          });
+        },
+      },
+      () => {
+        const db = new DatabaseSync(join(directory, "chat.sqlite"));
+        connections.push(db);
+        return db;
+      },
+      async () => {
+        const { model, provider } = await createPiAiCatalogProvider(
+          runtime,
+          "openai/gpt-4o-mini",
+          baseUrl,
+        );
+        const sampling = createProviderChatSampling(model, provider);
+        return {
+          stream(request) {
+            // A tool result in the model input means the final move was accepted.
+            if (request.history.some((message) => message.role === "tool")) {
+              asked.resolve();
+            }
+            return sampling.stream(request);
+          },
+        };
+      },
+    );
+    onTestFinished(async () => {
+      reply.resolve();
+      await app.close();
+      for (const db of connections) {
+        expect(() => db.prepare("SELECT 1")).toThrow();
+      }
+      rmSync(directory, { recursive: true, force: true });
+    });
+    const thread = "server-owned";
+    const post = (command: ChatCommand, signal?: AbortSignal) =>
+      app.handlers.POST({
+        request: new Request(`http://localhost/api/chat/${thread}`, {
+          method: "POST",
+          body: JSON.stringify(command),
+          signal,
+        }),
+        params: { thread },
+      });
+    async function view(response: Promise<Response>) {
+      const events: ChatRunEvent[] = [];
+      await readDurableStreamResponse(await response, (item) => {
+        events.push(item as ChatRunEvent);
+      });
+      const last = events.at(-1);
+      if (last?.type !== "finished") {
+        throw new Error("Expected finished event");
+      }
+      return chatView.parse(last.view);
+    }
+    function answer(state: Awaited<ReturnType<typeof view>>, value: unknown): ChatCommand {
+      for (const question of iterateChatPartQuestions(state.turns[0].messages[0].parts)) {
+        if (question.state === "open") {
+          const { root, execution, grant } = question;
+          return { type: "answer", root, execution, grant, value };
+        }
+      }
+      throw new Error("Expected an open board");
+    }
+    let state = await view(
+      post({ type: "message", command: crypto.randomUUID(), prompt: "Play", after: null }),
+    );
+    for (const position of [0, 3, 1, 4]) {
+      state = await view(post(answer(state, { position })));
+    }
+    const disconnect = new AbortController();
+    const response = await post(answer(state, winningMove), disconnect.signal);
+    expect(response.status).toBe(200);
+    await asked.promise;
+    // The reader leaves after acceptance, while the model reply is still held.
+    disconnect.abort();
+    await expect(response.arrayBuffer()).rejects.toThrow();
+    reply.resolve();
+    await finished.promise;
+    expect(requests).toHaveLength(2);
+    const reopened = await view(
+      app.handlers.GET({
+        request: new Request(`http://localhost/api/chat/${thread}`),
+        params: { thread },
+      }),
+    );
+    expect(reopened.turns[0]).toMatchObject({ status: "completed" });
+    expect(reopened.turns[0].messages.at(-1)?.parts).toEqual([{ type: "text", text: "X wins." }]);
+    expect(requests).toHaveLength(2);
   });
 });

@@ -16,18 +16,20 @@ import { pickCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts"
 import { CardPicker } from "../../../../../apps/yo-chat-v2/src/cards/CardPicker.tsx";
 import { cardUI } from "../../../../../apps/yo-chat-v2/src/cards/card-ui.tsx";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";
-import { cardApplicationOptions } from "../../../../../apps/yo-chat-v2/src/server/pick-card.ts";
 import {
   pickCardContract,
   type PlayingCard,
 } from "../../../../../apps/yo-chat-v2/src/cards/contracts.ts";
 import { drawCards, chooseCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
+import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
+import { createToolHost } from "@sweatpan.ts/tools";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
-// Deterministic external deck capability, installed through the same public host boundary.
+// Deterministic external deck capability, installed at the same host composition site.
 function createCardHandlers<Y>(runtime: Runtime<Y>, open: () => DatabaseSync) {
-  return createStandaloneHandlers(runtime, pickCard, {
-    ...cardApplicationOptions(runtime, open),
+  const host = createToolHost(runtime, {
+    name: "cards",
+    storage: sqliteToolStorage(runtime, open),
     *configure({ effects }) {
       yield* effects.install(drawCards, function* (count) {
         return {
@@ -41,6 +43,7 @@ function createCardHandlers<Y>(runtime: Runtime<Y>, open: () => DatabaseSync) {
       });
     },
   });
+  return createStandaloneHandlers(runtime, host, pickCard);
 }
 import { forEachRuntime } from "../runtime/assembly.ts";
 

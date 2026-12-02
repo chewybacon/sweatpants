@@ -20,70 +20,85 @@ const investigate = defineTool("investigate")
 ## Choose the host composition
 
 For tools participating in chat, register them with `createChatToolBinding` in a
-`defineChatProgram` binding (`@sweatpan.ts/chat-host`). The conversation host owns
+`defineChatProgram` binding (`@sweatpan.ts/agent`). The conversation host owns
 child journals and advancement. Install each tool's capabilities and middleware in
 that binding's scoped `configure`; register its frontend UI separately. See the
 [card-chat integration](../../../apps/yo-chat-v2/README.md#start-with-the-conversation).
 There is no separate tool application to construct for each chat participant.
 
-For an independently callable tool, use `createToolApplication`: a durable RPC-style
-composition that accepts input, can wait for participant answers, and eventually
-returns the tool's inferred result. It owns per-command assembly around an execution
-ID, without requiring a conversation or model. The
+For an independently callable tool, configure one host with `createToolHost`: storage
+plus the effect implementations its tools need. It invokes any tool you pass, can wait
+for participant answers, and eventually returns the tool's inferred result. No model,
+conversation, HTTP server or UI is involved. The
 [standalone picker](../../../apps/yo-chat-v2/README.md#standalone-picker-durable-rpc)
-demonstrates this path.
+and the `direct-game` acceptance journey demonstrate this path.
 
-## Standalone tool application
+## Direct invocation with a configured host
 
-`createToolApplication` assembles an authored tool into scoped `start`, `run`, `read`
-and `answer` commands. It supplies local replay by default. Storage and compatible
-placement remain explicit adapters; constructing the application starts no work.
+`createToolHost(runtime, { name, storage, configure })` returns an ordinary scoped `Api`
+with `invoke`, `answer`, `run` and `read` commands. Each takes the tool and an execution
+ID. Construction opens nothing and starts no work.
 
 ```ts
-const app = createToolApplication(runtime, investigate, {
+const tools = createToolHost(runtime, {
   name: "investigations",
-  matches: equalRequests,
-  open: openJournal, // execution ID -> journal; register connection cleanup in this scope
-  // recovery: selectedRecovery, // optional placement/checkpoint assembly
+  storage: sqliteToolStorage(runtime, () => new DatabaseSync(path)), // or any ToolStorage
+  // recovery: selectedRecovery, placement: selectedPlacement,
   *configure({ effects, acquisition, recovery, host }) {
     yield* effects.install(readFile, readFileHandler);
     yield* acquisition.around(traceAcquisition);
     yield* recovery.execution.around(traceAdvancement);
     yield* host.around(continuationBudget);
   },
-});
+}).operations;
 
 // These operations inherit caller-installed ports, contexts and middleware.
-const report = yield * app.operations.start(executionId, { path: "report.txt" });
-const snapshot = yield * app.operations.read(executionId);
-const receipt = yield * app.operations.answer(executionId, grant, outcome);
-// Acceptance and advancement are deliberately separate, so a lost response can
-// retry acceptance without changing the command. Run repairs interrupted advancement.
-yield * app.operations.run(executionId);
+function* review(executionId: string) {
+  yield* tools.invoke(investigate, executionId, { path: "report.txt" });
+  const snapshot = yield* tools.read(investigate, executionId); // any later caller, same store
+  if (snapshot.interaction?.state === "waiting") {
+    yield* tools.answer(investigate, executionId, snapshot.interaction.grant, outcome);
+    // Acceptance and advancement are separate: a lost response can retry the identical
+    // answer, and run repairs interrupted advancement without another answer.
+    return yield* tools.run(investigate, executionId);
+  }
+}
 ```
 
-`start` validates and pins normalized input before advancement; `run` recovers the
+`invoke` validates and pins normalized input before advancement; `run` recovers the
 persisted input without repeating schema transforms. This includes admission pinned by
 trusted lower-level journal code; that caller owns normalization. `run` repairs the gap
 between admission and first advancement, not just previously started Guests.
-`read` returns detached snapshot data, including the current interaction, without acquiring
-a Guest. It omits connection-bound `history.at/read` methods; use a separately owned
-journal scope for history access. `answer` validates against the original elicitation declaration and accepts
-through the existing journal authority, without advancing. Results and input types stay
-inferred; the grant-based answer envelope is validated at runtime against its stored
-request. Concurrent writes retain existing journal conflict and duplicate-receipt rules.
+`answer` validates against the original elicitation declaration and accepts through the
+existing journal authority, without advancing. The grant must match the execution's
+current registered wait: another execution's grant, a presentation key or a read position
+is not authority. Results and input types stay inferred from the tool argument; the answer
+envelope is validated at runtime against its stored request. Concurrent writes retain
+existing journal conflict and duplicate-receipt rules.
 
-The application itself is an ordinary `Api`: `around` and `install` operate on its
-commands. Each command opens a journal inside an inherited child scope, checks its
-execution/program identity, and uses `createToolSession`. The opener owns connection
-acquisition and must register cleanup in that scope, including partial acquisition.
-`configure` installs policy on the exact session instances used by that command,
-after required admission, retention and default elicitation routing. It runs on reads
-and answers too; keep installations lazy and do not invoke session commands recursively.
-Default elicits park; `installElicitHandlers` can override them with server handlers.
-Configuration failure, command failure and interruption unwind owned resources. A broken
-configuration can therefore make reads unavailable too. Storage opens per command;
-a convenience operation that starts then reads performs two independently owned opens.
+`read` returns a detached `ToolHostSnapshot`: journal status, the current `interaction`
+(with its exact grant) and `questions`, the tool's declared elicitations in journal order
+(answered, failed, waiting, blocked or cancelled). Capability requests are not listed.
+It neither acquires a Guest nor runs `configure`, so callers never scan journal entries
+and a broken configuration does not hide state. Connection-bound history readers do not
+escape the command.
+
+`ToolStorage` is the storage port: `matches` (request equality agreeing with the codec)
+and `open(execution, program)`, which returns that execution's journal and must register
+connection cleanup in the calling command scope, including after partial acquisition.
+Storage is untyped; the host verifies execution and program identity before any work.
+`sqliteToolStorage` from `@sweatpan.ts/storage-sqlite/node` opens a fresh Node SQLite
+connection per command.
+
+Each command opens storage inside an inherited child scope and uses `createToolSession`.
+`configure` installs effects and policy on the exact session instances used by
+`invoke`, `answer` and `run`, after required admission, retention and default
+elicitation routing. Keep installations lazy and do not invoke session commands
+recursively. Installing a handler grants nothing: each tool's declarations still gate
+which effects it may request. Default elicits park; `installElicitHandlers` can override
+them with server handlers. Configuration failure, command failure and interruption unwind
+owned resources. Storage opens per command; invoking then reading performs two
+independently owned opens.
 
 There is no hidden `runtime.start`, global application scope, HTTP router, authorization
 or scheduler. A framework adapter owns its native task and request signal. Applications
@@ -103,13 +118,16 @@ of root admission. Child input must not be admitted again through `start`.
 Placement factories must preserve pinned program and exchange semantics. Local scoped
 installations do not cross a worker transport automatically. Remote bootstrap, grants,
 codecs and checkpoint compatibility remain the adapter's responsibility; wrapping Guest
-identity also requires preserving its checkpoint adapter. This application default is
+identity also requires preserving its checkpoint adapter. This host default is
 native TypeScript, not an automatic compiler or sandbox selector.
 
 The `tool-application` acceptance journey runs on Effect and Effection with local and
 serialized-local placement. It checks inherited/overridden ports, acquisition/effect/Guest
-middleware, normalized-input recovery, accepted-work replay and scope cleanup. The actual
-Start `pick_card` handler adds SQLite connection disposal and duplicate-answer evidence.
+middleware, normalized-input recovery, accepted-work replay and scope cleanup. The
+`direct-game` journey invokes the real `playTtt` against SQLite: foreign and forged grants
+reject, an accepted move survives reopen and resumes without resubmission, and a stale
+grant cannot answer the successor. The actual Start `pick_card` handler adds connection
+disposal and duplicate-answer evidence.
 These do not establish remote deployment or process-crash guarantees.
 
 ## Lower-level composition
@@ -467,11 +485,10 @@ frontend session replacement and multi-tab ownership policy.
 ## HTTP and presentation belong to the adapter
 
 The tools package does not select HTTP verbs, serialization, browser storage or UI
-history. `createToolApplication.read()` returns a detached execution snapshot; it
-neither scans question history nor acquires a Guest. For history, use an explicitly
-owned journal/presentation-reader scope and project only what the application intends to publish.
+policy. The host's `read` supplies detached question records; an adapter chooses which
+of them to publish.
 
 The [standalone example](../../../apps/yo-chat-v2/README.md#standalone-picker-durable-rpc)
-assembles Start handlers around the shared commands. Its local adapter chooses
-answer-then-advance behavior and builds detached question history inside its connection
-scope. Its JSON envelopes are example policy, not a public tool wire protocol.
+assembles Start handlers around a configured host. Its local adapter chooses
+answer-then-advance behavior and publishes the host's question records. Its JSON
+envelopes are example policy, not a public tool wire protocol.

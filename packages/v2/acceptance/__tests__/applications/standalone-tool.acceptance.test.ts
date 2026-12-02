@@ -1,14 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
-import { isDeepStrictEqual } from "node:util";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
-import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
-import { defineToolContract, projectToolContract } from "@sweatpan.ts/tools";
+import { defineEffect } from "@sweatpan.ts/core";
+import { createToolHost, defineToolContract, projectToolContract } from "@sweatpan.ts/tools";
 import { definePlugin } from "@sweatpan.tsx/chat";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";
-import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
-import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
+import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {
@@ -67,34 +68,18 @@ forEachRuntime((runtime) => {
         expectTypeOf(value).toEqualTypeOf<{ amount: number; confirmed: boolean }>();
         return null;
       });
-    const db = new DatabaseSync(":memory:");
-    onTestFinished(() => db.close());
+    const directory = mkdtempSync(join(tmpdir(), "standalone-tool-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const path = join(directory, "tools.sqlite");
     let configurations = 0;
-    const handlers = createStandaloneHandlers(runtime, tool, {
+    const host = createToolHost(runtime, {
       name: "sequence",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(path)),
       *configure() {
         configurations++;
       },
-      matches: isDeepStrictEqual,
-      *open(execution) {
-        return createSqliteJournalStore<
-          { amount: number; confirmed: boolean },
-          CapabilityRequest,
-          unknown,
-          string
-        >({
-          id: execution,
-          program: tool.id,
-          equals: isDeepStrictEqual,
-          connection: createNodeSqliteConnection(db),
-          serialization: {
-            *resolve() {
-              return v8Serializer;
-            },
-          },
-        }).open();
-      },
     });
+    const handlers = createStandaloneHandlers(runtime, host, tool);
     const requests: { method: string; body: unknown }[] = [];
     const receipts: { receipt: string; duplicate: boolean }[] = [];
     let corrupt = true;

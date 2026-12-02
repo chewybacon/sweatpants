@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, expectTypeOf, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
-import { createChatApp, createChatHttpHandlers } from "@sweatpan.ts/agent";
-import { createNodeChatApp } from "@sweatpan.ts/agent/node";
+import { createChatApp, createChatHttpServer, createChatRun } from "@sweatpan.ts/agent";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import {
   formatDurableStreamControlEvent,
   formatDurableStreamDataEvent,
@@ -20,7 +20,6 @@ import {
 } from "@sweatpan.ts/chat-client";
 import { createProviderChatSampling, drainSample, singleSampleStream } from "@sweatpan.ts/chat";
 import { defineEffect } from "@sweatpan.ts/core";
-import { createChatRun } from "@sweatpan.ts/chat-host";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { createBufferedSignal, type Runtime } from "@sweatpan.ts/runtime";
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
@@ -86,14 +85,14 @@ it("TC-001: multi-sample text/tool/text ordering, completed null result, snapsho
   vi.stubEnv("OPENAI_BASE_URL", server.baseUrl);
   const dir = await mkdtemp(join(tmpdir(), "fold-tc001-"));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const framework = configureFramework({ database: join(dir, "chat.sqlite") });
   const config = {
     id: "fold/tc001/1",
     system: "System instructions stay private",
     model: "openai/gpt-4o-mini",
-    database: join(dir, "chat.sqlite"),
     tools: [lookup],
   };
-  let app = createNodeChatApp(config);
+  let app = createNodeChatApp(framework, config);
   const { storage } = memoryStorage();
   const connect = () =>
     createHttpChatClient(
@@ -156,7 +155,7 @@ it("TC-001: multi-sample text/tool/text ordering, completed null result, snapsho
 
   client.disconnect();
   // Reopen with invalid model to prove zero provider calls on cold reopen (REQ-002, REQ-011)
-  app = createNodeChatApp({ ...config, model: "invalid/unknown" });
+  app = createNodeChatApp(framework, { ...config, model: "invalid/unknown" });
   const reopened = connect();
   onTestFinished(() => reopened.disconnect());
   await reopened.connect();
@@ -186,7 +185,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
     // 1. Pre-acquisition (pending) and cancelled states via valid wire view through real SSE + decoder
     let mode: "pending" | "cancelled" = "pending";
-    const syntheticHandlers = createChatHttpHandlers(runtime, {
+    const { handlers: syntheticHandlers } = createChatHttpServer(runtime, {
       createRun(thread, command) {
         return createChatRun(runtime, {
           thread,
@@ -1044,7 +1043,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
   // Extra REQ-007 check: mid-stream recorded view covers only its sample and preserves an uncovered second sample's preview
   it(`${runtime.name}: TC-004b mid-stream recorded view replaces covered preview without erasing an uncovered preview`, async () => {
-    const handlers = createChatHttpHandlers(runtime, {
+    const { handlers } = createChatHttpServer(runtime, {
       createRun(thread) {
         const frames = createBufferedSignal<unknown, void, Y>(runtime);
         return {

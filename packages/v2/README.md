@@ -148,7 +148,6 @@ Root `pnpm land` runs this suite under its own coverage identity
 | `agent`                                 | `@sweatpan.ts/agent`                                 |
 | `chat`                                  | `@sweatpan.ts/chat`                                  |
 | `chat-client`                           | `@sweatpan.ts/chat-client`                           |
-| `chat-host`                             | `@sweatpan.ts/chat-host`                             |
 | `codemode`                              | `@sweatpan.ts/codemode`                              |
 | `codemode-runtime`                      | `@sweatpan.ts/codemode-runtime`                      |
 | `codemode-runtime-lua`                  | `@sweatpan.ts/codemode-runtime-lua`                  |
@@ -163,9 +162,9 @@ Root `pnpm land` runs this suite under its own coverage identity
 | `deployment-cloudflare`                 | `@sweatpan.ts/deployment-cloudflare`                 |
 | `deployment-agentcore`                  | `@sweatpan.ts/deployment-agentcore`                  |
 | `deployment-lambda`                     | `@sweatpan.ts/deployment-lambda`                     |
-| `ag-ui`                                 | `@sweatpan.ts/ag-ui`                                 |
+| `protocol-ag-ui`                        | `@sweatpan.ts/protocol-ag-ui`                        |
 | `durable-streams`                       | `@sweatpan.ts/durable-streams`                       |
-| `protocols-mcp`                         | `@sweatpan.ts/protocols-mcp`                         |
+| `protocol-mcp`                          | `@sweatpan.ts/protocol-mcp`                          |
 | `storage`                               | `@sweatpan.ts/storage`                               |
 | `storage-memory`                        | `@sweatpan.ts/storage-memory`                        |
 | `storage-sqlite`                        | `@sweatpan.ts/storage-sqlite`                        |

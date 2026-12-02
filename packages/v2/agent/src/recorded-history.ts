@@ -1,11 +1,11 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { encodeRecordedValue } from "./value.ts";
+import { encodeRecordedValue } from "./recorded-value.ts";
 import { readAcceptedHistoryPage, type AcceptedHistoryCursor } from "@sweatpan.ts/durable";
 import type { Operation } from "@standard-durability/core";
 import type { ChatHistoryMessage, ChatLoopRequest } from "@sweatpan.ts/chat";
 import type { ChatToolDefinition } from "@sweatpan.ts/providers";
-import { decodeRecordedChatEntry } from "./protocol.ts";
+import { decodeRecordedChatEntry } from "./recorded-protocol.ts";
 import type { HistoryFingerprint, RecordedHistory, RecordedHistoryOptions } from "./types.ts";
 import type { RecordedChatRequest } from "./types.ts";
 

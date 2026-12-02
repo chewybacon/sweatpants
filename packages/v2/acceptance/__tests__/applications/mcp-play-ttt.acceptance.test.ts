@@ -1,0 +1,322 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
+import {
+  Client,
+  ProtocolError,
+  StreamableHTTPClientTransport,
+  isInputRequiredResult,
+  type CallToolResult,
+  type ElicitRequest,
+  type InputRequiredResult,
+} from "@modelcontextprotocol/client";
+import { defineEffect } from "@sweatpan.ts/core";
+import { createMcpApp, type McpApp } from "@sweatpan.ts/protocol-mcp";
+import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
+import { responsesServer } from "../../examples/openai-responses-server.ts";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
+import { createToolHost, defineToolContract } from "@sweatpan.ts/tools";
+import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
+import { forEachRuntime } from "../runtime/assembly.ts";
+
+type Board = readonly ("X" | "O" | null)[];
+interface Seen {
+  readonly execution: string;
+  readonly board: Board;
+  readonly seat: "X" | "O";
+}
+
+const elicitation = z.object({
+  execution: z.string(),
+  key: z.literal("pickMove"),
+  context: z.object({ board: z.array(z.enum(["X", "O"]).nullable()), seat: z.enum(["X", "O"]) }),
+});
+
+function seen(params: ElicitRequest["params"]): Seen {
+  const { execution, context } = elicitation.parse(params._meta?.["sweatpan.ts/elicitation"]);
+  return { execution, ...context };
+}
+
+function connect(app: () => McpApp, options: { autoFulfill: boolean; clientId?: string }) {
+  const client = new Client(
+    { name: "ttt-peer", version: "1.0.0" },
+    {
+      capabilities: { elicitation: { form: {} } },
+      versionNegotiation: { mode: { pin: "2026-07-28" } },
+      inputRequired: { autoFulfill: options.autoFulfill },
+    },
+  );
+  // Real client transport and wire encoding; only the socket is replaced by the app's fetch.
+  // The serving route owns authentication and passes the verified principal through.
+  const authInfo = options.clientId
+    ? { token: options.clientId, clientId: options.clientId, scopes: [] }
+    : undefined;
+  const transport = new StreamableHTTPClientTransport(new URL("http://mcp.test/mcp"), {
+    fetch: (url, init) => app().fetch(new Request(url, init), { authInfo }),
+  });
+  return { client, transport };
+}
+
+function marks(board: Board, seat: "X" | "O") {
+  return board.filter((square) => square === seat).length;
+}
+
+it("shares framework bindings between agent and MCP without sharing exposure lists", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "shared-framework-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const lookup = defineEffect({
+    key: "fixture/lookup/1",
+    context: z.object({}),
+    response: z.string(),
+  });
+  const inspect = defineToolContract({
+    id: "fixture/inspect/1",
+    name: "inspect_value",
+    parameters: z.object({}),
+    result: z.string(),
+  })
+    .withCapabilities({ lookup })
+    .execute(function* (_, ctx) {
+      return yield* ctx.call.lookup({});
+    });
+  const framework = configureFramework({
+    database: join(dir, "shared.sqlite"),
+    *effects({ effects }) {
+      yield* effects.install(lookup, function* () {
+        return { ok: true, value: "bound-at-deployment" };
+      });
+    },
+  });
+  const peer = await responsesServer({ tool: "inspect_value" }, { text: ["Done"] });
+  vi.stubEnv("OPENAI_BASE_URL", peer.baseUrl);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const agent = createNodeChatApp(framework, {
+    id: "shared-agent/1",
+    system: "Inspect.",
+    model: "openai/gpt-4o-mini",
+    tools: [inspect, playTtt],
+  });
+  const mcp = createMcpApp(framework, {
+    name: "inspection",
+    version: "1",
+    secret: "shared-framework-acceptance-signing-secret",
+    tools: [inspect],
+  });
+  onTestFinished(() => agent.close());
+  onTestFinished(() => mcp.close());
+  const { client, transport } = connect(() => mcp, { autoFulfill: true });
+  await client.connect(transport);
+  onTestFinished(() => client.close());
+  expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["inspect_value"]);
+  expect((await client.callTool({ name: "inspect_value", arguments: {} })).content).toEqual([
+    { type: "text", text: JSON.stringify("bound-at-deployment") },
+  ]);
+  await framework.runtime.start(() =>
+    agent
+      .createRun("one", {
+        type: "message",
+        command: crypto.randomUUID(),
+        after: null,
+        prompt: "Inspect",
+      })
+      .run(),
+  ).result;
+  expect(peer.requests[0].tools).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "play_ttt" }),
+      expect.objectContaining({ name: "inspect_value" }),
+    ]),
+  );
+  expect(JSON.stringify(peer.requests[1].input)).toContain("bound-at-deployment");
+});
+
+forEachRuntime((runtime) => {
+  function temporaryDirectory() {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-ttt-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  }
+
+  function assemble(dir: string) {
+    const audit = defineEffect({ key: "test/audit/1", context: z.string(), response: z.null() });
+    const audited: string[] = [];
+    let games = 0;
+    // The same direct-invocation host: storage plus installed effects.
+    const host = createToolHost(runtime, {
+      name: "games",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "games.sqlite"))),
+      // Installed for every command but neither exposed nor declared by playTtt.
+      *configure(session) {
+        yield* session.effects.install(audit, function* (entry) {
+          audited.push(entry);
+          return { ok: true, value: null };
+        });
+      },
+    });
+    const app = createMcpApp(
+      { runtime, host },
+      {
+        name: "yo-ttt",
+        version: "0.1.0",
+        secret: "mcp-ttt-acceptance-request-state-key",
+        tools: [playTtt],
+        createExecutionId: () => `game-${++games}`,
+      },
+    );
+    onTestFinished(() => app.close());
+    return { app, audited, host };
+  }
+
+  it(`${runtime.name}: a real MCP client plays the unchanged playTtt through elicitation`, async () => {
+    const dir = temporaryDirectory();
+    const audit = defineEffect({ key: "test/audit/1", context: z.string(), response: z.null() });
+    const audited: string[] = [];
+    let installed = false;
+    const framework = configureFramework({
+      database: join(dir, "games.sqlite"),
+      *effects({ effects }) {
+        yield* effects.install(audit, function* (entry) {
+          audited.push(entry);
+          return { ok: true, value: null };
+        });
+        installed = true;
+      },
+    });
+    const app = createMcpApp(framework, {
+      name: "yo-ttt",
+      version: "1",
+      secret: "mcp-ttt-acceptance-request-state-key",
+      tools: [playTtt],
+      createExecutionId: () => "game-1",
+    });
+    onTestFinished(() => app.close());
+    const { client, transport } = connect(() => app, { autoFulfill: true });
+    const boards: Seen[] = [];
+    const script = [0, 3, 1, 4, 2];
+    client.setRequestHandler("elicitation/create", (request) => {
+      boards.push(seen(request.params));
+      return { action: "accept", content: { position: script[boards.length - 1] } };
+    });
+    await client.connect(transport);
+    onTestFinished(() => client.close());
+
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(["play_ttt"]);
+    expect(tools[0]).toMatchObject({
+      description: playTtt.description,
+      inputSchema: { type: "object" },
+    });
+    await expect(client.callTool({ name: "test/audit/1", arguments: {} })).rejects.toThrow();
+
+    const result = await client.callTool({ name: "play_ttt", arguments: {} });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({
+      board: ["X", "X", "X", "O", "O", null, null, null, null],
+      winner: "X",
+    });
+    // Every round answered the board it was shown; each successor has exactly one more mark.
+    expect(boards.map(({ seat }) => seat)).toEqual(["X", "O", "X", "O", "X"]);
+    expect(new Set(boards.map(({ execution }) => execution))).toEqual(new Set(["game-1"]));
+    expect(boards[1].board).toEqual(["X", null, null, null, null, null, null, null, null]);
+    boards.forEach(({ board }, round) => {
+      expect(marks(board, "X") + marks(board, "O")).toBe(round);
+    });
+    expect(installed).toBe(true);
+    expect(audited).toEqual([]);
+  });
+
+  it(`${runtime.name}: stale, tampered and repeated MCP replies never add a mark`, async () => {
+    const dir = temporaryDirectory();
+    let { app, host } = assemble(dir);
+    const { client, transport } = connect(() => app, { autoFulfill: false, clientId: "alice" });
+    await client.connect(transport);
+    onTestFinished(() => client.close());
+    const other = connect(() => app, { autoFulfill: false, clientId: "mallory" });
+    await other.client.connect(other.transport);
+    onTestFinished(() => other.client.close());
+    const call = (
+      params: { inputResponses?: Record<string, unknown>; requestState?: string },
+      caller = client,
+    ) =>
+      caller.callTool(
+        { name: "play_ttt", arguments: {}, ...params },
+        { allowInputRequired: true },
+      ) as Promise<CallToolResult | InputRequiredResult>;
+    const pending = (result: CallToolResult | InputRequiredResult) => {
+      if (!isInputRequiredResult(result) || !result.requestState) {
+        throw new Error("Expected input_required");
+      }
+      const request = result.inputRequests?.pickMove as ElicitRequest;
+      return { state: result.requestState, ...seen(request.params) };
+    };
+    const move = (position: number) => ({
+      pickMove: { action: "accept", content: { position } },
+    });
+
+    const first = pending(await call({}));
+    expect(first).toMatchObject({ execution: "game-1", seat: "X" });
+    const second = pending(await call({ requestState: first.state, inputResponses: move(4) }));
+    expect(second).toMatchObject({ execution: "game-1", seat: "O" });
+    expect(second.board).toEqual([null, null, null, null, "X", null, null, null, null]);
+
+    // The first target cannot answer the successor with a different square.
+    expect(await call({ requestState: first.state, inputResponses: move(0) })).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "Conflicting accepted outcome" }],
+    });
+
+    // A signed target names one execution and grant; editing it is refused before delivery.
+    const [version, body, mac] = second.state.split(".");
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    payload.p.execution = "game-2";
+    const forged = [version, Buffer.from(JSON.stringify(payload)).toString("base64url"), mac].join(
+      ".",
+    );
+    const refused = call({ requestState: forged, inputResponses: move(0) });
+    await expect(refused).rejects.toBeInstanceOf(ProtocolError);
+    await expect(refused).rejects.toThrow(/requestState/);
+    // Another principal cannot replay a target issued to this caller.
+    const foreign = call({ requestState: second.state, inputResponses: move(0) }, other.client);
+    await expect(foreign).rejects.toThrow(/requestState/);
+
+    // Retrying the already-accepted reply is idempotent and returns the current turn.
+    const retried = pending(await call({ requestState: first.state, inputResponses: move(4) }));
+    expect(retried.seat).toBe("O");
+    expect(retried.board).toEqual(second.board);
+
+    // An out-of-range reply is rejected by the authored response schema.
+    expect(await call({ requestState: second.state, inputResponses: move(9) })).toMatchObject({
+      isError: true,
+    });
+
+    // Replace the server: the signed target and durable storage are all a retry needs.
+    await app.close();
+    ({ app, host } = assemble(dir));
+    const third = pending(await call({ requestState: second.state, inputResponses: move(0) }));
+    expect(third.seat).toBe("X");
+    expect(third.board).toEqual(["O", null, null, null, "X", null, null, null, null]);
+
+    // Declining is an accepted authored failure, not a transport error; playTtt has no
+    // decline branch, so its ask fails the call. The declined target stays answered.
+    const declined = await call({
+      requestState: third.state,
+      inputResponses: { pickMove: { action: "decline" } },
+    });
+    expect(declined).toMatchObject({ isError: true });
+    const after = await runtime.start(() => host.operations.read(playTtt, "game-1")).result;
+    expect(after.questions.at(-1)).toMatchObject({
+      input: { board: third.board, seat: "X" },
+      state: "answered",
+      outcome: { ok: false, error: { action: "decline" } },
+    });
+    expect(await call({ requestState: third.state, inputResponses: move(8) })).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "Conflicting accepted outcome" }],
+    });
+  });
+});

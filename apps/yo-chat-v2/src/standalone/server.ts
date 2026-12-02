@@ -1,16 +1,13 @@
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+import type { Api } from "@standard-durability/core";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import {
-  createToolApplication,
-  type ToolDefinition,
-  type ToolApplicationOptions,
-} from "@sweatpan.ts/tools";
-import type { StandaloneHttpContext, StandaloneView, QuestionRecord } from "./contracts.ts";
+import type { ToolDefinition, ToolHostMethods } from "@sweatpan.ts/tools";
+import type { StandaloneHttpContext, StandaloneView } from "./contracts.ts";
 import { parseStandaloneAnswer } from "./protocol.ts";
 
-/** Standalone example policy over shared scoped commands and journal readers. The outer route
- * owns authentication. Scoped native interruption is not durable cancellation.
+/** Standalone example policy over a configured tool host. The outer route owns
+ * authentication. Scoped native interruption is not durable cancellation.
  * POST admits {input}; PUT accepts {grant,outcome} then advances; GET never advances. */
 export function createStandaloneHandlers<
   S extends StandardSchemaV1,
@@ -18,98 +15,8 @@ export function createStandaloneHandlers<
   L extends Record<string, EffectDefinition>,
   R,
   Y,
->(
-  runtime: Runtime<Y>,
-  tool: ToolDefinition<S, D, L, R>,
-  options: ToolApplicationOptions<
-    StandardSchemaV1.InferInput<S>,
-    StandardSchemaV1.InferOutput<S>,
-    NoInfer<R>,
-    Y
-  >,
-) {
-  const application = createToolApplication(runtime, tool, options);
-  function observe(execution: string) {
-    return runtime.composition.scoped(function* () {
-      const journal = yield* options.open(execution);
-      if (journal.id !== execution) {
-        throw new Error("Wrong standalone execution");
-      }
-      const { history, ...snapshot } = yield* journal.read();
-      if (snapshot.program !== tool.id) {
-        throw new Error("Wrong standalone program");
-      }
-      const declared = new Set(Object.values(tool.elicits).map((effect) => effect.id));
-      const questions: QuestionRecord[] = [];
-      for (let offset = 0; offset < history.end.position; ) {
-        const page = yield* history.read(offset, 128);
-        if (!page.length) {
-          throw new Error("Incomplete tool question history");
-        }
-        for (const entry of page) {
-          if (!declared.has(entry.request.effect)) {
-            continue;
-          }
-          const base = {
-            sequence: entry.sequence,
-            effect: entry.request.effect,
-            input: entry.request.input,
-          };
-          if (!entry.outcome.ok) {
-            questions.push({ ...base, state: "failed", error: entry.outcome.error });
-          } else {
-            const value = entry.outcome.value;
-            if (!value || typeof value !== "object" || !("ok" in value)) {
-              throw new Error("Invalid accepted tool Outcome");
-            }
-            if (value.ok === true && "value" in value) {
-              questions.push({
-                ...base,
-                state: "answered",
-                outcome: { ok: true, value: value.value },
-              });
-            } else if (value.ok === false && "error" in value) {
-              questions.push({
-                ...base,
-                state: "answered",
-                outcome: { ok: false, error: value.error },
-              });
-            } else {
-              throw new Error("Invalid accepted tool Outcome");
-            }
-          }
-        }
-        offset = page[page.length - 1]!.sequence + 1;
-      }
-      if (
-        snapshot.status === "running" &&
-        snapshot.pending &&
-        declared.has(snapshot.pending.request.effect)
-      ) {
-        questions.push({
-          sequence: snapshot.pending.sequence,
-          ...snapshot.pending.request,
-          state:
-            snapshot.interaction?.state === "waiting"
-              ? "waiting"
-              : snapshot.interaction?.state === "invalidated"
-                ? "cancelled"
-                : "blocked",
-        });
-      } else if (
-        snapshot.cancellation &&
-        declared.has(snapshot.cancellation.request.effect) &&
-        !questions.some((question) => question.sequence === snapshot.cancellation!.position)
-      ) {
-        questions.push({
-          sequence: snapshot.cancellation.position,
-          ...snapshot.cancellation.request,
-          state: "cancelled",
-        });
-      }
-      return { ...snapshot, questions };
-    });
-  }
+>(runtime: Runtime<Y>, host: Api<ToolHostMethods<Y>, Y>, tool: ToolDefinition<S, D, L, R>) {
+  const tools = host.operations;
   async function handle(
     { request, params }: StandaloneHttpContext,
     method: "GET" | "POST" | "PUT",
@@ -144,18 +51,14 @@ export function createStandaloneHandlers<
       runtime.withSignal(request.signal, function* () {
         let accepted: { receipt: string; duplicate: boolean } | undefined;
         if (method === "POST") {
-          yield* application.operations.start(execution, input as StandardSchemaV1.InferInput<S>);
+          yield* tools.invoke(tool, execution, input);
         }
         if (method === "PUT") {
-          const result = yield* application.operations.answer(
-            execution,
-            answer!.grant,
-            answer!.outcome,
-          );
+          const result = yield* tools.answer(tool, execution, answer!.grant, answer!.outcome);
           accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
-          yield* application.operations.run(execution);
+          yield* tools.run(tool, execution);
         }
-        const snapshot = yield* observe(execution);
+        const snapshot = yield* tools.read(tool, execution);
         if (!snapshot.admission) {
           return undefined;
         }

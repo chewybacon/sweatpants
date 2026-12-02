@@ -1,5 +1,8 @@
-import type { ChatConversationStore, ChatConversationTurnRecord } from "@sweatpan.ts/chat-host";
-import type { ChatLoopResult } from "@sweatpan.ts/chat";
+import type {
+  ChatConversationStore,
+  ChatConversationTurnRecord,
+  ChatLoopResult,
+} from "@sweatpan.ts/chat";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { SqliteConversationStoreOptions, SqliteRow } from "./contracts.ts";
 import { createSqliteJournalStore } from "./journal.ts";

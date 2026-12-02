@@ -8,7 +8,7 @@ import type {
   ChatToolBindingOptions,
   ChatToolRejection,
 } from "./contracts.ts";
-import { createChatToolBinding } from "./tool-binding.ts";
+import { createChatToolBinding } from "./chat-tool-binding.ts";
 
 interface RejectedInput {
   readonly target: string | null;
@@ -28,7 +28,7 @@ function isRejectedInput(input: unknown): input is RejectedInput {
 const rejectedInput: StandardSchemaV1<unknown, RejectedInput> = {
   "~standard": {
     version: 1,
-    vendor: "sweatpan.ts/chat-host",
+    vendor: "sweatpan.ts/agent",
     validate(input) {
       return isRejectedInput(input)
         ? { value: input }

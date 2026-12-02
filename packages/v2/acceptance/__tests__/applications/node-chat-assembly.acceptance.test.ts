@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createHttpChatClient, type ChatMessage } from "@sweatpan.ts/chat-client";
-import { createNodeChatApp } from "@sweatpan.ts/agent/node";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import { createProviderChatSampling } from "@sweatpan.ts/chat";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -48,15 +48,15 @@ it("Node chat preset: a confirmed turn reopens without provider configuration or
   vi.stubEnv("OPENAI_BASE_URL", server.baseUrl);
   const dir = await mkdtemp(join(tmpdir(), "node-chat-"));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const framework = configureFramework({ database: join(dir, "nested", "chat.sqlite") });
   const config = {
     id: "chat/1",
     system: "Answer in Markdown",
     model: "openai/gpt-4o-mini",
-    database: join(dir, "nested", "chat.sqlite"),
     tools: [],
   };
   const storage = new Map<string, string>();
-  let app = createNodeChatApp(config);
+  let app = createNodeChatApp(framework, config);
   function connectClient() {
     return createHttpChatClient(
       { endpoint: "/chat", tools: [] },
@@ -97,7 +97,7 @@ it("Node chat preset: a confirmed turn reopens without provider configuration or
   expect(client.getSnapshot().messages.at(-1)).toEqual(message);
   unsubscribe();
   client.disconnect();
-  app = createNodeChatApp({ ...config, model: "invalid/unknown" });
+  app = createNodeChatApp(framework, { ...config, model: "invalid/unknown" });
   const reopened = connectClient();
   await reopened.connect();
   expect(reopened.getSnapshot().messages.at(-1)).toEqual(message);

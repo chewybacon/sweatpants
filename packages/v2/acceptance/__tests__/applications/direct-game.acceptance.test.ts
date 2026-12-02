@@ -1,0 +1,112 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { it, expect, onTestFinished } from "vitest";
+import type { Operation, Outcome } from "@standard-durability/core";
+import type { Runtime } from "@sweatpan.ts/runtime";
+import { createToolHost } from "@sweatpan.ts/tools";
+import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
+import { pickMove, playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
+import { forEachRuntime } from "../runtime/assembly.ts";
+
+const empty = Array.from({ length: 9 }, () => null);
+const centre = [null, null, null, null, "X", null, null, null, null];
+
+forEachRuntime(<Y>(runtime: Runtime<Y>) => {
+  it(`${runtime.name}: direct games answer exact targets and resume after reopen without a model or thread`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "direct-game-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const connections: DatabaseSync[] = [];
+    // The whole composition site: storage plus effects (playTtt needs none).
+    const configure = () =>
+      createToolHost(runtime, {
+        name: "games",
+        storage: sqliteToolStorage(runtime, () => {
+          const db = new DatabaseSync(join(dir, "games.sqlite"));
+          connections.push(db);
+          return db;
+        }),
+      }).operations;
+    const command = <T>(work: () => Operation<T, Y>) => runtime.start(work).result;
+    const move = (position: number): Outcome<unknown, unknown> => ({
+      ok: true,
+      value: { position },
+    });
+    let games = configure();
+
+    const a = await command(() => games.invoke(playTtt, "a", {}));
+    const b = await command(() => games.invoke(playTtt, "b", {}));
+    if (a.state !== "waiting" || b.state !== "waiting") {
+      throw new Error("Expected X to move in both games");
+    }
+    expect(a.pending.request).toEqual({ effect: pickMove.id, input: { board: empty, seat: "X" } });
+
+    // Neither another game's grant nor a presentation key/read position is answer authority.
+    await expect(command(() => games.answer(playTtt, "b", a.grant, move(4)))).rejects.toThrow();
+    const forged = { requestId: a.grant.requestId, resolutionId: JSON.stringify(["a", 0]) };
+    await expect(command(() => games.answer(playTtt, "a", forged, move(4)))).rejects.toThrow();
+    const untouched = await command(() => games.read(playTtt, "a"));
+    expect(untouched.interaction).toMatchObject({ state: "waiting", grant: a.grant });
+
+    // The command owner stops after acceptance and before the Guest sees the move.
+    const accepted = await command(() => games.answer(playTtt, "a", a.grant, move(4)));
+    expect(accepted.duplicate).toBe(false);
+    for (const db of connections) {
+      expect(() => db.prepare("SELECT 1")).toThrow(); // every command joined its cleanup
+    }
+
+    // Reopen storage: a fresh caller inspects through the host, not the journal.
+    games = configure();
+    const parked = await command(() => games.read(playTtt, "a"));
+    expect(parked.status).toBe("running");
+    expect(parked.interaction).toBeUndefined();
+    expect(parked.questions).toEqual([
+      {
+        sequence: 0,
+        effect: pickMove.id,
+        input: { board: empty, seat: "X" },
+        state: "answered",
+        outcome: { ok: true, value: { position: 4 } },
+      },
+    ]);
+    const resumed = await command(() => games.run(playTtt, "a"));
+    if (resumed.state !== "waiting") {
+      throw new Error("Expected O to move");
+    }
+    expect(resumed.pending.request.input).toEqual({ board: centre, seat: "O" });
+
+    // Retrying the accepted command is a duplicate, never a move on the successor board.
+    const retried = await command(() => games.answer(playTtt, "a", a.grant, move(4)));
+    expect(retried).toMatchObject({ duplicate: true, entry: { receipt: accepted.entry.receipt } });
+    await expect(command(() => games.answer(playTtt, "a", a.grant, move(0)))).rejects.toThrow();
+    const successor = await command(() => games.read(playTtt, "a"));
+    expect(successor.interaction).toMatchObject({ state: "waiting", grant: resumed.grant });
+    expect(successor.questions.map((question) => question.state)).toEqual(["answered", "waiting"]);
+    expect(successor.questions[1]).toMatchObject({ input: { board: centre, seat: "O" } });
+
+    // B never moved.
+    const other = await command(() => games.read(playTtt, "b"));
+    expect(other.interaction).toMatchObject({ state: "waiting", grant: b.grant });
+    expect(other.questions).toEqual([
+      { sequence: 0, effect: pickMove.id, input: { board: empty, seat: "X" }, state: "waiting" },
+    ]);
+
+    // Uninterrupted advancement reaches the same board.
+    const direct = await command(function* () {
+      const started = yield* games.invoke(playTtt, "c", {});
+      if (started.state !== "waiting") {
+        throw new Error("Expected X to move");
+      }
+      yield* games.answer(playTtt, "c", started.grant, move(4));
+      return yield* games.run(playTtt, "c");
+    });
+    expect(direct).toMatchObject({
+      state: "waiting",
+      pending: { request: resumed.pending.request },
+    });
+    for (const db of connections) {
+      expect(() => db.prepare("SELECT 1")).toThrow();
+    }
+  });
+});

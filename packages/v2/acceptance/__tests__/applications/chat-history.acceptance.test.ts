@@ -8,7 +8,7 @@ import {
   defineChatProgram,
   createChatToolBinding,
   type ChatRecoveryFactory,
-} from "@sweatpan.ts/chat-host";
+} from "@sweatpan.ts/agent";
 import { defineTool } from "@sweatpan.ts/tools";
 import { createMemoryJournalStore } from "@sweatpan.ts/storage-memory";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";

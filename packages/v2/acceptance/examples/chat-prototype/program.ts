@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/chat-host";
+import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent";
 import type { ChatSampling, ChatHistoryMessage, ChatLoopResult } from "@sweatpan.ts/chat";
 import { createRecovery, type OwnedJournal } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";

@@ -4,7 +4,7 @@ import type { Operation, Outcome } from "@standard-durability/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { JournalReader, OwnedJournal } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { ChatExecution } from "@sweatpan.ts/chat-host";
+import type { ChatExecution } from "@sweatpan.ts/agent";
 import type { ChatLoopResult } from "@sweatpan.ts/chat";
 import { flightChat, flightResult, itineraryResult } from "./flight-chat.ts";
 import { materializeConversation, type ConversationNode } from "@sweatpan.ts/chat-client/view";

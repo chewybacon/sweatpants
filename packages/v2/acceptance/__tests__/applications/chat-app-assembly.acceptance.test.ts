@@ -5,7 +5,7 @@ import {
   defineTool,
 } from "@sweatpan.ts/agent";
 import { z } from "zod";
-import { createNodeChatApp } from "@sweatpan.ts/agent/node";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import {
   chatCommand,
   chatQuestionView,
@@ -24,12 +24,14 @@ import { expect, it, onTestFinished } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
+import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {
   it(`${runtime.name}: chat HTTP ingress rejects invalid commands before acquisition and masks execution failures`, async () => {
     let opened = 0;
     let sampled = 0;
+    const firstSample = createLatch<void>();
     const databases: DatabaseSync[] = [];
     const app = createChatApp(runtime, {
       id: "acceptance/http/1",
@@ -49,10 +51,12 @@ forEachRuntime((runtime) => {
       },
       *sampling() {
         sampled++;
+        firstSample.resolve();
         throw new Error("secret-stack-detail");
       },
     });
-    onTestFinished(() => {
+    onTestFinished(async () => {
+      await app.close();
       for (const db of databases) {
         expect(() => db.prepare("SELECT 1")).toThrow();
       }
@@ -90,12 +94,21 @@ forEachRuntime((runtime) => {
     const unsupported = app.handlers.ANY();
     expect(unsupported.status).toBe(405);
     expect(unsupported.headers.get("Allow")).toBe("GET, POST");
+    // A read belongs to its response: an unread, cancelled GET starts no work.
+    const unreadRead = await app.handlers.GET({
+      request: new Request("http://localhost/chat/thread"),
+      params: { thread: "thread" },
+    });
+    await unreadRead.body!.cancel();
+    expect({ opened, sampled }).toEqual({ opened: 0, sampled: 0 });
+    // The server owns an admitted command: dropping its only reader does not stop it.
     const unread = await post(JSON.stringify(command));
     expect(unread.status).toBe(200);
     expect(unread.headers.get("Content-Type")).toContain("text/event-stream");
     expect(unread.headers.get("Cache-Control")).toBe("no-store");
     await unread.body!.cancel();
-    expect({ opened, sampled }).toEqual({ opened: 0, sampled: 0 });
+    await firstSample.promise;
+    expect({ opened, sampled }).toEqual({ opened: 0, sampled: 1 });
     const failed = await post(JSON.stringify(command));
     const failedText = await failed.clone().text();
     expect(failedText).not.toContain("secret-stack-detail");
@@ -104,7 +117,7 @@ forEachRuntime((runtime) => {
       events.push(item as ChatRunEvent);
     });
     expect(events.at(-1)).toEqual({ type: "error", message: DEFAULT_CHAT_ERROR_MESSAGE });
-    expect(sampled).toBe(1);
+    expect(sampled).toBe(2);
     const read = await app.handlers.GET({
       request: new Request("http://localhost/chat/thread"),
       params: { thread: "thread" },
@@ -115,7 +128,19 @@ forEachRuntime((runtime) => {
     });
     expect(meta.closed).toBe(true);
     expect(readEvents.at(-1)).toMatchObject({ type: "finished", thread: "thread" });
-    expect(sampled).toBe(1);
+    expect(sampled).toBe(2);
+    // Physical shutdown joins server-owned work, then the app admits nothing.
+    await app.close();
+    expect((await post(JSON.stringify(command))).status).toBe(503);
+    expect(
+      (
+        await app.handlers.GET({
+          request: new Request("http://localhost/chat/thread"),
+          params: { thread: "thread" },
+        })
+      ).status,
+    ).toBe(503);
+    expect(sampled).toBe(2);
     const question = {
       id: "question",
       root: "root",
@@ -267,9 +292,8 @@ it("Node preset reads an empty nested SQLite file without resolving its delibera
   const directory = mkdtempSync(join(tmpdir(), "node-chat-read-"));
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   const database = join(directory, "nested", "chat.sqlite");
-  const app = createNodeChatApp({
+  const app = createNodeChatApp(configureFramework({ database }), {
     id: "acceptance/node-read/1",
-    database,
     model: "invalid-model",
     system: "Test",
     tools: [],

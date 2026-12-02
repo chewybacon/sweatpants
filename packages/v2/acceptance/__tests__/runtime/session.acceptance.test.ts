@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import type { ChatRunEvent, ChatView } from "@sweatpan.ts/chat";
-import { createChatRun } from "@sweatpan.ts/chat-host";
+import { createChatRun } from "@sweatpan.ts/agent";
 import {
   createReadableStream,
   createSession,

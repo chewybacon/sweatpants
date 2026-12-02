@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ChatHistoryMessage, ChatLoopResult } from "@sweatpan.ts/chat";
-import { defineChatProgram } from "@sweatpan.ts/chat-host";
+import { defineChatProgram } from "./recorded-program.ts";
 
 const turnInput = z.object({
   prompt: z.string(),

@@ -79,7 +79,7 @@ function schema<T>(decode: (value: unknown) => T): StandardSchemaV1<T> {
   return {
     "~standard": {
       version: 1,
-      vendor: "sweatpan.ts/chat-host",
+      vendor: "sweatpan.ts/agent",
       validate(value) {
         try {
           return { value: decode(value) };

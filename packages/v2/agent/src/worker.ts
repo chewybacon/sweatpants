@@ -1,10 +1,9 @@
 import { createRuntime, type EffectionYield } from "@sweatpan.ts/runtime-effection";
 import { serveNodeGuestWorker } from "@sweatpan.ts/execution-worker/node";
 import { createToolGuest } from "@sweatpan.ts/tools";
-import type { ChatGuestInput } from "@sweatpan.ts/chat-host";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import { defineChatAppProgram } from "./chat-program.ts";
-import type { ChatWorkerConfig } from "./contracts.ts";
+import type { ChatGuestInput, ChatWorkerConfig } from "./contracts.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
 
 export type { ChatWorkerConfig } from "./contracts.ts";

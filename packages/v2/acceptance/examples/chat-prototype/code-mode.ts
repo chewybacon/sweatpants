@@ -22,7 +22,7 @@ import {
 } from "@sweatpan.ts/hosting";
 import { installToolRouting } from "@sweatpan.ts/tools";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ChatToolBinding } from "@sweatpan.ts/chat-host";
+import type { ChatToolBinding } from "@sweatpan.ts/agent";
 import { chooseFlight } from "./flight.ts";
 import {
   codeInput,

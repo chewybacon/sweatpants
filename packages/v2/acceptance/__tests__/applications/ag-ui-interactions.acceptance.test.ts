@@ -8,7 +8,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";
-import { toAgUiEvents } from "@sweatpan.ts/ag-ui";
+import { toAgUiEvents } from "@sweatpan.ts/protocol-ag-ui";
 import {
   chatView,
   iterateChatPartQuestions,

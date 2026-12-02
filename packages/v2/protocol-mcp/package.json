@@ -1,5 +1,5 @@
 {
-  "name": "@sweatpan.ts/chat-host",
+  "name": "@sweatpan.ts/protocol-mcp",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -20,21 +20,19 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "lint": "cd ../../.. && oxlint --type-aware packages/v2/chat-host",
-    "format:check": "cd ../../.. && oxfmt packages/v2/chat-host --check"
+    "lint": "cd ../../.. && oxlint --type-aware packages/v2/protocol-mcp",
+    "format:check": "cd ../../.. && oxfmt packages/v2/protocol-mcp --check"
   },
   "dependencies": {
-    "@noble/hashes": "^2.2.0",
+    "@modelcontextprotocol/server": "2.2.0",
     "@standard-durability/core": "workspace:*",
     "@standard-schema/spec": "catalog:",
-    "@sweatpan.ts/chat": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/durable": "workspace:*",
-    "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
-    "@sweatpan.ts/providers": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
-    "@sweatpan.ts/tools": "workspace:*"
+    "@sweatpan.ts/tools": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:"

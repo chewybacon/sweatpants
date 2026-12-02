@@ -8,7 +8,7 @@ import { createRuntime, type EffectionYield } from "@sweatpan.ts/runtime-effecti
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
 import {
-  createToolApplication,
+  createToolHost,
   createToolSession,
   type ToolSampleEffect,
   type ToolDefinition,
@@ -63,6 +63,16 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
       },
     ).open();
   }
+  // Program roots share one configured host; each command opens its own journal binding.
+  const programs = createToolHost(runtime, {
+    name: "pick-move/programs",
+    storage: {
+      matches,
+      *open(id, program) {
+        return journal<unknown>(id, program);
+      },
+    },
+  }).operations;
   return {
     close() {
       if (busy.size) {
@@ -153,13 +163,6 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
           if (!question) {
             throw new Error("Unknown elicitation");
           }
-          const app = createToolApplication(runtime, tool, {
-            name: tool.id,
-            matches,
-            *open(id) {
-              return journal<R>(id, tool.id);
-            },
-          }).operations;
           type Input = ElicitInput<L[K]>;
           type Answer = Reply<L[K]>;
           return {
@@ -169,7 +172,7 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
             ): Promise<LocalQuestion<Input, Answer> | { state: "completed"; value: R }> {
               const root = JSON.stringify(["program", tool.id, id]);
               return command(root, function* () {
-                let state = yield* app.start(root, input);
+                let state = yield* programs.invoke(tool, root, input);
                 while (state.state === "waiting") {
                   if (state.pending.request.effect !== question.id) {
                     throw new Error("Unhandled elicitation");
@@ -208,7 +211,7 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                         input: turn,
                         respond: (value: Answer) =>
                           command(root, function* () {
-                            const snapshot = yield* app.read(root);
+                            const snapshot = yield* programs.read(tool, root);
                             if (
                               snapshot.interaction?.state !== "waiting" ||
                               !matches(snapshot.interaction.grant, grant)
@@ -232,7 +235,10 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                             if (done.state !== "completed") {
                               throw new Error("Reply not committed");
                             }
-                            yield* app.answer(root, grant, { ok: true, value: done.value });
+                            yield* programs.answer(tool, root, grant, {
+                              ok: true,
+                              value: done.value,
+                            });
                           }),
                       };
                     }
@@ -243,8 +249,8 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                   if (receipt.state !== "completed") {
                     throw new Error(`Dispatch did not complete: ${receipt.state}`);
                   }
-                  yield* app.answer(root, grant, { ok: true, value: receipt.value });
-                  state = yield* app.run(root);
+                  yield* programs.answer(tool, root, grant, { ok: true, value: receipt.value });
+                  state = yield* programs.run(tool, root);
                 }
                 if (state.state !== "completed") {
                   throw new Error(`Program did not complete: ${state.state}`);

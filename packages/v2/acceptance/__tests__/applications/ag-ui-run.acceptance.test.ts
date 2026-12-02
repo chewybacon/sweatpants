@@ -1,9 +1,9 @@
 import { EventType, type AGUIEvent } from "@ag-ui/core";
 import { EventSchemas } from "@ag-ui/core/schemas";
 import { expect, it, onTestFinished } from "vitest";
-import { toAgUiEvents, CHAT_VIEW_EVENT, type AgUiChatEvent } from "@sweatpan.ts/ag-ui";
+import { toAgUiEvents, CHAT_VIEW_EVENT, type AgUiChatEvent } from "@sweatpan.ts/protocol-ag-ui";
 import type { ChatSampleDeltaSink, ChatView } from "@sweatpan.ts/chat";
-import { createChatRun } from "@sweatpan.ts/chat-host";
+import { createChatRun } from "@sweatpan.ts/agent";
 import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "../runtime/assembly.ts";
 

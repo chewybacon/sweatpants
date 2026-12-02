@@ -3,12 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, expectTypeOf, it, onTestFinished, vi } from "vitest";
-import { toAgUiEvents, type AgUiChatEvent } from "@sweatpan.ts/ag-ui";
-import { createChatApp, createChatHttpHandlers } from "@sweatpan.ts/agent";
-import { createNodeChatApp } from "@sweatpan.ts/agent/node";
+import { toAgUiEvents, type AgUiChatEvent } from "@sweatpan.ts/protocol-ag-ui";
+import { createChatApp, createChatHttpServer, createChatRun } from "@sweatpan.ts/agent";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import type { ChatRunEvent } from "@sweatpan.ts/chat";
 import { createHttpChatClient } from "@sweatpan.ts/chat-client";
-import { createChatRun } from "@sweatpan.ts/chat-host";
 import {
   readDurableStreamResponse,
   createMemoryRetainedStream,
@@ -24,7 +23,7 @@ const params = { thread: "example" };
 
 forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   it(`${runtime.name}: live text appends in arrival order, including repeated chunks`, async () => {
-    const handlers = createChatHttpHandlers(runtime, {
+    const { handlers } = createChatHttpServer(runtime, {
       createRun(thread, command) {
         return createChatRun(runtime, {
           thread,
@@ -73,7 +72,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   it(`${runtime.name}: custom SSE frames need a view and matching receipt before clearing a pending command`, async () => {
     let receipt: "missing" | "wrong" | "correct" = "missing";
     const commands: string[] = [];
-    const handlers = createChatHttpHandlers(runtime, {
+    const { handlers, close } = createChatHttpServer(runtime, {
       createRun(thread, command) {
         const frames = createBufferedSignal<unknown, void, Y>(runtime);
         return {
@@ -90,6 +89,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         };
       },
     });
+    onTestFinished(close);
     const storage = new Map<string, string>();
     const client = createHttpChatClient(
       {
@@ -141,7 +141,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   });
 
   it(`${runtime.name}: a custom event without a JSON representation errors the SSE body`, async () => {
-    const handlers = createChatHttpHandlers(runtime, {
+    const { handlers } = createChatHttpServer(runtime, {
       createRun(thread) {
         const frames = createBufferedSignal<undefined, void, Y>(runtime);
         return {
@@ -224,7 +224,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       ],
     });
     let mode: "initial" | "stream" | "conflict" = "initial";
-    const handlers = createChatHttpHandlers(runtime, {
+    const { handlers, close } = createChatHttpServer(runtime, {
       createRun(thread, command) {
         return createChatRun(runtime, {
           thread,
@@ -257,6 +257,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         });
       },
     });
+    onTestFinished(close);
     const storage = new Map<string, string>();
     let failPost = false;
     const client = createHttpChatClient(
@@ -381,14 +382,14 @@ it("Node: a native mutation reopens without sampling again", async () => {
   vi.stubEnv("OPENAI_BASE_URL", server.baseUrl);
   const dir = await mkdtemp(join(tmpdir(), "chat-run-adapter-"));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const framework = configureFramework({ database: join(dir, "chat.sqlite") });
   const config = {
     id: "swap/1",
-    database: join(dir, "chat.sqlite"),
     system: "Say hello",
     tools: [],
     model: "openai/gpt-4o-mini",
   };
-  const app = createNodeChatApp(config);
+  const app = createNodeChatApp(framework, config);
   const response = await app.handlers.POST({
     params,
     request: new Request(url, {
@@ -407,7 +408,7 @@ it("Node: a native mutation reopens without sampling again", async () => {
   });
   expect(customItems.at(-1)).toMatchObject({ type: "finished", thread: "example" });
 
-  const reopened = await createNodeChatApp(config).handlers.GET({
+  const reopened = await createNodeChatApp(framework, config).handlers.GET({
     params,
     request: new Request(url),
   });

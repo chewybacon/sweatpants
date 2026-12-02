@@ -1,10 +1,6 @@
 import { matchesRequest } from "./matches-request.ts";
 import { z } from "zod";
-import {
-  createChatToolBinding,
-  type ChatProgram,
-  type ChatRecoveryFactory,
-} from "@sweatpan.ts/chat-host";
+import { createChatToolBinding } from "./chat-tool-binding.ts";
 import { createRecovery } from "@sweatpan.ts/durable";
 import { childHostingResult, type EffectCapabilities, type Hosting } from "@sweatpan.ts/hosting";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
@@ -12,7 +8,13 @@ import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Operation } from "@standard-durability/core";
 import { createToolSession, installToolRouting, isAuthoredTool } from "@sweatpan.ts/tools";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { AgentDefinition, AgentRun, AgentTool } from "./contracts.ts";
+import type {
+  AgentDefinition,
+  AgentRun,
+  AgentTool,
+  ChatProgram,
+  ChatRecoveryFactory,
+} from "./contracts.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
 import type { BoundTool } from "./types.ts";
 

@@ -1,11 +1,13 @@
 import type { Outcome } from "@standard-durability/core";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { ToolQuestionRecord } from "@sweatpan.ts/tools";
 // Application-local JSON profile and delivery policy for the standalone example.
 /** JSON HTTP profile for one root tool. Domain payloads must be JSON-compatible. */
 export type StandaloneView<R = unknown> = {
   readonly version: "tool-http/1";
-  readonly questions: readonly QuestionRecord[];
+  /** Declared elicitations only, as projected by the tool host. */
+  readonly questions: readonly ToolQuestionRecord[];
   readonly execution: string;
   readonly program: string;
 } & (
@@ -32,20 +34,6 @@ export interface StandaloneHttpContext {
   readonly request: Request;
   readonly params: { readonly execution: string };
 }
-
-/** Detached question history for a direct tool. Sequence is stable across acceptance.
- * Only declared elicits are included; capability inputs are not published here. */
-export type QuestionRecord = {
-  readonly sequence: number;
-  readonly effect: string;
-  readonly input: unknown;
-} & (
-  | { readonly state: "answered"; readonly outcome: Outcome<unknown, unknown> }
-  | { readonly state: "failed"; readonly error: string }
-  | { readonly state: "waiting" }
-  | { readonly state: "blocked" }
-  | { readonly state: "cancelled" }
-);
 
 export interface StandaloneClientOptions {
   readonly endpoint: string;

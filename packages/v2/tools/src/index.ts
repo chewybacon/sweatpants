@@ -31,12 +31,14 @@ export { createToolInteractionStream } from "./interaction-stream.ts";
 export type { ToolInteraction, ToolInteractionContract } from "./contracts.ts";
 
 export { createToolSession } from "./session.ts";
-export { createToolApplication } from "./application.ts";
+export { createToolHost } from "./host.ts";
 export type {
   ToolSession,
   ToolSessionOptions,
   ToolRecoveryFactory,
-  ToolApplicationSnapshot,
-  ToolApplicationMethods,
-  ToolApplicationOptions,
+  ToolStorage,
+  ToolHostSnapshot,
+  ToolHostMethods,
+  ToolHostOptions,
+  ToolQuestionRecord,
 } from "./contracts.ts";

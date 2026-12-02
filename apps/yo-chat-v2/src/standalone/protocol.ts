@@ -1,4 +1,5 @@
-import type { StandaloneAnswer, StandaloneView, QuestionRecord } from "./contracts.ts";
+import type { ToolQuestionRecord } from "@sweatpan.ts/tools";
+import type { StandaloneAnswer, StandaloneView } from "./contracts.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -75,7 +76,7 @@ export function parseStandaloneView(value: unknown): StandaloneView {
   }
 }
 
-function questions(value: unknown): readonly QuestionRecord[] {
+function questions(value: unknown): readonly ToolQuestionRecord[] {
   if (!Array.isArray(value)) {
     throw new Error("Missing tool question history");
   }

@@ -1,5 +1,6 @@
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Operation, Outcome } from "@standard-durability/core";
+import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Stream } from "@sweatpan.ts/runtime";
 import type {
   ChatContent,
@@ -303,3 +304,53 @@ export type ChatStreamUpdate =
 
 /** Interpret one parsed wire frame. Ignore unrelated frames by returning an empty array. */
 export type ChatEventDecoder = (frame: unknown) => readonly ChatStreamUpdate[];
+
+/** Journal shape used by recorded chat turns and their owned tool children. */
+export type ChatOwnedJournal<R, Y> = OwnedJournal<
+  R,
+  CapabilityRequest,
+  unknown,
+  string,
+  unknown,
+  Y
+>;
+
+/** One retained reservation, including replayable admission input. */
+export interface ChatConversationTurnRecord {
+  readonly execution: string;
+  readonly program: string;
+  readonly ordinal: number;
+  readonly command: string;
+  readonly prompt: string;
+  readonly previous: string | null;
+  readonly input: unknown;
+}
+
+/** Conversation catalog with atomic reservation and checked root ownership.
+ * Storage adapters implement it; the agent conversation drives turns through it. */
+export interface ChatConversationStore<Y> {
+  /** Reuse identical commands; otherwise prepare outside the atomic predecessor reservation. */
+  reserveTurn(request: {
+    readonly conversation: string;
+    readonly program: string;
+    readonly command: string;
+    readonly prompt: string;
+    readonly after: string | null;
+    readonly prepareInput: (
+      previous: ChatConversationTurnRecord | undefined,
+    ) => Operation<unknown, Y>;
+  }): Operation<ChatConversationTurnRecord, Y>;
+  /** Read retained turns in ordinal order without executing them. */
+  listTurns(
+    conversation: string,
+  ): Operation<
+    readonly Pick<ChatConversationTurnRecord, "execution" | "ordinal" | "command" | "prompt">[],
+    Y
+  >;
+  /** Reject roots outside this conversation or pinned to a different program. */
+  openTurnJournal(
+    conversation: string,
+    execution: string,
+    program: string,
+  ): Operation<ChatOwnedJournal<ChatLoopResult, Y>, Y>;
+}
