@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
-import { defineEffect } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import {
   createToolHost,
@@ -109,49 +108,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       );
     }).result;
   });
-  it(`${runtime.name}: an unresolved driver pins its response before delegating resolution`, async () => {
-    const host = rig();
-    const resolving = gate<void>();
-    const release = gate<void>();
-    await runtime.start(function* () {
-      const competitor = yield* host.drive(playTtt, "A", {});
-      const q1 = question(yield* competitor.operations.next());
-      const response = {
-        ...q1,
-        target: { ...q1.target },
-        grant: { ...q1.grant },
-        outcome: { ...move },
-      };
-      const fresh = yield* host.drive(playTtt, "A", {});
-      yield* host.around({
-        *resolve(args, next) {
-          resolving.resolve();
-          yield* runtime.fromPromise(() => release.promise);
-          return yield* next(...args);
-        },
-      });
-      yield* runtime.all([
-        function* () {
-          const q = question(yield* fresh.operations.next(response));
-          expect(q.grant).toEqual(response.grant);
-        },
-        function* () {
-          yield* runtime.fromPromise(() => resolving.promise);
-          try {
-            const q2 = question(yield* competitor.operations.next({ ...q1, outcome: move }));
-            Object.assign(response.grant, q2.grant);
-            response.target.program = "not-the-game";
-            response.outcome.value = { position: 99 };
-          } finally {
-            release.resolve();
-          }
-        },
-      ]);
-      expect(yield* host.operations.interactions(playTtt, "A")).toMatchObject([
-        { grant: response.grant, request: { input: { seat: "O" } } },
-      ]);
-    }).result;
-  });
   it(`${runtime.name}: root waiting projects the run result without scanning`, async () => {
     const host = rig();
     await runtime.start(function* () {
@@ -228,30 +184,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       });
     }).result;
   });
-  it(`${runtime.name}: host middleware receives a detached reply before delegation`, async () => {
-    const host = rig();
-    await runtime.start(function* () {
-      const driver = yield* host.drive(playTtt, "game", {});
-      const interaction = question(yield* driver.operations.next());
-      const payload = { position: 4 };
-      const reply = {
-        target: { ...interaction.target },
-        grant: { ...interaction.grant },
-        outcome: { ok: true as const, value: payload },
-      };
-      yield* host.around({
-        *respond(args, next) {
-          reply.target.execution = "foreign";
-          reply.grant.resolutionId = "foreign";
-          payload.position = 99;
-          reply.outcome.value = { position: 88 };
-          return yield* next(...args);
-        },
-      });
-      const accepted = yield* host.operations.respond(playTtt, "game", reply);
-      expect(accepted.entry.outcome).toEqual({ ok: true, value: move });
-    }).result;
-  });
   it(`${runtime.name}: a yielded run stays stopped even while an interaction is open`, async () => {
     const host = rig();
     await runtime.start(function* () {
@@ -304,80 +236,4 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(yield* host.operations.interactions(playTtt, "bad-reply")).toEqual([interaction]);
     }).result;
   });
-  for (const ingress of ["descendant command", "root command", "driver"] as const) {
-    it(`${runtime.name}: ${ingress} validates and commits only the original grant`, async () => {
-      const entered = gate<void>();
-      const release = gate<void>();
-      let hold = true;
-      const ask = defineEffect({
-        key: "dispatch/ask",
-        context: z.string(),
-        response: z.string().refine(async () => {
-          if (hold) {
-            hold = false;
-            entered.resolve();
-            await release.promise;
-          }
-          return true;
-        }),
-      });
-      const leaf = defineTool("dispatch/questions")
-        .parameters(z.string())
-        .elicits({ ask })
-        .execute(function* (input, ctx) {
-          yield* ctx.ask.ask(input);
-          return yield* ctx.ask.ask("next");
-        });
-      const root = defineTool("dispatch/root")
-        .parameters(z.string())
-        .capabilities({ leaf })
-        .execute(function* (input, ctx) {
-          return yield* ctx.call.leaf(input);
-        });
-      const host = rig();
-      const tool = ingress === "descendant command" ? root : leaf;
-      const acquire = () =>
-        ingress === "descendant command"
-          ? host.drive(root, "A", "first")
-          : host.drive(leaf, "A", "first");
-      await runtime.start(function* () {
-        const driver = yield* acquire();
-        const q1 = question(yield* driver.operations.next());
-        const response = {
-          target: { ...q1.target },
-          grant: { ...q1.grant },
-          outcome: { ok: true as const, value: "answer" },
-        };
-        const competitor = yield* acquire();
-        yield* runtime.all([
-          function* () {
-            if (ingress === "descendant command") {
-              yield* host.operations.respond(root, "A", response);
-            } else if (ingress === "root command") {
-              yield* host.operations.respond(leaf, "A", response);
-            } else {
-              yield* driver.operations.next(response);
-            }
-          },
-          function* () {
-            yield* runtime.fromPromise(() => entered.promise);
-            try {
-              const q2 = question(
-                yield* competitor.operations.next({ ...q1, outcome: response.outcome }),
-              );
-              expect(q2.grant).not.toEqual(q1.grant);
-              Object.assign(response.grant, q2.grant);
-              response.target.program = "wrong";
-              response.outcome.value = "corrupted";
-            } finally {
-              release.resolve();
-            }
-          },
-        ]);
-        expect(yield* host.operations.interactions(tool, "A")).toMatchObject([
-          { grant: response.grant, request: { input: "next" } },
-        ]);
-      }).result;
-    });
-  }
 });

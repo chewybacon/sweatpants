@@ -10,7 +10,7 @@ import type {
   InvocationStep,
   InvocationReply,
 } from "./contracts.ts";
-import { declaredInteraction, snapshotReply } from "./interaction-request.ts";
+import { declaredInteraction } from "./interaction-request.ts";
 import { InvocationError } from "./invocation-error.ts";
 
 /** Lazy scoped driver acquisition: opens nothing until the first `next()`. */
@@ -107,8 +107,7 @@ export function* createInvocationDriver<
   return {
     ...driver,
     operations: {
-      *next(input?: InvocationReply) {
-        const reply = input && snapshotReply(input, target);
+      *next(reply?: InvocationReply) {
         if (closed) {
           throw new InvocationError("DRIVER_CLOSED", { target });
         }

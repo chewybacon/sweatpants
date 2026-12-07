@@ -12,7 +12,6 @@ import type {
   InvocationDriver,
   InvocationInteraction,
   InvocationProgram,
-  InvocationReply,
   ToolHost,
   ToolHostMethods,
   ToolHostOptions,
@@ -29,11 +28,7 @@ import { createInvocationDriver } from "./invocation.ts";
 import { collectInvocationTools } from "./invocation-catalog.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { installToolRouting } from "./middleware.ts";
-import {
-  InteractionReplyInvalid,
-  respondToInteraction,
-  snapshotReply,
-} from "./interaction-request.ts";
+import { InteractionReplyInvalid, respondToInteraction } from "./interaction-request.ts";
 import { createToolInteractionStream } from "./interaction-stream.ts";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 
@@ -126,7 +121,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         recovery: session.recovery,
         hosting: session.host,
       };
-      yield* options.configure(context, definition);
+      yield* options.configure(context);
     }
   }
   const api: Api<ToolHostMethods<Y>, Y> = runtime.composition.createApi<ToolHostMethods<Y>>(
@@ -239,8 +234,8 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         input: StandardSchemaV1.InferInput<S>,
       ) =>
         runtime.composition.scoped(function* () {
-          yield* operations.resolve(tool, execution, { input: { value: input } });
-          return yield* operations.run(tool, execution);
+          yield* api.operations.resolve(tool, execution, { input: { value: input } });
+          return yield* api.operations.run(tool, execution);
         }),
       run: <
         S extends StandardSchemaV1,
@@ -282,17 +277,6 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         }),
     },
   );
-  const operations: ToolHostMethods<Y> = {
-    ...api.operations,
-    // Lazy pre-dispatch normalization: detach once before scoped middleware can suspend.
-    *respond(tool, execution, reply: InvocationReply) {
-      return yield* api.operations.respond(
-        tool,
-        execution,
-        snapshotReply(reply, { execution, program: tool.id }),
-      );
-    },
-  };
   const drive: ToolHost<Y>["drive"] = <
     S extends StandardSchemaV1,
     D extends Record<string, EffectDefinition>,
@@ -305,14 +289,13 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
   ): Operation<InvocationDriver<R, Y>, Y> =>
     createInvocationDriver(
       runtime,
-      operations,
+      api.operations,
       tool,
       execution,
       rest.length > 0 ? { value: rest[0] as StandardSchemaV1.InferInput<S> } : undefined,
     );
   return {
     ...api,
-    operations,
     drive,
   };
 }

@@ -11,10 +11,8 @@ import type { Runtime } from "@sweatpan.ts/runtime";
 import type {
   InvocationInteraction,
   InvocationReply,
-  InvocationTarget,
   ToolInteractionContract,
 } from "./contracts.ts";
-import { InvocationError } from "./invocation-error.ts";
 
 /** Build an exact-grant reply from an observed interaction without copying excess fields. */
 export function replyTo(
@@ -31,48 +29,6 @@ export function replyTo(
 /** Validation failed before submitting a reply to journal interaction ingress. */
 export class InteractionReplyInvalid extends Error {
   override readonly name = "InteractionReplyInvalid";
-}
-
-function clonePayload(value: unknown, target?: InvocationTarget): unknown {
-  try {
-    return structuredClone(value);
-  } catch (cause) {
-    throw new InvocationError("REPLY_INVALID", { cause, target });
-  }
-}
-
-function snapshotOutcome(
-  outcome: InvocationReply["outcome"],
-  target?: InvocationTarget,
-): InvocationReply["outcome"] {
-  if (outcome && typeof outcome === "object") {
-    if (outcome.ok === true && Object.hasOwn(outcome, "value")) {
-      return { ok: true, value: clonePayload(outcome.value, target) };
-    }
-    if (outcome.ok === false && Object.hasOwn(outcome, "error")) {
-      return { ok: false, error: clonePayload(outcome.error, target) };
-    }
-  }
-  return outcome;
-}
-
-export function snapshotReply(
-  { target, grant, outcome }: InvocationReply,
-  defaultTarget?: InvocationTarget,
-): InvocationReply {
-  const resolvedTarget = target ?? defaultTarget;
-  const detachedTarget =
-    resolvedTarget && typeof resolvedTarget === "object"
-      ? { execution: resolvedTarget.execution, program: resolvedTarget.program }
-      : resolvedTarget;
-  return {
-    target: detachedTarget,
-    grant:
-      grant && typeof grant === "object"
-        ? { requestId: grant.requestId, resolutionId: grant.resolutionId }
-        : grant,
-    outcome: snapshotOutcome(outcome, detachedTarget),
-  };
 }
 
 export function waitingRequest(

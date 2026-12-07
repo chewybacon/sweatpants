@@ -626,8 +626,8 @@ export interface ToolHostOptions<Y> {
   /** Defaults to local replay. May select compatible placement and checkpoints. */
   readonly recovery?: ToolRecoveryFactory<Y>;
   /** Installs effects and policy on each session during `run` (root and every invoked
-   * declared child), after declared child routing is installed at `min`. `tool` identifies
+   * declared child), after declared child routing is installed at `min`. `context.tool` identifies
    * the session's tool definition. Override a declared child route via `context.hosting.around({ child })`.
    * Use caller-owned contexts for transient identity. */
-  configure?(context: ToolRunContext<Y>, tool: InvocationProgram): Operation<void, Y>;
+  configure?(context: ToolRunContext<Y>): Operation<void, Y>;
 }
