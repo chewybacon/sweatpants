@@ -286,7 +286,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       answer(index: number, value = true) {
         return start(function* () {
           const waiting = waits.get(index)!;
-          const result = yield* children[index]!.journal.interactions.answer(waiting.grant, {
+          const result = yield* children[index]!.journal.interactions.respond(waiting.grant, {
             ok: true,
             value: { ok: true, value },
           });
@@ -301,7 +301,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       },
       finish() {
         return start(function* () {
-          const result = yield* journal.interactions.answer(parentWait!, {
+          const result = yield* journal.interactions.respond(parentWait!, {
             ok: true,
             value: { ok: true, value: true },
           });
@@ -389,7 +389,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await s.cancel();
       await expect(
         start(() =>
-          child.journal.interactions.answer(stale, { ok: true, value: { ok: true, value: true } }),
+          child.journal.interactions.respond(stale, { ok: true, value: { ok: true, value: true } }),
         ),
       ).rejects.toThrow("revoked");
       // The compute branch was already in cleanup; its authority remains valid.

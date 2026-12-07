@@ -274,7 +274,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             const result: Outcome<string, string> = failed
               ? { ok: false, error: "denied" }
               : { ok: true, value: key === effects.draft.id ? "draft-1" : "receipt-1" };
-            const validated = yield* grant.respond(turn.request, result);
+            const validated = yield* grant.validateOutcome(turn.request, result);
             turn = yield* guest.resume({ ok: true, value: validated });
           }
           expect(turn).toEqual({

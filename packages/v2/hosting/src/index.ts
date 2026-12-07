@@ -5,14 +5,14 @@ export { installAttemptCancellation } from "./middleware.ts";
 
 export type { ChildHosting } from "./contracts.ts";
 
-export { createEffectCapabilities } from "./effect-capabilities.ts";
+export { createEffectCapabilities, validateEffectOutcome } from "./effect-capabilities.ts";
 export type { EffectCapabilities, EffectGrant } from "./contracts.ts";
 
 export { installGuestRetention } from "./middleware.ts";
 
-export { installEffectAnswers } from "./middleware.ts";
+export { installEffectReplies } from "./middleware.ts";
 
-export type { EffectAnswers } from "./contracts.ts";
+export type { EffectReplies } from "./contracts.ts";
 export { createOwnedAll } from "./owned-all.ts";
 export type { OwnedAll } from "./contracts.ts";
 export { createOwnedRace } from "./owned-race.ts";

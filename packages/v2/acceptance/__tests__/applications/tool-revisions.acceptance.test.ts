@@ -201,8 +201,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           const request = yield* current.interactions.request(grant);
           const outcome = yield* effects
             .grant(tool.elicits)
-            .respond(request, { ok: true, value: raw });
-          return yield* current.interactions.answer(grant, { ok: true, value: outcome });
+            .validateOutcome(request, { ok: true, value: raw });
+          return yield* current.interactions.respond(grant, { ok: true, value: outcome });
         },
         *run(id: string) {
           const current = journal(id);

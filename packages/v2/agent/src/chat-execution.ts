@@ -5,6 +5,7 @@ import {
   createHosting,
   installGuestRetention,
   joinChildHostingResults,
+  validateEffectOutcome,
 } from "@sweatpan.ts/hosting";
 import { createPullStream, type Runtime, type Subscription } from "@sweatpan.ts/runtime";
 import { createToolInteractionStream, type ToolInteraction } from "@sweatpan.ts/tools";
@@ -164,25 +165,37 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
       if (!tool) {
         throw new Error("Unknown interaction program");
       }
-      const request = yield* child.journal.interactions.request(target.grant);
+      const raw = yield* child.journal.interactions.request(target.grant);
       if (
-        !request ||
-        typeof request !== "object" ||
-        !("effect" in request) ||
-        typeof request.effect !== "string" ||
-        !("input" in request)
+        !raw ||
+        typeof raw !== "object" ||
+        !("effect" in raw) ||
+        typeof raw.effect !== "string" ||
+        !("input" in raw)
       ) {
         throw new Error("Malformed authored interaction request");
       }
-      const effects = createEffectCapabilities(runtime, `${options.name}:answer`);
-      const grant = effects.grant(tool.elicits);
+      const matches = Object.values(tool.elicits).filter((effect) => effect.id === raw.effect);
+      const declaration = matches[0];
+      if (!declaration) {
+        throw new ChatAnswerValidationError("Effect is not granted");
+      }
+      if (
+        matches.some(
+          (candidate) =>
+            candidate.context !== declaration.context ||
+            candidate.response !== declaration.response,
+        )
+      ) {
+        throw new ChatAnswerValidationError("Conflicting effect definitions");
+      }
       const prepared = yield* runtime.composition.catchError(
-        () => grant.respond(request as CapabilityRequest, outcome),
+        () => validateEffectOutcome(runtime, declaration, raw.input, outcome),
         function* (error) {
           throw new ChatAnswerValidationError(String(error), { cause: error });
         },
       );
-      return (yield* child.journal.interactions.answer(target.grant, {
+      return (yield* child.journal.interactions.respond(target.grant, {
         ok: true,
         value: prepared,
       })) as Acceptance<CapabilityRequest, unknown, string>;

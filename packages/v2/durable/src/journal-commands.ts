@@ -1,3 +1,4 @@
+import { admitUnstartedRoot } from "./root-admission.ts";
 import { JournalConflict } from "./conflict.ts";
 import type { AcceptanceTransition } from "./types.ts";
 import type { Operation } from "@standard-durability/core";
@@ -112,13 +113,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
         }
         return snapshot.admission.input;
       }
-      if (snapshot.status !== "running" || snapshot.revision !== 0) {
-        throw new Error("Admission requires an unstarted journal");
-      }
-      return yield* commit(
-        { ...snapshot, admission: { input }, revision: snapshot.revision + 1 },
-        input,
-      );
+      return yield* commit(admitUnstartedRoot(record, input), input);
     },
     cancellation: {
       *request(requestId, reason) {
@@ -202,7 +197,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
         yield* records.setRequest(identity, requestId, { ...request, registration });
         return yield* commit({ ...state, revision: state.revision + 1 }, registration);
       },
-      *answer(grant, outcome) {
+      *respond(grant, outcome) {
         const { registration } = yield* registered(grant);
         if (registration.state === "invalidated") {
           throw new Error("Resolution authority revoked");

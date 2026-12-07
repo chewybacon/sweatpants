@@ -11,7 +11,7 @@ import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { admitTool, createToolAcquisition, defineTool } from "@sweatpan.ts/tools";
@@ -168,12 +168,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         await start(function* () {
           // Participant ingress does not acquire a Guest or run its input schema.
           const { host } = assemble();
-          const ingress = yield* installEffectAnswers(
+          const ingress = yield* installEffectReplies(
             host,
             effects.grant(tool.elicits),
             journal.interactions,
           );
-          yield* ingress.answer(waiting.grant, { ok: true, value: "yes" });
+          yield* ingress.respond(waiting.grant, { ok: true, value: "yes" });
         });
       }
       const expected = cancel

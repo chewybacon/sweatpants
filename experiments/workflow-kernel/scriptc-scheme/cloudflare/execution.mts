@@ -92,8 +92,8 @@ export function createLinkedExecution<Y>(
       });
       if (command) {
         const request = yield* journal.interactions.request(command.grant);
-        const outcome = yield* grant.respond(request, { ok: true, value: command.value });
-        yield* host.operations.answer(command.grant, { ok: true, value: outcome });
+        const outcome = yield* grant.validateOutcome(request, { ok: true, value: command.value });
+        yield* host.operations.respond(command.grant, { ok: true, value: outcome });
       }
       // No attempt replacement and no model call. Existing hosting owns uncertainty.
       return yield* host.operations.run();

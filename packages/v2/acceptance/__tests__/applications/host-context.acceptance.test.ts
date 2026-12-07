@@ -8,7 +8,7 @@ import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
 } from "@sweatpan.ts/hosting";
 import {
   createContextCounter,
@@ -201,8 +201,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           }),
         answer: (grant: ResolutionGrant) =>
           start(function* () {
-            const ingress = yield* installEffectAnswers(host, granted, journal.interactions);
-            return yield* ingress.answer(grant, { ok: true, value: true });
+            const ingress = yield* installEffectReplies(host, granted, journal.interactions);
+            return yield* ingress.respond(grant, { ok: true, value: true });
           }),
       };
     }

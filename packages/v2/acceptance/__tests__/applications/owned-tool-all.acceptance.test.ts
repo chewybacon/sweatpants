@@ -362,8 +362,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           // Ingress uses the ordinary response normalization without acquiring a Guest.
           const response = yield* effects
             .grant({ approval })
-            .respond({ effect: approval.id, input: "Publish timing?" }, { ok: true, value });
-          return yield* wait.child.journal.interactions.answer(wait.grant, {
+            .validateOutcome(
+              { effect: approval.id, input: "Publish timing?" },
+              { ok: true, value },
+            );
+          return yield* wait.child.journal.interactions.respond(wait.grant, {
             ok: true,
             value: response,
           });

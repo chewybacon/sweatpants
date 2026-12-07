@@ -131,11 +131,11 @@ export function createHosting<R, Q, V, E, S, Y>(
     *deliveryMode() {
       return "execute";
     },
-    *answer(grant, outcome) {
+    *respond(grant, outcome) {
       if (!options.interactions) {
         throw new Error("Participant interaction capability is not installed");
       }
-      return yield* options.interactions.answer(grant, outcome);
+      return yield* options.interactions.respond(grant, outcome);
     },
     *invalidate(grant, reason) {
       if (!options.interactions) {

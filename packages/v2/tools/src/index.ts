@@ -1,4 +1,5 @@
 export { defineTool, isAuthoredTool } from "./define-tool.ts";
+export { InvocationError, type InvocationErrorCode } from "./invocation-error.ts";
 export {
   implementTool,
   type SyncToolCapabilityHandlers,
@@ -18,7 +19,7 @@ export type { ToolAcquisition } from "./contracts.ts";
 export { createToolAdmission } from "./apis.ts";
 export type { ToolAdmission } from "./contracts.ts";
 export type { ToolRoute } from "./contracts.ts";
-export { installToolRouting } from "./middleware.ts";
+export { installToolRouting, installAdmissionMode } from "./middleware.ts";
 
 export type { ToolContract } from "./contracts.ts";
 export { projectToolContract } from "./contract.ts";
@@ -36,9 +37,22 @@ export type {
   ToolSession,
   ToolSessionOptions,
   ToolRecoveryFactory,
+  ToolStore,
   ToolStorage,
+  ToolHost,
+  InvocationProgram,
+  InvocationResolveOptions,
+  InvocationTarget,
+  InvocationReply,
+  InvocationInteraction,
+  InvocationStop,
+  InvocationStep,
+  InvocationDriverMethods,
+  InvocationDriver,
+  InvocationAdmissionMode,
   ToolHostSnapshot,
   ToolHostMethods,
+  ToolRunContext,
   ToolHostOptions,
-  ToolQuestionRecord,
+  ToolInteractionRecord,
 } from "./contracts.ts";

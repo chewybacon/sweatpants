@@ -16,7 +16,7 @@ import { type ResolutionGrant } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
 } from "@sweatpan.ts/hosting";
 
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -108,9 +108,9 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 return "wait";
               },
             });
-            const answers = yield* installEffectAnswers(host, grant, journal.interactions);
+            const answers = yield* installEffectReplies(host, grant, journal.interactions);
             if (command.kind === "answer") {
-              yield* answers.answer(command.grant, command.outcome);
+              yield* answers.respond(command.grant, command.outcome);
               return { kind: "accepted" as const };
             }
             const result = yield* host.operations.run();

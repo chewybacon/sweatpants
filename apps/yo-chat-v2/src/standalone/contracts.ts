@@ -1,13 +1,13 @@
 import type { Outcome } from "@standard-durability/core";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolQuestionRecord } from "@sweatpan.ts/tools";
+import type { ToolInteractionRecord } from "@sweatpan.ts/tools";
 // Application-local JSON profile and delivery policy for the standalone example.
 /** JSON HTTP profile for one root tool. Domain payloads must be JSON-compatible. */
 export type StandaloneView<R = unknown> = {
   readonly version: "tool-http/1";
   /** Declared elicitations only, as projected by the tool host. */
-  readonly questions: readonly ToolQuestionRecord[];
+  readonly questions: readonly ToolInteractionRecord[];
   readonly execution: string;
   readonly program: string;
 } & (

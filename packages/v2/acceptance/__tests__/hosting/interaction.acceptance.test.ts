@@ -121,14 +121,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(s.counts()).toEqual({ deliveries: 0, attempts: 0, closed: 2, logicalCleanup: 0 });
     expect((await run(() => readJournal(s.journal))).history).toEqual([]);
     const outcome = { ok: true, value: "yes" } as const;
-    const receipt = await run(() => s.host.operations.answer(parked.grant, outcome));
+    const receipt = await run(() => s.host.operations.respond(parked.grant, outcome));
     expect(receipt.entry.request).toEqual(parked.pending.request);
-    expect(await run(() => s.host.operations.answer(parked.grant, outcome))).toEqual({
+    expect(await run(() => s.host.operations.respond(parked.grant, outcome))).toEqual({
       ...receipt,
       duplicate: true,
     });
     await expect(
-      run(() => s.host.operations.answer(parked.grant, { ok: true, value: "no" })),
+      run(() => s.host.operations.respond(parked.grant, { ok: true, value: "no" })),
     ).rejects.toThrow("Conflicting");
     expect(await s.activate()).toEqual({
       state: "completed",
@@ -150,7 +150,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         const reply = yield* runtime.fromPromise((signal) =>
           events.send({ id: "answer", token: parked.grant.resolutionId }, signal),
         );
-        return yield* s.host.operations.answer(parked.grant, { ok: true, value: reply.body });
+        return yield* s.host.operations.respond(parked.grant, { ok: true, value: reply.body });
       });
       const invalidate = run(function* () {
         yield* runtime.fromPromise((signal) =>
@@ -198,7 +198,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     }
     const foreign: ResolutionGrant = { ...parked.grant, resolutionId: "foreign" };
     await expect(
-      run(() => s.host.operations.answer(foreign, { ok: true, value: "yes" })),
+      run(() => s.host.operations.respond(foreign, { ok: true, value: "yes" })),
     ).rejects.toThrow("Unknown resolution");
     await expect(run(() => s.host.operations.invalidate(foreign, "stop"))).rejects.toThrow(
       "Unknown resolution",
@@ -225,7 +225,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(parked.pending.request).toEqual({ kind: "approve", ticket: "ticket-1" });
     expect((await run(() => readJournal(s.journal))).history).toHaveLength(1);
     expect(await s.activate()).toEqual(parked);
-    await run(() => s.host.operations.answer(parked.grant, { ok: true, value: "approved" }));
+    await run(() => s.host.operations.respond(parked.grant, { ok: true, value: "approved" }));
     expect(await s.activate()).toEqual({
       state: "completed",
       value: { ticket: "ticket-1", approval: "approved" },

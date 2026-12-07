@@ -118,7 +118,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                     });
                     let result = yield* childSession.run();
                     if (answerChild && result.state === "waiting") {
-                      yield* childSession.answer(result.grant, { ok: true, value: true });
+                      yield* childSession.respond(result.grant, { ok: true, value: true });
                       result = yield* childSession.run();
                     }
                     return childHostingResult(result);
@@ -208,12 +208,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             : undefined,
         storage: {
           matches: isDeepStrictEqual,
-          *open() {
+          *acquire() {
             opened++;
             yield* runtime.composition.ensure(function* () {
               closed++;
             });
-            return store.open();
+            return store;
           },
         },
         *configure({ effects, acquisition, recovery }) {
@@ -251,7 +251,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         });
         let admissions = 0;
         yield* app.around({
-          *invoke(args, next) {
+          *resolve(args, next) {
             admissions++;
             return yield* next(...args);
           },
@@ -277,14 +277,17 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         yield* identity.set("alice");
         return yield* app.operations.read(tool, store.id);
       }).result;
-      if (snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
+      if (!snapshot || snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
         throw new Error("Expected a parked question");
       }
       expect(snapshot.pending?.request.input).toBe("child:card");
       const grant = snapshot.interaction.grant;
       const accepted = await runtime.start(function* () {
         yield* identity.set("bob");
-        return yield* app.operations.answer(tool, store.id, grant, { ok: true, value: true });
+        return yield* app.operations.respond(tool, store.id, {
+          grant,
+          outcome: { ok: true, value: true },
+        });
       }).result;
       expect(accepted.duplicate).toBe(false);
       expect(acquired).toHaveLength(1); // acceptance does not advance a Guest
@@ -307,8 +310,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(intercepted).toBe(1);
       expect(starts).toBe(2);
       expect(acquired).toEqual(["card", "card"]);
-      // Reads observe without configuring a session; every other command configures.
-      expect(requesters).toEqual(["alice", "bob", "recovery-worker"]);
+      // Only advancement configures a session.
+      expect(requesters).toEqual(["alice", "recovery-worker"]);
       expect(opened).toBe(closed);
       await expect(
         runtime.start(() => app.operations.run(tool, store.id)).result,
@@ -337,8 +340,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       name: "server-answer",
       storage: {
         matches: isDeepStrictEqual,
-        *open() {
-          return store.open();
+        *acquire() {
+          return store;
         },
       },
       *configure({ host, effects }) {
@@ -406,7 +409,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     }
     const grant = waiting.interaction.grant;
     await expect(
-      runtime.start(() => wrong.answer(grant, { ok: true, value: "not-a-boolean" })).result,
+      runtime.start(() => wrong.respond(grant, { ok: true, value: "not-a-boolean" })).result,
     ).rejects.toThrow("program does not match");
     await expect(runtime.start(() => wrong.start({})).result).rejects.toThrow(
       "program does not match",
@@ -420,7 +423,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(unchanged.frontier).toEqual(waiting.frontier);
     expect(unchanged.interaction).toEqual(waiting.interaction);
     expect(configured).toBe(0);
-    await runtime.start(() => original.answer(grant, { ok: true, value: true })).result;
+    await runtime.start(() => original.respond(grant, { ok: true, value: true })).result;
     expect(await runtime.start(() => original.run()).result).toMatchObject({
       state: "completed",
       value: true,
@@ -462,24 +465,30 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         });
       },
     });
-    await runtime.start(() => app.operations.invoke(tool, "detached", {})).result;
+    await runtime.start(function* () {
+      const driver = yield* app.drive(tool, "detached", {});
+      yield* driver.operations.next();
+    }).result;
     const snapshot = await runtime.start(() => app.operations.read(tool, "detached")).result;
+    if (!snapshot) {
+      throw new Error("Expected completed snapshot");
+    }
     expect(snapshot).toMatchObject({ status: "completed", value: true, frontier: { position: 1 } });
     expectTypeOf(snapshot.status === "completed" ? snapshot.value : true).toEqualTypeOf<boolean>();
     // The host projects declared questions; no connection-bound history reader escapes.
-    expect(snapshot.questions).toEqual([
+    expect(snapshot.interactionHistory).toEqual([
       {
         sequence: 0,
         effect: approve.id,
         input: "continue?",
-        state: "answered",
+        state: "replied",
         outcome: { ok: true, value: true },
       },
     ]);
     expect(snapshot).not.toHaveProperty("history");
     expectTypeOf<"history" extends keyof typeof snapshot ? true : false>().toEqualTypeOf<false>();
     expect(structuredClone(snapshot)).toEqual(snapshot);
-    expect(connections).toHaveLength(2);
+    expect(connections).toHaveLength(3);
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();
     }

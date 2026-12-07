@@ -193,7 +193,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         async function answer(label: string) {
           const waiting = waits.get(label)!;
           await start(() =>
-            waiting.journal.interactions.answer(waiting.grant, {
+            waiting.journal.interactions.respond(waiting.grant, {
               ok: true,
               value: { ok: true, value: true },
             }),

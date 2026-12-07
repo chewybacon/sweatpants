@@ -677,11 +677,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               }
               const interactions = waiting.child.journal.interactions;
               const request = yield* interactions.request(waiting.grant);
-              const outcome = yield* effects.grant(confirm.elicits).respond(request, {
+              const outcome = yield* effects.grant(confirm.elicits).validateOutcome(request, {
                 ok: true,
                 value,
               });
-              return yield* interactions.answer(waiting.grant, { ok: true, value: outcome });
+              return yield* interactions.respond(waiting.grant, { ok: true, value: outcome });
             });
           },
         };
@@ -1196,8 +1196,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await start(function* () {
       const request = yield* journal.interactions.request(waiting.grant);
       const effects = createEffectCapabilities(runtime, "cleanup.answer");
-      const answer = yield* effects.grant(tool.elicits).respond(request, { ok: true, value: true });
-      yield* journal.interactions.answer(waiting.grant, { ok: true, value: answer });
+      const answer = yield* effects
+        .grant(tool.elicits)
+        .validateOutcome(request, { ok: true, value: true });
+      yield* journal.interactions.respond(waiting.grant, { ok: true, value: answer });
     });
     expect(await discover()).toEqual([]); // accepted, even though execution has not advanced yet
     expect(await run()).toMatchObject({ state: "cancelled", reason: "stop requested" });

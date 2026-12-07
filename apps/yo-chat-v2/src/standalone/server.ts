@@ -51,22 +51,25 @@ export function createStandaloneHandlers<
       runtime.withSignal(request.signal, function* () {
         let accepted: { receipt: string; duplicate: boolean } | undefined;
         if (method === "POST") {
-          yield* tools.invoke(tool, execution, input);
+          yield* tools.invoke(tool, execution, input!);
         }
         if (method === "PUT") {
-          const result = yield* tools.answer(tool, execution, answer!.grant, answer!.outcome);
+          const result = yield* tools.respond(tool, execution, {
+            grant: answer!.grant,
+            outcome: answer!.outcome,
+          });
           accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
           yield* tools.run(tool, execution);
         }
         const snapshot = yield* tools.read(tool, execution);
-        if (!snapshot.admission) {
+        if (!snapshot) {
           return undefined;
         }
         const base = {
           version: "tool-http/1" as const,
           execution,
           program: snapshot.program,
-          questions: snapshot.questions,
+          questions: snapshot.interactionHistory,
         };
         let view: StandaloneView<R>;
         if (snapshot.status === "completed") {

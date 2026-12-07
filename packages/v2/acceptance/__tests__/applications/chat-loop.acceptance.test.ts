@@ -270,7 +270,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           // This tracer supplies the already-prepared transport Outcome; raw UI ingress
           // is exercised by the main chat/provider journey's owned elicitation tool.
           const task = runtime.start(() =>
-            journal.interactions.answer(resolution, {
+            journal.interactions.respond(resolution, {
               ok: true,
               value: { ok: true, value: "approved" },
             }),

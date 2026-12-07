@@ -353,7 +353,7 @@ for (const storage of ["memory", "sqlite"] as const) {
         contract.context.parse(request);
         const value = contract.response.parse(input);
         // The journal rechecks authority atomically; this earlier read grants no lease.
-        return yield* ingress.answer(target.grant, { ok: true, value });
+        return yield* ingress.respond(target.grant, { ok: true, value });
       }
       function submit(targetInput: unknown, input: unknown, role: "participant" | "operator") {
         return start(() => accept(targetInput, input, role)).result;

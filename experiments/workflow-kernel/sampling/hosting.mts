@@ -91,10 +91,10 @@ export function createSamplingHost<Y>(
       });
       if (command && "grant" in command) {
         const request = yield* options.journal.interactions.request(command.grant);
-        const outcome = yield* grant.respond(request, { ok: true, value: command.value });
+        const outcome = yield* grant.validateOutcome(request, { ok: true, value: command.value });
         // Match defineEffect.call and grant.handle: successful delivery carries a
         // domain Outcome. Scheme and typed tool authoring see the same envelope.
-        yield* host.operations.answer(command.grant, { ok: true, value: outcome });
+        yield* host.operations.respond(command.grant, { ok: true, value: outcome });
       } else if (command) {
         yield* host.operations.cancel(command.cancel, "player stopped");
       }

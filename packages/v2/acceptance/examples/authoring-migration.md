@@ -167,11 +167,11 @@ const tools = createToolHost(runtime, {
 function* play() {
   const board = yield* tools.invoke(playTtt, "friday", {});
   // A later caller with the same store: no journal access, no history scan.
-  const seen = yield* tools.read(playTtt, "friday"); // interaction.grant, questions[]
-  if (seen.interaction?.state === "waiting") {
-    yield* tools.answer(playTtt, "friday", seen.interaction.grant, {
-      ok: true,
-      value: { position: 4 },
+  const seen = yield* tools.read(playTtt, "friday"); // interaction.grant, interactionHistory[]
+  if (seen?.interaction?.state === "waiting") {
+    yield* tools.respond(playTtt, "friday", {
+      grant: seen.interaction.grant,
+      outcome: { ok: true, value: { position: 4 } },
     });
     return yield* tools.run(playTtt, "friday");
   }

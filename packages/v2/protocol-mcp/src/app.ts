@@ -128,7 +128,10 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
           return { execution, result: yield* host.invoke(exposure.tool, execution, args) };
         }
         // Acceptance validates the exact pending grant and authored reply schema.
-        yield* host.answer(exposure.tool, execution, state.grant, outcome!);
+        yield* host.respond(exposure.tool, execution, {
+          grant: state.grant,
+          outcome: outcome!,
+        });
         return { execution, result: yield* host.run(exposure.tool, execution) };
       }),
     ).result;

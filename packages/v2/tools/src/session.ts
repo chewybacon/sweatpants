@@ -5,12 +5,13 @@ import { createRecovery } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
   installGuestRetention,
+  validateEffectOutcome,
 } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createToolAcquisition } from "./acquisition.ts";
 import { createToolAdmission } from "./apis.ts";
+import { declaredInteraction } from "./interaction-request.ts";
 import { installElicitHandlers } from "./middleware.ts";
 import type { ToolDefinition, ToolSession, ToolSessionOptions } from "./contracts.ts";
 
@@ -90,17 +91,23 @@ export function createToolSession<
         return yield* host.operations.run();
       });
     },
-    read: () => configured(() => journal.read()),
+    *read() {
+      const stored = yield* journal.read();
+      if (stored.program !== tool.id) {
+        throw new Error("Tool session program does not match journal");
+      }
+      return stored;
+    },
     run: () => configured(() => host.operations.run()),
-    answer(grant, outcome) {
-      return configured(function* () {
-        const ingress = yield* installEffectAnswers(
-          host,
-          effects.grant(tool.elicits),
-          journal.interactions,
-        );
-        return yield* ingress.answer(grant, outcome);
-      });
+    *respond(grant, outcome) {
+      const stored = yield* journal.read();
+      if (stored.program !== tool.id) {
+        throw new Error("Tool session program does not match journal");
+      }
+      const raw = yield* journal.interactions.request(grant);
+      const { request, declaration } = declaredInteraction(tool.id, tool, raw);
+      const validated = yield* validateEffectOutcome(runtime, declaration, request.input, outcome);
+      return yield* journal.interactions.respond(grant, { ok: true, value: validated });
     },
   };
   function configured<T>(work: Work<T, Y>) {

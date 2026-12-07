@@ -25,6 +25,55 @@ function assertOutcome(value: unknown): asserts value is Outcome<unknown, unknow
   }
 }
 
+function* parseSchema<S extends StandardSchemaV1, Y>(
+  runtime: Pick<Runtime<Y>, "fromPromise">,
+  schema: S,
+  input: unknown,
+): Operation<StandardSchemaV1.InferOutput<S>, Y> {
+  const result = yield* runtime.fromPromise(async () => schema["~standard"].validate(input));
+  if (result.issues) {
+    throw new Error("Effect schema rejected value", { cause: result.issues });
+  }
+  return result.value;
+}
+
+function* finalizeOutcome<Y>(
+  runtime: Pick<Runtime<Y>, "fromPromise">,
+  definition: Pick<EffectDefinition, "context" | "response" | "resolve">,
+  outcome: Outcome<unknown, unknown>,
+  getNormalizedContext: () => Operation<unknown, Y>,
+): Operation<Outcome<unknown, unknown>, Y> {
+  assertOutcome(outcome);
+  if (!outcome.ok) {
+    return outcome;
+  }
+  const parsed = definition.response
+    ? yield* parseSchema(runtime, definition.response, outcome.value)
+    : outcome.value;
+  let value = parsed;
+  if (definition.resolve) {
+    const normalized = yield* getNormalizedContext();
+    const resolved = definition.resolve(normalized, parsed);
+    if (isEffectRejection(resolved)) {
+      throw new Error(resolved.reason);
+    }
+    value = resolved;
+  }
+  return { ok: true, value };
+}
+
+/** Validate and normalize one authored response against its effect declaration without creating a host registry. */
+export function validateEffectOutcome<Y>(
+  runtime: Pick<Runtime<Y>, "fromPromise">,
+  definition: Pick<EffectDefinition, "context" | "response" | "resolve">,
+  input: unknown,
+  outcome: Outcome<unknown, unknown>,
+): Operation<Outcome<unknown, unknown>, Y> {
+  return finalizeOutcome(runtime, definition, outcome, () =>
+    parseSchema(runtime, definition.context, input),
+  );
+}
+
 /**
  * Create host-owned effect installation, middleware and grants.
  * Grants are trusted assembly, not remote credentials. Install admission before routing.
@@ -41,23 +90,15 @@ export function createEffectCapabilities<Y>(
       definition: object;
       api: Api<EffectMethods<unknown, unknown, unknown, Y>, Y>;
       handle(input: unknown): Operation<Outcome<unknown, string>, Y>;
-      respond(
+      validateOutcome(
         input: unknown,
         outcome: Outcome<unknown, unknown>,
       ): Operation<Outcome<unknown, unknown>, Y>;
     }
   >();
 
-  function* parse<S extends StandardSchemaV1>(
-    schema: S,
-    input: unknown,
-  ): Operation<StandardSchemaV1.InferOutput<S>, Y> {
-    const result = yield* runtime.fromPromise(async () => schema["~standard"].validate(input));
-    if (result.issues) {
-      throw new Error("Effect schema rejected value");
-    }
-    return result.value;
-  }
+  const parse = <S extends StandardSchemaV1>(schema: S, input: unknown) =>
+    parseSchema(runtime, schema, input);
 
   function prepare(definition: EffectDefinition) {
     const existing = definitions.get(definition.id);
@@ -81,45 +122,13 @@ export function createEffectCapabilities<Y>(
       *handle(input: unknown): Operation<Outcome<unknown, string>, Y> {
         const normalized = yield* parse(definition.context, input);
         const outcome = yield* api.operations.handle(normalized);
-        assertOutcome(outcome);
-        if (!outcome.ok) {
-          return { ok: true, value: outcome };
-        }
-        const parsed = definition.response
-          ? yield* parse(definition.response, outcome.value)
-          : outcome.value;
-        let value = parsed;
-        if (definition.resolve) {
-          const resolved = definition.resolve(normalized, parsed);
-          if (isEffectRejection(resolved)) {
-            throw new Error(resolved.reason);
-          }
-          value = resolved;
-        }
-        return { ok: true, value: { ok: true, value } };
+        const validated = yield* finalizeOutcome(runtime, definition, outcome, function* () {
+          return normalized;
+        });
+        return { ok: true, value: validated };
       },
-      *respond(
-        input: unknown,
-        outcome: Outcome<unknown, unknown>,
-      ): Operation<Outcome<unknown, unknown>, Y> {
-        assertOutcome(outcome);
-        if (!outcome.ok) {
-          return outcome;
-        }
-        const parsed = definition.response
-          ? yield* parse(definition.response, outcome.value)
-          : outcome.value;
-        let value = parsed;
-        if (definition.resolve) {
-          const normalized = yield* parse(definition.context, input);
-          const resolved = definition.resolve(normalized, parsed);
-          if (isEffectRejection(resolved)) {
-            throw new Error(resolved.reason);
-          }
-          value = resolved;
-        }
-        return { ok: true, value };
-      },
+      validateOutcome: (input: unknown, outcome: Outcome<unknown, unknown>) =>
+        validateEffectOutcome(runtime, definition, input, outcome),
     };
     definitions.set(definition.id, prepared);
     return prepared;
@@ -286,11 +295,11 @@ export function createEffectCapabilities<Y>(
           return yield* next(pending);
         },
       },
-      *respond(
+      *validateOutcome(
         request: CapabilityRequest,
         outcome: Outcome<unknown, unknown>,
       ): Operation<Outcome<unknown, unknown>, Y> {
-        return yield* resolve(request).respond(request.input, outcome);
+        return yield* resolve(request).validateOutcome(request.input, outcome);
       },
       *handle(request: CapabilityRequest): Operation<Outcome<unknown, string>, Y> {
         return yield* resolve(request).handle(request.input);

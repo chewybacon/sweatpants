@@ -294,7 +294,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       transportError?: string,
     ) {
       return start(() =>
-        children[index]!.journal.interactions.answer(
+        children[index]!.journal.interactions.respond(
           waits.get(index)!.grant,
           transportError === undefined
             ? { ok: true, value: outcome }
@@ -344,7 +344,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       },
       finish() {
         return start(() =>
-          journal.interactions.answer(parentWait!, {
+          journal.interactions.respond(parentWait!, {
             ok: true,
             value: { ok: true, value: "parent closed" },
           }),
@@ -401,7 +401,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         expect((await s.snapshot()).history).toHaveLength(0);
         await expect(
           start(() =>
-            loserChild.journal.interactions.answer(stale, {
+            loserChild.journal.interactions.respond(stale, {
               ok: true,
               value: { ok: true, value: "late" },
             }),

@@ -15,7 +15,7 @@ import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { createToolAcquisition, defineTool } from "@sweatpan.ts/tools";
@@ -264,12 +264,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                   throw new Error("Tool is not waiting");
                 }
                 const { host } = childHost(waiting.child);
-                const answers = yield* installEffectAnswers(
+                const answers = yield* installEffectReplies(
                   host,
                   effects.grant(investigate.elicits),
                   waiting.child.journal.interactions,
                 );
-                return yield* answers.answer(waiting.grant, { ok: true, value: raw });
+                return yield* answers.respond(waiting.grant, { ok: true, value: raw });
               }).result;
             },
             get wait() {

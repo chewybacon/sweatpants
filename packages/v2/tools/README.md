@@ -35,41 +35,69 @@ and the `direct-game` acceptance journey demonstrate this path.
 
 ## Direct invocation with a configured host
 
-`createToolHost(runtime, { name, storage, configure })` returns an ordinary scoped `Api`
-with `invoke`, `answer`, `run` and `read` commands. Each takes the tool and an execution
-ID. Construction opens nothing and starts no work.
+`createToolHost(runtime, { name, storage, configure })` returns a scoped `ToolHost`.
+Construction opens nothing and starts no work.
+
+- Use `host.drive(tool, execution, input?)` for local/multi-step scoped iteration (`driver.operations.next(reply?)`). Omit `input` to resume.
+- Use `host.operations` (`invoke`, `resolve`, `run`, `respond`, `read`, `interactions`) at stateless request boundaries such as HTTP or MCP.
+- Use `installAdmissionMode(host, "create-only" | "resume-only")` for scoped creation policy; local errors throw `InvocationError` with a stable `code`.
+
+| Operation               | Opens storage | Runs `configure` | Advances execution |
+| ----------------------- | ------------- | ---------------- | ------------------ |
+| `resolve`               | Yes           | No               | No                 |
+| `invoke`                | Yes           | Yes (`run`)      | Yes                |
+| `run`                   | Yes           | Yes              | Yes                |
+| `respond`               | Yes           | No               | No                 |
+| `read` / `interactions` | Yes           | No               | No                 |
 
 ```ts
-const tools = createToolHost(runtime, {
+const host = createToolHost(runtime, {
   name: "investigations",
   storage: sqliteToolStorage(runtime, () => new DatabaseSync(path)), // or any ToolStorage
   // recovery: selectedRecovery, placement: selectedPlacement,
-  *configure({ effects, acquisition, recovery, host }) {
+  *configure({ effects, acquisition, recovery, host }, _tool) {
     yield* effects.install(readFile, readFileHandler);
     yield* acquisition.around(traceAcquisition);
     yield* recovery.execution.around(traceAdvancement);
     yield* host.around(continuationBudget);
   },
-}).operations;
+});
+const tools = host.operations;
 
-// These operations inherit caller-installed ports, contexts and middleware.
+// Direct scoped iteration:
+function* iterate(executionId: string) {
+  const driver = yield* host.drive(investigate, executionId, { path: "report.txt" });
+  let step = yield* driver.operations.next();
+  while (!step.done) {
+    if (step.state !== "waiting") {
+      return step.stop;
+    }
+    step = yield* driver.operations.next({ ...step.interactions[0], outcome });
+  }
+  return step;
+}
+
+// Or command-level operations (e.g. HTTP/MCP request handlers):
 function* review(executionId: string) {
   yield* tools.invoke(investigate, executionId, { path: "report.txt" });
   const snapshot = yield* tools.read(investigate, executionId); // any later caller, same store
-  if (snapshot.interaction?.state === "waiting") {
-    yield* tools.answer(investigate, executionId, snapshot.interaction.grant, outcome);
+  if (snapshot?.interaction?.state === "waiting") {
+    yield* tools.respond(investigate, executionId, {
+      grant: snapshot.interaction.grant,
+      outcome,
+    });
     // Acceptance and advancement are separate: a lost response can retry the identical
-    // answer, and run repairs interrupted advancement without another answer.
+    // reply, and run repairs interrupted advancement without another reply.
     return yield* tools.run(investigate, executionId);
   }
 }
 ```
 
-`invoke` validates and pins normalized input before advancement; `run` recovers the
+`invoke` delegates through `resolve` then `run`. `resolve` validates and pins normalized input under the active admission policy; `run` recovers the
 persisted input without repeating schema transforms. This includes admission pinned by
 trusted lower-level journal code; that caller owns normalization. `run` repairs the gap
 between admission and first advancement, not just previously started Guests.
-`answer` validates against the original elicitation declaration and accepts through the
+`respond` validates against the original elicitation declaration and accepts through the
 existing journal authority, without advancing. The grant must match the execution's
 current registered wait: another execution's grant, a presentation key or a read position
 is not authority. Results and input types stay inferred from the tool argument; the answer
@@ -77,28 +105,31 @@ envelope is validated at runtime against its stored request. Concurrent writes r
 existing journal conflict and duplicate-receipt rules.
 
 `read` returns a detached `ToolHostSnapshot`: journal status, the current `interaction`
-(with its exact grant) and `questions`, the tool's declared elicitations in journal order
-(answered, failed, waiting, blocked or cancelled). Capability requests are not listed.
+(with its exact grant) and `interactionHistory`, the tool's declared elicitations in journal order
+(replied, failed, waiting, blocked or cancelled). Capability requests are not listed.
 It neither acquires a Guest nor runs `configure`, so callers never scan journal entries
 and a broken configuration does not hide state. Connection-bound history readers do not
 escape the command.
 
 `ToolStorage` is the storage port: `matches` (request equality agreeing with the codec)
-and `open(execution, program)`, which returns that execution's journal and must register
-connection cleanup in the calling command scope, including after partial acquisition.
+and `acquire(execution, program)`, which returns that execution's `ToolStore` (`resolve` + `open`)
+and must register connection cleanup in the calling command scope, including after partial acquisition.
 Storage is untyped; the host verifies execution and program identity before any work.
 `sqliteToolStorage` from `@sweatpan.ts/storage-sqlite/node` opens a fresh Node SQLite
 connection per command.
 
-Each command opens storage inside an inherited child scope and uses `createToolSession`.
-`configure` installs effects and policy on the exact session instances used by
-`invoke`, `answer` and `run`, after required admission, retention and default
-elicitation routing. Keep installations lazy and do not invoke session commands
+`run` opens storage inside an inherited child scope and uses `createToolSession`.
+Declared authored child tools in `capabilities` are routed automatically at `min` precedence.
+`configure(session, tool)` installs effects and policy only for `run`, running once for the
+root session and recursively for each invoked declared child (`tool` identifies the active node).
+Override a declared child route by installing `session.host.around({ child })` in `configure`.
+`read` observes root state and root history only; use `interactions` to discover waits across
+the owned child tree. `configure` runs after required admission, retention, declared-child
+routing, and default elicitation routing. Keep installations lazy and do not invoke session commands
 recursively. Installing a handler grants nothing: each tool's declarations still gate
 which effects it may request. Default elicits park; `installElicitHandlers` can override
 them with server handlers. Configuration failure, command failure and interruption unwind
-owned resources. Storage opens per command; invoking then reading performs two
-independently owned opens.
+owned resources. Admission, advancement and observation each own their connection.
 
 There is no hidden `runtime.start`, global application scope, HTTP router, authorization
 or scheduler. A framework adapter owns its native task and request signal. Applications
@@ -219,7 +250,7 @@ middleware can still wrap or bypass it. `effects.api(definition).around` compose
 handler behavior as usual. Unrelated effects delegate unchanged.
 
 This helper does not grant capabilities, install admission, present requests, or install
-answer ingress. A participant host supplies interactions and uses `installEffectAnswers`
+answer ingress. A participant host supplies interactions and uses `installEffectReplies`
 for later answers. Parked request context remains caller input; automatic handlers receive
 schema output. Both paths normalize successful answers before recording them.
 
@@ -293,8 +324,8 @@ const bound =
   );
 const request = yield * bound.interactions.request(resolutionGrant);
 const granted = effects.grant(bound.tool.elicits);
-const outcome = yield * granted.respond(request, { ok: true, value: rawAnswer });
-const receipt = yield * bound.interactions.answer(resolutionGrant, { ok: true, value: outcome });
+const outcome = yield * granted.validateOutcome(request, { ok: true, value: rawAnswer });
+const receipt = yield * bound.interactions.respond(resolutionGrant, { ok: true, value: outcome });
 ```
 
 The resolver first opens the persisted direct child through the supplied owner and

@@ -120,7 +120,7 @@ create an executing attempt or accept a synthetic registration result. The live
 Guest is already disposed when hosting returns. A UI can present this registered
 request without an external creation effect.
 
-Submit the answer through `host.operations.answer(grant, outcome)`, then run a new
+Submit the answer through `host.operations.respond(grant, outcome)`, then run a new
 activation. Identical delivery recovers its receipt; conflicting delivery fails.
 Transport adapters must authenticate the participant and validate the response
 before calling this trusted API. A resolution ID alone is not authentication.
@@ -360,8 +360,8 @@ Answer-only consumers can compose the existing operations without a Host:
 
 ```ts
 const request = yield * journal.interactions.request(resolutionGrant);
-const outcome = yield * grantedEffects.respond(request, { ok: true, value: rawAnswer });
-const receipt = yield * journal.interactions.answer(resolutionGrant, { ok: true, value: outcome });
+const outcome = yield * grantedEffects.validateOutcome(request, { ok: true, value: rawAnswer });
+const receipt = yield * journal.interactions.respond(resolutionGrant, { ok: true, value: outcome });
 ```
 
 The application must resolve the intended execution and select its original effect
@@ -373,10 +373,10 @@ must recheck authority atomically. No Guest acquisition is needed.
 For an existing Host, install effect-aware answer middleware in the ingress scope:
 
 ```ts
-const answers = yield * installEffectAnswers(host, grantedEffects, journal.interactions);
-yield * answers.answer(resolutionGrant, { ok: true, value: rawAnswer });
+const replies = yield * installEffectReplies(host, grantedEffects, journal.interactions);
+yield * replies.respond(resolutionGrant, { ok: true, value: rawAnswer });
 // Structured authored failures do not become transport failures:
-// yield* answers.answer(resolutionGrant, { ok: false, error: { code: "declined" } });
+// yield* replies.respond(resolutionGrant, { ok: false, error: { code: "declined" } });
 ```
 
 Use the returned answer view within its installation scope or descendants. It accepts

@@ -2,6 +2,7 @@ import {
   createJournalBinding,
   createJournalTransaction,
   createJournalRecord,
+  resolveRootAdmission,
   type JournalBackend,
   type JournalRecords,
   type JournalRecord,
@@ -172,6 +173,22 @@ export function createSqliteJournalStore<R, Q, V, E, S = unknown, Y = never>(
   };
   return {
     id,
+    *resolve(request) {
+      const serializer = yield* serialization.resolve();
+      return db.transaction(() => {
+        const row = db.get(select, id, id);
+        const record = row ? (decode(serializer, row) as JournalRecord) : undefined;
+        const decision = resolveRootAdmission(record, program, request, equals);
+        if (!decision.ok) {
+          return decision;
+        }
+        if (decision.created) {
+          db.run(set, id, id, serializer.format, serializer.encode(decision.created));
+          db.run(requestIntent, id, crypto.randomUUID());
+        }
+        return { ok: true as const };
+      });
+    },
     activations: {
       *read() {
         const row = db.get(readIntent, id);

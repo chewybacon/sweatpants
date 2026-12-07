@@ -14,6 +14,7 @@ import type {
   OwnedChildrenOptions,
 } from "./contracts.ts";
 import type { ChildBinding } from "./types.ts";
+import { JournalProgramMismatch } from "./conflict.ts";
 import { stageBindings } from "./bindings.ts";
 import { createJournalCommands } from "./journal-commands.ts";
 import { createJournalTree } from "./journal-tree.ts";
@@ -39,7 +40,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         const staged = yield* stageBindings(transaction, bindings);
         const records = transaction.records;
         if ((yield* records.get(id))?.snapshot.program !== program) {
-          throw new Error("Journal program mismatch");
+          throw new JournalProgramMismatch("Journal program mismatch");
         }
         const revocations: AttemptRevocation[] = [];
         if (options.revocations) {
@@ -83,7 +84,10 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         link,
         journal: {
           id: child.id,
-          interactions: { request: child.interactions.request, answer: child.interactions.answer },
+          interactions: {
+            request: child.interactions.request,
+            respond: child.interactions.respond,
+          },
         },
       };
     }
@@ -121,7 +125,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
       ): Operation<OwnedChildInteractions<CQ, CV, CE, Y>, Y> {
         const link = yield* ownedLink(childId);
         if (link.program !== expectedProgram) {
-          throw new Error("Journal program mismatch");
+          throw new JournalProgramMismatch("Journal program mismatch");
         }
         return interactionBinding<CQ, CV, CE>(link);
       },
@@ -214,8 +218,8 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         *register(...args) {
           return yield* command((journal) => journal.interactions.register(...args));
         },
-        *answer(...args) {
-          return yield* command((journal) => journal.interactions.answer(...args));
+        *respond(...args) {
+          return yield* command((journal) => journal.interactions.respond(...args));
         },
         *invalidate(...args) {
           return yield* command((journal) => journal.interactions.invalidate(...args));

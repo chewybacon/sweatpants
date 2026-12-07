@@ -48,7 +48,7 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
       busy.delete(id);
     }
   }
-  function journal<R>(id: string, program: string) {
+  function journalStore<R>(id: string, program: string) {
     return createSqliteJournalStore<R, CapabilityRequest, unknown, string, unknown, EffectionYield>(
       {
         id,
@@ -61,15 +61,18 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
           },
         },
       },
-    ).open();
+    );
+  }
+  function journal<R>(id: string, program: string) {
+    return journalStore<R>(id, program).open();
   }
   // Program roots share one configured host; each command opens its own journal binding.
   const programs = createToolHost(runtime, {
     name: "pick-move/programs",
     storage: {
       matches,
-      *open(id, program) {
-        return journal<unknown>(id, program);
+      *acquire(id, program) {
+        return journalStore<unknown>(id, program);
       },
     },
   }).operations;
@@ -213,6 +216,7 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                           command(root, function* () {
                             const snapshot = yield* programs.read(tool, root);
                             if (
+                              !snapshot ||
                               snapshot.interaction?.state !== "waiting" ||
                               !matches(snapshot.interaction.grant, grant)
                             ) {
@@ -226,7 +230,7 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                             if (validated?.issues) {
                               throw new Error("Invalid reply");
                             }
-                            yield* delivery.answer(ticket, {
+                            yield* delivery.respond(ticket, {
                               ok: true,
                               value: z.json().parse(value),
                             });
@@ -235,21 +239,24 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                             if (done.state !== "completed") {
                               throw new Error("Reply not committed");
                             }
-                            yield* programs.answer(tool, root, grant, {
-                              ok: true,
-                              value: done.value,
+                            yield* programs.respond(tool, root, {
+                              grant,
+                              outcome: { ok: true, value: done.value },
                             });
                           }),
                       };
                     }
                     const value = yield* recipient[receive](offer, turn);
-                    yield* delivery.answer(ticket, { ok: true, value: z.json().parse(value) });
+                    yield* delivery.respond(ticket, { ok: true, value: z.json().parse(value) });
                     receipt = yield* delivery.run();
                   }
                   if (receipt.state !== "completed") {
                     throw new Error(`Dispatch did not complete: ${receipt.state}`);
                   }
-                  yield* programs.answer(tool, root, grant, { ok: true, value: receipt.value });
+                  yield* programs.respond(tool, root, {
+                    grant,
+                    outcome: { ok: true, value: receipt.value },
+                  });
                   state = yield* programs.run(tool, root);
                 }
                 if (state.state !== "completed") {

@@ -309,9 +309,9 @@ forEachRuntime((runtime) => {
     });
     expect(declined).toMatchObject({ isError: true });
     const after = await runtime.start(() => host.operations.read(playTtt, "game-1")).result;
-    expect(after.questions.at(-1)).toMatchObject({
+    expect(after?.interactionHistory.at(-1)).toMatchObject({
       input: { board: third.board, seat: "X" },
-      state: "answered",
+      state: "replied",
       outcome: { ok: false, error: { action: "decline" } },
     });
     expect(await call({ requestState: third.state, inputResponses: move(8) })).toMatchObject({

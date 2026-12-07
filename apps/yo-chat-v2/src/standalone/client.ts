@@ -241,7 +241,9 @@ export function createStandaloneClient<
           state:
             question.state === "waiting" || question.state === "blocked"
               ? "pending"
-              : question.state,
+              : question.state === "replied"
+                ? "answered"
+                : question.state,
           delivery: pending
             ? sendingAnswer && !sendingAnswer.aborted
               ? "sending"
@@ -249,7 +251,7 @@ export function createStandaloneClient<
             : "idle",
           canRespond,
           submitted: pending?.outcome,
-          outcome: question.state === "answered" ? question.outcome : undefined,
+          outcome: question.state === "replied" ? question.outcome : undefined,
           error: question.state === "failed" ? question.error : undefined,
           respond: (value: unknown) =>
             canRespond ? answer(view!, { ok: true, value }) : Promise.resolve(),

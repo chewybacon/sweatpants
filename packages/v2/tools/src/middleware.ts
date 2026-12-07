@@ -1,18 +1,38 @@
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import type { ElicitSelection } from "./contracts.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Operation, Outcome } from "@standard-durability/core";
+import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { EffectCapabilities, Hosting } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ElicitHandlers, ToolRoute } from "./contracts.ts";
+import type {
+  ElicitHandlers,
+  ToolRoute,
+  ToolHostMethods,
+  InvocationAdmissionMode,
+} from "./contracts.ts";
+
+/** Select the default admission policy in the caller's scope; explicit call modes take precedence. */
+export function installAdmissionMode<Y>(
+  host: Pick<Api<ToolHostMethods<Y>, Y>, "around">,
+  mode: InvocationAdmissionMode,
+) {
+  return host.around(
+    {
+      *resolve([tool, execution, options], next) {
+        return yield* next(tool, execution, { ...options, mode: options?.mode ?? mode });
+      },
+    },
+    { at: "min" },
+  );
+}
 
 /**
  * Install scoped delivery policy for every declared elicitation. Supplied handlers
  * execute with normalized request context and return raw authored Outcomes through
  * existing effect delivery/response validation. Omitted handlers park through the
- * host's participant registration; use installEffectAnswers to submit later answers.
+ * host's participant registration; use installEffectReplies to submit later replies.
  * Unrelated effects delegate to surrounding middleware. Inner installations replace
  * policy for this tool's entire elicitation set and disappear on scope exit. Routing
  * uses min middleware, so ordinary outer middleware can wrap or bypass this policy.

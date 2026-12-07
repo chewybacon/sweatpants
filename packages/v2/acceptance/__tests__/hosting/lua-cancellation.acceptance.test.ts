@@ -284,7 +284,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       }
       async function answer(index: number, value: string) {
         await start(() =>
-          children[index]!.journal.interactions.answer(waits.get(index)!.grant, {
+          children[index]!.journal.interactions.respond(waits.get(index)!.grant, {
             ok: true,
             value,
           }),
@@ -304,7 +304,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       if (!duringCleanup) {
         await expect(
           start(() =>
-            children[0]!.journal.interactions.answer(loserGrant, { ok: true, value: "late" }),
+            children[0]!.journal.interactions.respond(loserGrant, { ok: true, value: "late" }),
           ),
         ).rejects.toThrow("revoked");
       }
@@ -318,7 +318,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect((await run()).state).toBe("waiting");
       expect((await start(() => children[0]!.journal.read())).status).toBe("cancelled");
       await start(() =>
-        journal.interactions.answer(parentWait!, { ok: true, value: "parent closed" }),
+        journal.interactions.respond(parentWait!, { ok: true, value: "parent closed" }),
       );
       await expect(run()).resolves.toEqual({ state: "completed", value: "winner" });
     });

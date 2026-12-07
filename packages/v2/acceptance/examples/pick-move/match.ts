@@ -137,7 +137,7 @@ export function openMatch<Y>(
         if (state.state === "waiting") {
           player.present(turn, function* (choice) {
             yield* pending(target);
-            yield* session.answer(state.grant, { ok: true, value: choice });
+            yield* session.respond(state.grant, { ok: true, value: choice });
             yield* session.run();
           });
         }
@@ -152,7 +152,7 @@ export function openMatch<Y>(
       if (s.status !== "completed") {
         throw new Error("No committed choice");
       }
-      return yield* game.answer(target.grant, { ok: true, value: s.value });
+      return yield* game.respond(target.grant, { ok: true, value: s.value });
     },
   };
   return {

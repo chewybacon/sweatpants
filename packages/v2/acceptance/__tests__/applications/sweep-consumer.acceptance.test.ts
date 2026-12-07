@@ -303,7 +303,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       throw new Error("Expected approval");
     }
     const grant = snapshot.interaction.grant;
-    await start(() => journal.interactions.answer(grant, { ok: true, value: "yes" }));
+    await start(() => journal.interactions.respond(grant, { ok: true, value: "yes" }));
     scenario.rig.reopen();
     app = scenario.assemble(); // No notification or prompt wakeup exists.
     const completed = await visit("b");

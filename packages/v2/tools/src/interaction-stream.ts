@@ -1,3 +1,4 @@
+import { declaredInteraction, waitingRequest } from "./interaction-request.ts";
 import type { JournalReader } from "@sweatpan.ts/durable";
 import { createJournalTreeStream, type JournalTreeObservation } from "@sweatpan.ts/hosting";
 import {
@@ -39,40 +40,12 @@ export function createToolInteractionStream<Y>(
         if (state.status !== "running" || state.interaction?.state !== "waiting") {
           continue;
         }
-        const pending = state.pending;
-        if (!pending || pending.id !== state.interaction.grant.requestId) {
-          throw new Error("Registered interaction has no matching pending request");
-        }
-        const contract = contracts.get(node.program);
-        if (!contract || contract.id !== node.program) {
-          throw new Error("Unknown interaction program");
-        }
-        const request = pending.request;
-        if (
-          !request ||
-          typeof request !== "object" ||
-          !("effect" in request) ||
-          typeof request.effect !== "string" ||
-          !("input" in request)
-        ) {
-          throw new Error("Malformed authored interaction request");
-        }
-        const matches = Object.values(contract.elicits).filter(
-          (effect) => effect.id === request.effect,
+        const pending = waitingRequest(state.pending, state.interaction.grant);
+        const { declaration, request } = declaredInteraction(
+          node.program,
+          contracts.get(node.program),
+          pending.request,
         );
-        const declaration = matches[0];
-        if (!declaration) {
-          throw new Error("Undeclared interaction");
-        }
-        if (
-          matches.some(
-            (candidate) =>
-              candidate.context !== declaration.context ||
-              candidate.response !== declaration.response,
-          )
-        ) {
-          throw new Error("Ambiguous interaction declaration");
-        }
         return {
           done: false,
           value: {

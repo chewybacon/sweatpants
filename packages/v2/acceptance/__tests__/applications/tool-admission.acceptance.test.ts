@@ -7,7 +7,7 @@ import { createRecovery } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import {
@@ -183,12 +183,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             },
             answer(grant: Parameters<typeof journal.interactions.request>[0]) {
               return start(function* () {
-                const answers = yield* installEffectAnswers(
+                const answers = yield* installEffectReplies(
                   host,
                   effects.grant(tool.elicits),
                   journal.interactions,
                 );
-                return yield* answers.answer(grant, { ok: true, value: "yes" });
+                return yield* answers.respond(grant, { ok: true, value: "yes" });
               }).result;
             },
           };

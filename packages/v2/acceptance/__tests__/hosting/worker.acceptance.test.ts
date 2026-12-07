@@ -350,7 +350,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         if (cancel) {
           yield* second.host.operations.cancel(wait.pending.id, "external cancellation");
         } else {
-          yield* second.host.operations.answer(wait.grant, { ok: true, value: "approved" });
+          yield* second.host.operations.respond(wait.grant, { ok: true, value: "approved" });
         }
         const cleanup = yield* second.host.operations.run();
         if (cleanup.state !== "waiting") {
@@ -371,7 +371,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           throw new Error("Expected recovered cleanup");
         }
         expect(cleanup.grant).toEqual(result.grant);
-        yield* third.host.operations.answer(cleanup.grant, { ok: true, value: "released" });
+        yield* third.host.operations.respond(cleanup.grant, { ok: true, value: "released" });
         return yield* third.host.operations.run();
       }).result;
       if (cancel) {

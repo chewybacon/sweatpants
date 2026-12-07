@@ -1,4 +1,4 @@
-import type { ToolQuestionRecord } from "@sweatpan.ts/tools";
+import type { ToolInteractionRecord } from "@sweatpan.ts/tools";
 import type { StandaloneAnswer, StandaloneView } from "./contracts.ts";
 
 function object(value: unknown): Record<string, unknown> {
@@ -76,7 +76,7 @@ export function parseStandaloneView(value: unknown): StandaloneView {
   }
 }
 
-function questions(value: unknown): readonly ToolQuestionRecord[] {
+function questions(value: unknown): readonly ToolInteractionRecord[] {
   if (!Array.isArray(value)) {
     throw new Error("Missing tool question history");
   }
@@ -99,13 +99,13 @@ function questions(value: unknown): readonly ToolQuestionRecord[] {
     if (data.state === "failed") {
       return { ...base, state: "failed", error: string(data.error) };
     }
-    if (data.state === "answered") {
+    if (data.state === "replied") {
       const outcome = object(data.outcome);
       if (outcome.ok === true && Object.hasOwn(outcome, "value")) {
-        return { ...base, state: "answered", outcome: { ok: true, value: outcome.value } };
+        return { ...base, state: "replied", outcome: { ok: true, value: outcome.value } };
       }
       if (outcome.ok === false && Object.hasOwn(outcome, "error")) {
-        return { ...base, state: "answered", outcome: { ok: false, error: outcome.error } };
+        return { ...base, state: "replied", outcome: { ok: false, error: outcome.error } };
       }
     }
     throw new Error("Invalid tool question state");

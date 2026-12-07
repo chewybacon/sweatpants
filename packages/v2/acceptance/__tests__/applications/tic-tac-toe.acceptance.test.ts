@@ -14,7 +14,7 @@ import {
   createEffectCapabilities,
   createHosting,
   installGuestRetention,
-  installEffectAnswers,
+  installEffectReplies,
 } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
@@ -230,12 +230,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               raw: string,
             ) {
               return start(function* () {
-                const answers = yield* installEffectAnswers(
+                const answers = yield* installEffectReplies(
                   host,
                   effects.grant({ pickUserMove }),
                   journal.interactions,
                 );
-                const acceptance = yield* answers.answer(wait.grant, {
+                const acceptance = yield* answers.respond(wait.grant, {
                   ok: true,
                   value: raw,
                 });

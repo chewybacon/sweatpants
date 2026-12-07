@@ -153,9 +153,9 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         cancel: (id: string, reason = "deadline") =>
           runHost((host) => host.operations.cancel(id, reason)).result,
         answer: (
-          grant: Parameters<ReturnType<typeof assemble>["host"]["operations"]["answer"]>[0],
+          grant: Parameters<ReturnType<typeof assemble>["host"]["operations"]["respond"]>[0],
           outcome: Outcome<string, string>,
-        ) => runHost((host) => host.operations.answer(grant, outcome)).result,
+        ) => runHost((host) => host.operations.respond(grant, outcome)).result,
       };
     }
 

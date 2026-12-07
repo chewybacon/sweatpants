@@ -12,6 +12,9 @@ import type {
 } from "@sweatpan.ts/execution";
 import type {
   Acceptance,
+  RootAdmissionRequest,
+  RootAdmissionCode,
+  RootAdmissionResult,
   JournalSnapshot,
   InteractionRegistration,
   OwnedJournal,
@@ -232,7 +235,10 @@ export interface ToolExecution<Tool, E, Y> {
   readonly execution: string;
   /** Original server definition selected by persisted program identity, not client input. */
   readonly tool: Tool;
-  readonly interactions: Pick<Interactions<CapabilityRequest, unknown, E, Y>, "request" | "answer">;
+  readonly interactions: Pick<
+    Interactions<CapabilityRequest, unknown, E, Y>,
+    "request" | "respond"
+  >;
 }
 
 /** Trusted application wiring for resolving an existing direct tool child. */
@@ -392,7 +398,7 @@ export interface ToolSession<I, O, R, Y> {
   /** Recover using persisted normalized input. Owns a fresh child scope per run. */
   run(): Operation<HostedResult<R, CapabilityRequest>, Y>;
   /** Validate and accept only; advancing after acceptance is an explicit caller choice. */
-  answer(
+  respond(
     grant: ResolutionGrant,
     outcome: Outcome<unknown, unknown>,
   ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
@@ -410,14 +416,14 @@ export interface ToolSessionOptions<I, O, R, Y> {
   readonly recovery?: ToolRecoveryFactory<Y>;
 }
 
-/** Detached question record for one declared elicitation in a tool execution.
+/** Detached interaction record for one declared elicitation in a tool execution.
  * Sequence is stable across acceptance; capability requests are never included. */
-export type ToolQuestionRecord = {
+export type ToolInteractionRecord = {
   readonly sequence: number;
   readonly effect: string;
   readonly input: unknown;
 } & (
-  | { readonly state: "answered"; readonly outcome: Outcome<unknown, unknown> }
+  | { readonly state: "replied"; readonly outcome: Outcome<unknown, unknown> }
   | { readonly state: "failed"; readonly error: string }
   | { readonly state: "waiting" }
   | { readonly state: "blocked" }
@@ -425,28 +431,139 @@ export type ToolQuestionRecord = {
 );
 
 /** Detached observation: no connection-bound history readers escape a command.
- * `interaction` carries the exact grant for the current wait; `questions` lists
+ * `interaction` carries the exact grant for the current wait; `interactionHistory` lists
  * the tool's declared elicitations in journal order. */
 export type ToolHostSnapshot<R> = JournalSnapshot<R, CapabilityRequest, unknown> & {
   readonly interaction?: InteractionRegistration;
-  readonly questions: readonly ToolQuestionRecord[];
+  readonly interactionHistory: readonly ToolInteractionRecord[];
 };
 
-/** Storage port for a tool host. `open` runs inside each command's scope and must
+/** Detached durable address, not proof of ownership or permission to answer. */
+export interface InvocationTarget {
+  readonly execution: string;
+  readonly program: string;
+}
+export interface InvocationReply {
+  readonly target?: InvocationTarget;
+  readonly grant: ResolutionGrant;
+  readonly outcome: Outcome<unknown, unknown>;
+}
+export interface InvocationInteraction {
+  readonly target: InvocationTarget;
+  readonly grant: ResolutionGrant;
+  readonly request: CapabilityRequest;
+}
+export type InvocationStop = Exclude<
+  HostedResult<never, CapabilityRequest>,
+  { readonly state: "completed" | "cancelled" | "waiting" }
+>;
+export type InvocationStep<R> =
+  | {
+      readonly done: false;
+      readonly state: "waiting";
+      readonly interactions: readonly [InvocationInteraction, ...InvocationInteraction[]];
+      /** Present when advancement stopped at a child or yield while open interactions were observed. */
+      readonly stop?: InvocationStop;
+    }
+  | {
+      readonly done: false;
+      readonly state: "stopped";
+      readonly stop: InvocationStop;
+      readonly interactions: readonly [];
+    }
+  | { readonly done: true; readonly state: "completed"; readonly value: R }
+  | {
+      readonly done: true;
+      readonly state: "cancelled";
+      readonly reason: string;
+      readonly failure?: string;
+    };
+export interface InvocationDriverMethods<R, Y> {
+  /** Accept one exact reply (if supplied), then advance. A failed step may
+   * already have committed acceptance. Bare steps neither wait for input nor take over attempts. */
+  next(reply?: InvocationReply): Operation<InvocationStep<R>, Y>;
+}
+export type InvocationDriver<R, Y> = Api<InvocationDriverMethods<R, Y>, Y>;
+export interface ToolHost<Y> extends Api<ToolHostMethods<Y>, Y> {
+  /** Acquire a scoped driver for an existing execution without IO until the first `next()`. */
+  drive<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
+    execution: string,
+  ): Operation<InvocationDriver<R, Y>, Y>;
+  /** Acquire a scoped driver with explicitly supplied input (including `undefined`). No IO until `next()`. */
+  drive<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
+    execution: string,
+    input: StandardSchemaV1.InferInput<S>,
+  ): Operation<InvocationDriver<R, Y>, Y>;
+}
+
+export type InvocationAdmissionMode = RootAdmissionRequest["mode"];
+export type InvocationResolutionCode = RootAdmissionCode;
+/** Executable tool graph shape used by host operations. Child-tool discovery recognizes
+ * definitions created with `defineTool`, not projected `ToolContract` views. */
+export interface InvocationProgram {
+  readonly id: string;
+  readonly elicits: Record<string, EffectDefinition>;
+  readonly capabilities: Record<string, EffectDefinition>;
+}
+export interface InvocationResolveOptions<I> {
+  readonly input?: { readonly value: I };
+  readonly mode?: InvocationAdmissionMode;
+}
+
+/** One command-scoped store binding for a root execution. */
+export interface ToolStore<Y> {
+  readonly id: string;
+  resolve(request: RootAdmissionRequest): Operation<RootAdmissionResult, Y>;
+  /** Results are untyped at storage; the verified program pins their type. */
+  open(): OwnedJournal<unknown, CapabilityRequest, unknown, string, unknown, Y>;
+}
+
+/** Storage port for a tool host. `acquire` runs inside each command's scope and must
  * register connection cleanup there, including after partial acquisition. */
 export interface ToolStorage<Y> {
   /** Request equality used by replay; must agree with the storage codec. */
   readonly matches: (actual: CapabilityRequest, accepted: CapabilityRequest) => boolean;
-  /** Results are untyped at storage; the verified program pins their type. */
-  open(
-    execution: string,
-    program: string,
-  ): Operation<OwnedJournal<unknown, CapabilityRequest, unknown, string, unknown, Y>, Y>;
+  acquire(execution: string, program: string): Operation<ToolStore<Y>, Y>;
 }
 
-/** Commands over any tool the caller passes. Each opens storage in its own scope.
- * `invoke` admits then advances; `answer` only accepts; `run` advances; `read` observes. */
+/** Commands over any tool the caller passes. Each opens storage in its own scope. */
 export interface ToolHostMethods<Y> {
+  /** Accept an exact root or owned descendant reply. Target defaults to `{ execution, program: tool.id }`.
+   * No session, configure or advancement. Wrap this method to observe or veto every reply. */
+  respond(
+    tool: InvocationProgram,
+    execution: string,
+    reply: InvocationReply,
+  ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
+  /** Observe registered waits across the owned tree without advancing; reads are not simultaneous. */
+  interactions(
+    tool: InvocationProgram,
+    execution: string,
+  ): Operation<readonly InvocationInteraction[], Y>;
+  /** Validate supplied input and atomically resolve admission under the active policy. */
+  resolve<
+    S extends StandardSchemaV1,
+    D extends Record<string, EffectDefinition>,
+    L extends Record<string, EffectDefinition>,
+    R,
+  >(
+    tool: ToolDefinition<S, D, L, R>,
+    execution: string,
+    options?: InvocationResolveOptions<StandardSchemaV1.InferInput<S>>,
+  ): Operation<void, Y>;
+  /** Resolve supplied input, then advance. Delegates through `resolve` and `run`. */
   invoke<
     S extends StandardSchemaV1,
     D extends Record<string, EffectDefinition>,
@@ -466,7 +583,7 @@ export interface ToolHostMethods<Y> {
     tool: ToolDefinition<S, D, L, R>,
     execution: string,
   ): Operation<HostedResult<R, CapabilityRequest>, Y>;
-  /** Never acquires a Guest or runs `configure`. */
+  /** Never acquires a Guest or runs `configure`. Returns `undefined` if no invocation exists. */
   read<
     S extends StandardSchemaV1,
     D extends Record<string, EffectDefinition>,
@@ -475,19 +592,14 @@ export interface ToolHostMethods<Y> {
   >(
     tool: ToolDefinition<S, D, L, R>,
     execution: string,
-  ): Operation<ToolHostSnapshot<R>, Y>;
-  answer<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
-    execution: string,
-    grant: ResolutionGrant,
-    outcome: Outcome<unknown, unknown>,
-  ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
+  ): Operation<ToolHostSnapshot<R> | undefined, Y>;
 }
+
+/** Scoped capabilities available to `ToolHostOptions.configure` during `run`. */
+export type ToolRunContext<Y> = Pick<
+  ToolSession<unknown, unknown, unknown, Y>,
+  "journal" | "effects" | "acquisition" | "recovery" | "host"
+>;
 
 /** Host configuration: storage plus the effect implementations and policy applied
  * to every tool it runs. No implicit task, HTTP protocol, global resource owner,
@@ -499,7 +611,9 @@ export interface ToolHostOptions<Y> {
   readonly placement?: GuestPlacement<Y>;
   /** Defaults to local replay. May select compatible placement and checkpoints. */
   readonly recovery?: ToolRecoveryFactory<Y>;
-  /** Installs effects and policy on each command's session, after required wiring.
-   * Runs for invoke, run and answer. Use caller-owned contexts for transient identity. */
-  configure?(session: ToolSession<unknown, unknown, unknown, Y>): Operation<void, Y>;
+  /** Installs effects and policy on each session during `run` (root and every invoked
+   * declared child), after declared child routing is installed at `min`. `tool` identifies
+   * the session's tool definition. Override a declared child route via `context.host.around({ child })`.
+   * Use caller-owned contexts for transient identity. */
+  configure?(context: ToolRunContext<Y>, tool: InvocationProgram): Operation<void, Y>;
 }

@@ -248,7 +248,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           descendants.get(label) ?? children.find((child) => child.link.input === label)!;
         const grant = waits.get(label)!;
         return start(() =>
-          child.journal.interactions.answer(
+          child.journal.interactions.respond(
             grant,
             fail ? { ok: false, error: value } : { ok: true, value },
           ),
@@ -266,7 +266,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       },
       releaseParent() {
         return start(() =>
-          journal.interactions.answer(parentWait!, { ok: true, value: "released" }),
+          journal.interactions.respond(parentWait!, { ok: true, value: "released" }),
         ).result;
       },
       snapshot() {
@@ -286,7 +286,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await s.cancel();
       for (const { child, grant } of stale) {
         await expect(
-          start(() => child.journal.interactions.answer(grant, { ok: true, value: "late" })).result,
+          start(() => child.journal.interactions.respond(grant, { ok: true, value: "late" }))
+            .result,
         ).rejects.toThrow("revoked");
       }
       await s.run();
@@ -330,7 +331,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     s.raceCancellation();
     expect((await s.run()).state).toBe("child");
     await expect(
-      start(() => sibling.journal.interactions.answer(grant, { ok: true, value: "late" })).result,
+      start(() => sibling.journal.interactions.respond(grant, { ok: true, value: "late" })).result,
     ).rejects.toThrow("revoked");
     expect(s.operations.get("performance")).toBe("child-cleanup");
     await s.reply("performance", "closed");
@@ -391,7 +392,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const child = s.descendants.get(label)!;
       await expect(
         start(() =>
-          child.journal.interactions.answer(grants.get(label)!, { ok: true, value: "late" }),
+          child.journal.interactions.respond(grants.get(label)!, { ok: true, value: "late" }),
         ).result,
       ).rejects.toThrow("revoked");
     }
@@ -411,7 +412,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     for (const label of ["performance/a", "performance/b"]) {
       const child = s.descendants.get(label)!;
       await start(() =>
-        child.journal.interactions.answer(grants.get(label)!, { ok: true, value: label }),
+        child.journal.interactions.respond(grants.get(label)!, { ok: true, value: label }),
       ).result;
     }
     await s.reply("security/a", "closed");

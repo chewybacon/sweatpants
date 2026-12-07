@@ -46,7 +46,7 @@ export function* readerInference<Y>(
   // @ts-expect-error Read-only navigation cannot open writable ingress.
   child.openChildInteractions("child", "program");
   // @ts-expect-error Participant answers use a separately authorized command assembly.
-  child.interactions.answer({}, { ok: true, value: 1 });
+  child.interactions.respond({}, { ok: true, value: 1 });
 }
 
 export function* childIngressInference<Y>(

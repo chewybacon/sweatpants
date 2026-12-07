@@ -6,3 +6,8 @@
 export class JournalConflict extends Error {
   override readonly name = "JournalConflict";
 }
+
+/** Stored execution belongs to another pinned program identity. */
+export class JournalProgramMismatch extends Error {
+  override readonly name = "JournalProgramMismatch";
+}

@@ -35,7 +35,7 @@ export function* resolveToolExecution<Tool extends { readonly id: string }, E, Y
     tool,
     interactions: {
       request: child.journal.interactions.request,
-      answer: child.journal.interactions.answer,
+      respond: child.journal.interactions.respond,
     },
   };
 }

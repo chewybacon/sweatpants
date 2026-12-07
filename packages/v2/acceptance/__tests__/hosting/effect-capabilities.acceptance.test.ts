@@ -534,8 +534,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             entered.participant++;
             return yield* journal.interactions.register(...args);
           },
-          answer: (...args: Parameters<typeof journal.interactions.answer>) =>
-            journal.interactions.answer(...args),
+          respond: (...args: Parameters<typeof journal.interactions.respond>) =>
+            journal.interactions.respond(...args),
           invalidate: (...args) => journal.interactions.invalidate(...args),
         },
         handle: grant.handle,
