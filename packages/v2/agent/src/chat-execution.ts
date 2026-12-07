@@ -11,7 +11,7 @@ import {
   InteractionReplyInvalid,
   respondToInteraction,
   type ToolInteraction,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import { admitCall, createRejectionBinding } from "./batch-admission.ts";
 import type { ChatExecution, ChatExecutionOptions, ChatToolBinding } from "./contracts.ts";
 

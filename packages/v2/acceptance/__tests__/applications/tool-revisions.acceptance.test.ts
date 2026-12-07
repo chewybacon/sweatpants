@@ -16,14 +16,14 @@ import {
   createHosting,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
+import { defineTool } from "@sweatpan.ts/tools";
 import {
   admitTool,
   createToolAcquisition,
-  defineTool,
   installElicitHandlers,
   resolveToolExecution,
   type ToolInteraction,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 
 import {
   createHostedRecovery,

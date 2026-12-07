@@ -7,13 +7,12 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
 import {
-  createToolHost,
   createToolSession,
-  defineTool,
   installElicitHandlers,
   installToolRouting,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import type { Runtime } from "@sweatpan.ts/runtime";

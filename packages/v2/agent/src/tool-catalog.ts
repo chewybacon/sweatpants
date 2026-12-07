@@ -1,4 +1,4 @@
-import { isAuthoredTool } from "@sweatpan.ts/tools";
+import { isAuthoredTool } from "@sweatpan.ts/tools/internal";
 import type { AgentTool } from "./contracts.ts";
 import type { BoundTool } from "./types.ts";
 

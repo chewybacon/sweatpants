@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect, reject } from "@sweatpan.ts/core";
-import { defineToolContract } from "@sweatpan.ts/tools";
+import { defineToolContract } from "@sweatpan.ts/tools/internal";
 
 export const flight = z.object({
   id: z.string(),

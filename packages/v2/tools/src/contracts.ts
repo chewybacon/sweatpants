@@ -488,32 +488,6 @@ export interface InvocationDriverMethods<R, Y> {
   next(reply?: InvocationReply): Operation<InvocationStep<R>, Y>;
 }
 export type InvocationDriver<R, Y> = Api<InvocationDriverMethods<R, Y>, Y>;
-export interface ToolHost<Y> extends Api<ToolHostMethods<Y>, Y> {
-  /** Acquire a scoped driver for an existing execution without IO until the first `next()`. */
-  drive<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
-    execution: string,
-  ): Operation<InvocationDriver<R, Y>, Y>;
-  /** Acquire a scoped driver with explicitly supplied input (including `undefined`). No IO until `next()`. */
-  drive<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
-    execution: string,
-    input: StandardSchemaV1.InferInput<S>,
-  ): Operation<InvocationDriver<R, Y>, Y>;
-}
-
-export type InvocationAdmissionMode = RootAdmissionRequest["mode"];
-export type InvocationResolutionCode = RootAdmissionCode;
 /** Executable tool graph shape used by host operations. Requires an authored `body`
  * so projected `ToolContract` views are rejected at compile time. */
 export interface InvocationProgram {
@@ -525,6 +499,33 @@ export interface InvocationProgram {
   readonly capabilities: Record<string, EffectDefinition>;
   readonly body: (...args: never[]) => unknown;
 }
+
+/** Caller input type accepted by an executable tool. */
+export type ToolInput<T extends InvocationProgram> = StandardSchemaV1.InferInput<T["context"]>;
+
+/** Terminal return type inferred from an executable tool's body. */
+export type ToolResult<T extends InvocationProgram> = T extends {
+  readonly call: (...args: never[]) => Operation<Outcome<infer R, never>, CapabilityRequest>;
+}
+  ? R
+  : unknown;
+
+export interface ToolHost<Y> extends Api<ToolHostMethods<Y>, Y> {
+  /** Acquire a scoped driver for an existing execution without IO until the first `next()`. */
+  drive<T extends InvocationProgram>(
+    tool: T,
+    execution: string,
+  ): Operation<InvocationDriver<ToolResult<T>, Y>, Y>;
+  /** Acquire a scoped driver with explicitly supplied input (including `undefined`). No IO until `next()`. */
+  drive<T extends InvocationProgram>(
+    tool: T,
+    execution: string,
+    input: ToolInput<T>,
+  ): Operation<InvocationDriver<ToolResult<T>, Y>, Y>;
+}
+
+export type InvocationAdmissionMode = RootAdmissionRequest["mode"];
+export type InvocationResolutionCode = RootAdmissionCode;
 export interface InvocationResolveOptions<I> {
   readonly input?: { readonly value: I };
   readonly mode?: InvocationAdmissionMode;
@@ -547,7 +548,7 @@ export interface ToolStorage<Y> {
 }
 
 /** Commands over any tool the caller passes. Each opens storage in its own scope. */
-export interface ToolHostMethods<Y> {
+export type ToolHostMethods<Y> = {
   /** Accept an exact root or owned descendant reply. Target defaults to `{ execution, program: tool.id }`.
    * No session, configure or advancement. Wrap this method to observe or veto every reply. */
   respond(
@@ -561,47 +562,27 @@ export interface ToolHostMethods<Y> {
     execution: string,
   ): Operation<readonly InvocationInteraction[], Y>;
   /** Validate supplied input and atomically resolve admission under the active policy. */
-  resolve<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
+  resolve<T extends InvocationProgram>(
+    tool: T,
     execution: string,
-    options?: InvocationResolveOptions<StandardSchemaV1.InferInput<S>>,
+    options?: InvocationResolveOptions<ToolInput<T>>,
   ): Operation<void, Y>;
   /** Resolve supplied input, then advance. Delegates through `resolve` and `run`. */
-  invoke<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
+  invoke<T extends InvocationProgram>(
+    tool: T,
     execution: string,
-    input: StandardSchemaV1.InferInput<S>,
-  ): Operation<HostedResult<R, CapabilityRequest>, Y>;
-  run<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
+    input: ToolInput<T>,
+  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
+  run<T extends InvocationProgram>(
+    tool: T,
     execution: string,
-  ): Operation<HostedResult<R, CapabilityRequest>, Y>;
+  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
   /** Never acquires a Guest or runs `configure`. Returns `undefined` if no invocation exists. */
-  read<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
+  read<T extends InvocationProgram>(
+    tool: T,
     execution: string,
-  ): Operation<ToolHostSnapshot<R> | undefined, Y>;
-}
+  ): Operation<ToolHostSnapshot<ToolResult<T>> | undefined, Y>;
+};
 
 /** Scoped capabilities available to `ToolHostOptions.configure` during `run`. */
 export interface ToolRunContext<Y> {

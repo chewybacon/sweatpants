@@ -30,7 +30,7 @@ export const wrongName = registration.onElicit({
 // Yield requirements come from the handler, not an explicit registration generic.
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { Operation, Outcome } from "@standard-durability/core";
-import type { ToolInteraction } from "@sweatpan.ts/tools";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import type { ElicitSelection } from "@sweatpan.ts/tools/participant";
 
 export function inferredHandlerRuntime<Y>(

@@ -31,7 +31,7 @@ import type {
   ToolInteractionContract,
   ToolRecoveryFactory,
   ToolSession,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import type { BoundTool } from "./types.ts";
 
 // Each body takes its own normalized input and grants. The inventory stores it

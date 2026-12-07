@@ -1,32 +1,76 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation } from "@standard-durability/core";
-import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type {
   InvocationDriver,
-  ToolHostMethods,
-  ToolDefinition,
   InvocationDriverMethods,
-  InvocationStep,
+  InvocationProgram,
   InvocationReply,
+  InvocationStep,
+  ToolHostMethods,
+  ToolInput,
+  ToolResult,
 } from "./contracts.ts";
 import { declaredInteraction } from "./interaction-request.ts";
 import { InvocationError } from "./invocation-error.ts";
 
+/** Advance an already-admitted invocation once and project its result (including child waits)
+ * into an `InvocationStep`. Shared by `host.drive` and stateless protocol adapters. */
+export function* advanceInvocationStep<Y, T extends InvocationProgram>(
+  host: ToolHostMethods<Y>,
+  tool: T,
+  execution: string,
+): Operation<InvocationStep<ToolResult<T>>, Y> {
+  const program = tool.id;
+  const result = yield* host.run(tool, execution);
+  if (result.state === "completed") {
+    return { done: true, state: "completed", value: result.value };
+  }
+  if (result.state === "cancelled") {
+    const base = { done: true as const, state: "cancelled" as const, reason: result.reason };
+    return result.failure === undefined ? base : { ...base, failure: result.failure };
+  }
+  if (result.state === "waiting") {
+    const { request } = declaredInteraction(program, tool, result.pending.request);
+    return {
+      done: false,
+      state: "waiting",
+      interactions: [
+        {
+          target: { execution, program },
+          grant: result.grant,
+          request,
+        },
+      ],
+    };
+  }
+  const interactions =
+    result.state === "child" || result.state === "yielded"
+      ? yield* host.interactions(tool, execution)
+      : [];
+  if (result.state === "child" && result.reason === "waiting" && interactions.length > 0) {
+    return {
+      done: false,
+      state: "waiting",
+      stop: { state: "child", childId: result.childId, reason: "waiting" },
+      interactions: [interactions[0]!, ...interactions.slice(1)],
+    };
+  }
+  return {
+    done: false,
+    state: "stopped",
+    stop: result,
+    interactions,
+  };
+}
+
 /** Lazy scoped driver acquisition: opens nothing until the first `next()`. */
-export function* createInvocationDriver<
-  Y,
-  S extends StandardSchemaV1,
-  D extends Record<string, EffectDefinition>,
-  L extends Record<string, EffectDefinition>,
-  R,
->(
+export function* createInvocationDriver<Y, T extends InvocationProgram>(
   runtime: Runtime<Y>,
   host: ToolHostMethods<Y>,
-  tool: ToolDefinition<S, D, L, R>,
+  tool: T,
   execution: string,
-  suppliedInput?: { readonly value: StandardSchemaV1.InferInput<S> },
-): Operation<InvocationDriver<R, Y>, Y> {
+  suppliedInput?: { readonly value: ToolInput<T> },
+): Operation<InvocationDriver<ToolResult<T>, Y>, Y> {
   const program = tool.id;
   const target = Object.freeze({ execution, program });
   const instance = `${program}:${execution}:${crypto.randomUUID()}`;
@@ -35,11 +79,11 @@ export function* createInvocationDriver<
   let closed = false;
   let active = false;
   let resolved = false;
-  let terminal: InvocationStep<R> | undefined;
+  let terminal: InvocationStep<ToolResult<T>> | undefined;
   yield* runtime.composition.ensure(function* () {
     closed = true;
   });
-  const driver = runtime.composition.createApi<InvocationDriverMethods<R, Y>>(
+  const driver = runtime.composition.createApi<InvocationDriverMethods<ToolResult<T>, Y>>(
     `${instance}:driver`,
     {
       *next(reply) {
@@ -57,48 +101,11 @@ export function* createInvocationDriver<
         if (terminal) {
           return terminal;
         }
-        const result = yield* host.run(tool, execution);
-        if (result.state === "completed") {
-          terminal = { done: true, state: "completed", value: result.value };
-          return terminal;
+        const step = yield* advanceInvocationStep(host, tool, execution);
+        if (step.done) {
+          terminal = step;
         }
-        if (result.state === "cancelled") {
-          const base = { done: true as const, state: "cancelled" as const, reason: result.reason };
-          terminal = result.failure === undefined ? base : { ...base, failure: result.failure };
-          return terminal;
-        }
-        if (result.state === "waiting") {
-          const { request } = declaredInteraction(program, tool, result.pending.request);
-          return {
-            done: false,
-            state: "waiting",
-            interactions: [
-              {
-                target: { execution, program },
-                grant: result.grant,
-                request,
-              },
-            ],
-          };
-        }
-        const interactions =
-          result.state === "child" || result.state === "yielded"
-            ? yield* host.interactions(tool, execution)
-            : [];
-        if (result.state === "child" && result.reason === "waiting" && interactions.length > 0) {
-          return {
-            done: false,
-            state: "waiting",
-            stop: { state: "child", childId: result.childId, reason: "waiting" },
-            interactions: [interactions[0]!, ...interactions.slice(1)],
-          };
-        }
-        return {
-          done: false,
-          state: "stopped",
-          stop: result,
-          interactions,
-        };
+        return step;
       },
     },
   );

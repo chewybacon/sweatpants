@@ -10,7 +10,7 @@ import {
   createJournalPresentation,
   type PresentationCursor,
 } from "@sweatpan.ts/hosting";
-import { createToolAdmission } from "@sweatpan.ts/tools";
+import { createToolAdmission } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery,
   createLatch,

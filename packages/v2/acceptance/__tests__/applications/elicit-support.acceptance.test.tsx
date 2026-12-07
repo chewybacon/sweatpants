@@ -11,7 +11,7 @@ import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
 import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
-import { type ToolInteraction } from "@sweatpan.ts/tools";
+import { type ToolInteraction } from "@sweatpan.ts/tools/internal";
 import {
   installSelectedElicitHandlers,
   createElicitResponder,

@@ -7,7 +7,7 @@ import { type ToolPresentationQuestion } from "@sweatpan.ts/chat-client";
 import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolContract } from "@sweatpan.ts/tools";
+import type { ToolContract } from "@sweatpan.ts/tools/internal";
 import { parseStandaloneAnswer, parseStandaloneView } from "./protocol.ts";
 import type { StandaloneAnswer, StandaloneView } from "./contracts.ts";
 

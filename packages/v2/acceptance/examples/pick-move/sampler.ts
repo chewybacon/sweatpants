@@ -2,7 +2,7 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { ModelProvider } from "@sweatpan.ts/providers";
 import { createPiAiProvider } from "@sweatpan.ts/providers-pi-ai";
-import type { ToolSampleEffect } from "@sweatpan.ts/tools";
+import type { ToolSampleEffect } from "@sweatpan.ts/tools/internal";
 import { z } from "zod";
 
 export function catalogProvider<Y>(runtime: Runtime<Y>, slug: string) {

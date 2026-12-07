@@ -1,21 +1,17 @@
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api } from "@standard-durability/core";
-import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolDefinition, ToolHostMethods } from "@sweatpan.ts/tools";
+import type { InvocationProgram, ToolHostMethods, ToolInput, ToolResult } from "@sweatpan.ts/tools";
 import type { StandaloneHttpContext, StandaloneView } from "./contracts.ts";
 import { parseStandaloneAnswer } from "./protocol.ts";
 
 /** Standalone example policy over a configured tool host. The outer route owns
  * authentication. Scoped native interruption is not durable cancellation.
  * POST admits {input}; PUT accepts {grant,outcome} then advances; GET never advances. */
-export function createStandaloneHandlers<
-  S extends StandardSchemaV1,
-  D extends Record<string, EffectDefinition>,
-  L extends Record<string, EffectDefinition>,
-  R,
-  Y,
->(runtime: Runtime<Y>, host: Api<ToolHostMethods<Y>, Y>, tool: ToolDefinition<S, D, L, R>) {
+export function createStandaloneHandlers<T extends InvocationProgram, Y>(
+  runtime: Runtime<Y>,
+  host: Api<ToolHostMethods<Y>, Y>,
+  tool: T,
+) {
   const tools = host.operations;
   async function handle(
     { request, params }: StandaloneHttpContext,
@@ -29,7 +25,7 @@ export function createStandaloneHandlers<
     if (method !== "GET" && origin !== null && origin !== new URL(request.url).origin) {
       return Response.json({ error: "foreign-origin" }, { status: 403 });
     }
-    let input: StandardSchemaV1.InferInput<S> | undefined;
+    let input: ToolInput<T> | undefined;
     let answer: ReturnType<typeof parseStandaloneAnswer> | undefined;
     if (method !== "GET") {
       try {
@@ -41,7 +37,7 @@ export function createStandaloneHandlers<
             throw new Error("Missing input");
           }
           // Public admission validates this wire input against the original schema.
-          input = (data as { input: StandardSchemaV1.InferInput<S> }).input;
+          input = (data as { input: ToolInput<T> }).input;
         }
       } catch {
         return Response.json({ error: "invalid-command" }, { status: 400 });
@@ -71,7 +67,7 @@ export function createStandaloneHandlers<
           program: snapshot.program,
           questions: snapshot.interactionHistory,
         };
-        let view: StandaloneView<R>;
+        let view: StandaloneView<ToolResult<T>>;
         if (snapshot.status === "completed") {
           view = { ...base, status: "completed", value: snapshot.value };
         } else if (snapshot.status === "cancelled") {

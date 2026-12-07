@@ -4,8 +4,8 @@ import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import { createEffectCapabilities, type Hosting } from "@sweatpan.ts/hosting";
 import type { OwnedJournal, JournalReader } from "@sweatpan.ts/durable";
 import type { Runtime, Stream } from "@sweatpan.ts/runtime";
+import { defineTool } from "@sweatpan.ts/tools";
 import {
-  defineTool,
   createToolInteractionStream,
   type ToolInteraction,
   resolveToolExecution,
@@ -16,7 +16,7 @@ import {
   projectToolContract,
   type ToolContract,
   type ElicitHandlers,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 
 // Non-executed consumer checked against source and emitted declarations.
 export function toolInference<Y>(

@@ -18,7 +18,7 @@ import { createMcpApp, type McpApp } from "@sweatpan.ts/protocol-mcp";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
-import { createToolHost, defineToolContract } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -72,13 +72,10 @@ it("shares framework bindings between agent and MCP without sharing exposure lis
     context: z.object({}),
     response: z.string(),
   });
-  const inspect = defineToolContract({
-    id: "fixture/inspect/1",
-    name: "inspect_value",
-    parameters: z.object({}),
-    result: z.string(),
-  })
-    .withCapabilities({ lookup })
+  const inspect = defineTool("fixture/inspect/1")
+    .named("inspect_value")
+    .parameters(z.object({}))
+    .capabilities({ lookup })
     .execute(function* (_, ctx) {
       return yield* ctx.call.lookup({});
     });
@@ -228,6 +225,13 @@ forEachRuntime((runtime) => {
     });
     expect(installed).toBe(true);
     expect(audited).toEqual([]);
+
+    // A fresh tools/call whose execution ID collides with an existing invocation fails rather than resuming.
+    const duplicate = await client.callTool({ name: "play_ttt", arguments: {} });
+    expect(duplicate).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("already exists") }],
+    });
   });
 
   it(`${runtime.name}: stale, tampered and repeated MCP replies never add a mark`, async () => {
@@ -318,5 +322,169 @@ forEachRuntime((runtime) => {
       isError: true,
       content: [{ type: "text", text: expect.stringContaining("Conflicting accepted outcome") }],
     });
+  });
+
+  it(`${runtime.name}: MCP drives composed tools with nested child elicitations and enforces child grant safety`, async () => {
+    const dir = temporaryDirectory();
+    const askStep = defineEffect({
+      key: "fixture/mcp-step/1",
+      context: z.object({ prompt: z.string() }),
+      response: z.object({ answer: z.string() }),
+    });
+    const innerChild = defineTool("fixture/mcp-inner-child/1")
+      .parameters(z.object({ prompt: z.string() }))
+      .elicits({ reply: askStep })
+      .execute(function* (input, ctx) {
+        return yield* ctx.ask.reply({ prompt: input.prompt });
+      });
+    const sequentialParent = defineTool("fixture/mcp-seq-parent/1")
+      .named("play_match")
+      .parameters(z.object({ label: z.string() }))
+      .capabilities({ playTtt })
+      .execute(function* (input, ctx) {
+        const result = yield* ctx.call.playTtt({});
+        return { label: input.label, winner: result.winner };
+      });
+    const deepParent = defineTool("fixture/mcp-deep-parent/1")
+      .named("confirm_twice")
+      .parameters(z.object({ topic: z.string() }))
+      .capabilities({ innerChild })
+      .execute(function* (input, ctx) {
+        const first = yield* ctx.call.innerChild({ prompt: `${input.topic}:1` });
+        const second = yield* ctx.call.innerChild({ prompt: `${input.topic}:2` });
+        return { first: first.answer, second: second.answer };
+      });
+    const host = createToolHost(runtime, {
+      name: "composed-mcp",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "composed.sqlite"))),
+    });
+    let nextId = 0;
+    const app = createMcpApp(
+      { runtime, host },
+      {
+        name: "composed",
+        version: "1",
+        secret: "mcp-composed-acceptance-request-state-key",
+        tools: [sequentialParent, deepParent],
+        createExecutionId: () => `exec-${++nextId}`,
+      },
+    );
+    onTestFinished(() => app.close());
+
+    // 1. Sequential child elicitation (play_match -> playTtt) completes over auto-fulfill.
+    const { client, transport } = connect(() => app, { autoFulfill: true });
+    const script = [0, 3, 1, 4, 2];
+    let turn = 0;
+    const seenTools: string[] = [];
+    client.setRequestHandler("elicitation/create", (request) => {
+      const meta = request.params._meta?.["sweatpan.ts/elicitation"] as {
+        tool: string;
+        key: string;
+      };
+      seenTools.push(meta.tool);
+      return { action: "accept", content: { position: script[turn++] } };
+    });
+    await client.connect(transport);
+    onTestFinished(() => client.close());
+
+    const matchResult = await client.callTool({
+      name: "play_match",
+      arguments: { label: "finals" },
+    });
+    expect(matchResult.isError).toBeFalsy();
+    expect(matchResult.structuredContent).toEqual({ label: "finals", winner: "X" });
+    expect(seenTools).toEqual(Array(5).fill(playTtt.id));
+
+    // 2. Manual multi-round child calls verify target isolation and replay conflict detection.
+    const manual = connect(() => app, { autoFulfill: false, clientId: "alice" });
+    await manual.client.connect(manual.transport);
+    onTestFinished(() => manual.client.close());
+    const callManual = (params: {
+      inputResponses?: Record<string, unknown>;
+      requestState?: string;
+    }) =>
+      manual.client.callTool(
+        { name: "confirm_twice", arguments: { topic: "deploy" }, ...params },
+        { allowInputRequired: true },
+      ) as Promise<CallToolResult | InputRequiredResult>;
+    const first = await callManual({});
+    if (!isInputRequiredResult(first) || !first.requestState || !first.inputRequests?.reply) {
+      throw new Error("Expected input_required for first child");
+    }
+    const firstReq = first.inputRequests.reply as ElicitRequest;
+    expect(firstReq.params._meta?.["sweatpan.ts/elicitation"]).toMatchObject({
+      tool: innerChild.id,
+      key: "reply",
+      context: { prompt: "deploy:1" },
+    });
+
+    const second = await callManual({
+      requestState: first.requestState,
+      inputResponses: { reply: { action: "accept", content: { answer: "yes-1" } } },
+    });
+    if (!isInputRequiredResult(second) || !second.requestState || !second.inputRequests?.reply) {
+      throw new Error("Expected input_required for second child");
+    }
+    const secondReq = second.inputRequests.reply as ElicitRequest;
+    expect(secondReq.params._meta?.["sweatpan.ts/elicitation"]).toMatchObject({
+      tool: innerChild.id,
+      key: "reply",
+      context: { prompt: "deploy:2" },
+    });
+
+    // Replaying the first child's requestState with a conflicting answer is rejected cleanly.
+    const conflicted = (await callManual({
+      requestState: first.requestState,
+      inputResponses: { reply: { action: "accept", content: { answer: "tampered" } } },
+    })) as CallToolResult;
+    expect(conflicted).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("Conflicting accepted outcome") }],
+    });
+
+    // Completing the second child returns the parent's structured result.
+    const finished = (await callManual({
+      requestState: second.requestState,
+      inputResponses: { reply: { action: "accept", content: { answer: "yes-2" } } },
+    })) as CallToolResult;
+    expect(finished.isError).toBeFalsy();
+    expect(finished.structuredContent).toEqual({ first: "yes-1", second: "yes-2" });
+  });
+
+  it(`${runtime.name}: MCP fails fast when a declared child elicit is not MCP-form-expressible`, () => {
+    const dir = temporaryDirectory();
+    const nestedElicit = defineEffect({
+      key: "fixture/mcp-nested/1",
+      context: z.object({}),
+      response: z.object({ nested: z.object({ deep: z.string() }) }),
+    });
+    const child = defineTool("fixture/mcp-nested-child/1")
+      .parameters(z.object({}))
+      .elicits({ nested: nestedElicit })
+      .execute(function* (_, ctx) {
+        return yield* ctx.ask.nested({});
+      });
+    const parent = defineTool("fixture/mcp-nested-parent/1")
+      .named("nested_parent")
+      .parameters(z.object({}))
+      .capabilities({ child })
+      .execute(function* (_, ctx) {
+        return yield* ctx.call.child({});
+      });
+    const host = createToolHost(runtime, {
+      name: "nested-mcp",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "nested.sqlite"))),
+    });
+    expect(() =>
+      createMcpApp(
+        { runtime, host },
+        {
+          name: "nested",
+          version: "1",
+          secret: "mcp-nested-acceptance-request-state-key",
+          tools: [parent],
+        },
+      ),
+    ).toThrow(/not a primitive form field/);
   });
 });

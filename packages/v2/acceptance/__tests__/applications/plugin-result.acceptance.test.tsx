@@ -2,7 +2,7 @@ import { act, render } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { defineToolContract } from "@sweatpan.ts/tools";
+import { defineToolContract } from "@sweatpan.ts/tools/internal";
 import { definePlugin, ToolResult, ToolUIProvider, type ToolResultProps } from "@sweatpan.tsx/chat";
 
 it("renders only the current validated result, even when an older validation settles later", async () => {

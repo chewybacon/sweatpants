@@ -15,7 +15,7 @@ import {
   createProtocolRig,
   createSqliteDatabaseRig,
 } from "@sweatpan.ts/testing";
-import type { ToolInteraction } from "@sweatpan.ts/tools";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import { createFileChat, fileChatProgram } from "../../examples/file-chat.ts";
 import { createPersistedSweep } from "../../examples/persisted-sweep.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";

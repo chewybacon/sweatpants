@@ -9,7 +9,7 @@ import { createActivationIntents } from "@sweatpan.ts/durable";
 import { createActivationReconciler, type ActivationReconciliation } from "@sweatpan.ts/deployment";
 import { createScopedGuest } from "@sweatpan.ts/execution";
 import { createHosting } from "@sweatpan.ts/hosting";
-import { createToolAdmission } from "@sweatpan.ts/tools";
+import { createToolAdmission } from "@sweatpan.ts/tools/internal";
 
 import {
   createSqliteDatabaseRig,

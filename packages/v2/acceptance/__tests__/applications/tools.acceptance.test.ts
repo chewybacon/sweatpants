@@ -1,5 +1,5 @@
 import { childHostingResult, type ChildHostingResult } from "@sweatpan.ts/hosting";
-import { installToolRouting } from "@sweatpan.ts/tools";
+import { installToolRouting } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery as createRecovery,
   createProtocolRig,
@@ -18,7 +18,8 @@ import {
   installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
-import { createToolAcquisition, defineTool } from "@sweatpan.ts/tools";
+import { defineTool } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";

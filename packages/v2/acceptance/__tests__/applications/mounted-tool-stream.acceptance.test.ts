@@ -12,14 +12,14 @@ import {
   installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
+import { defineTool } from "@sweatpan.ts/tools";
 import {
   createToolAcquisition,
   createToolAdmission,
-  defineTool,
   projectToolContract,
   installElicitHandlers,
   type ElicitHandlers,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import {
   createResponseStreamRig,
   createSqliteJournalRig,

@@ -41,7 +41,7 @@ export const PLUGIN_INTERNALS = Symbol("sweatpants.toolPlugin");
 
 /** Internal runtime representation carried behind the opaque ToolUIPlugin contract. */
 export interface ToolPluginInternals {
-  readonly contract: import("@sweatpan.ts/tools").ToolInteractionContract;
+  readonly contract: import("@sweatpan.ts/tools/internal").ToolInteractionContract;
   readonly copy?: import("./contracts.ts").ToolPluginCopy;
   readonly elicitHandlers: ReadonlyMap<string, ErasedPluginElicitHandler>;
   readonly renderAnswered: (question: ToolPresentationQuestion) => import("react").ReactNode;

@@ -22,7 +22,7 @@ import {
   loadSchemeMachine,
   schemeRuntimeIdentity,
 } from "@sweatpan.ts/codemode-runtime-scheme/node";
-import { createToolAcquisition } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import { createEffectCapabilities } from "@sweatpan.ts/hosting";
 import { createProtocolRig, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import type { CapabilityRequest } from "@sweatpan.ts/core";

@@ -3,11 +3,11 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ChatSampling } from "@sweatpan.ts/chat";
 import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
+import { type ToolDefinition } from "@sweatpan.ts/tools";
 import {
   implementTool as implementBaseTool,
   type ToolCapabilityHandlers,
-  type ToolDefinition,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 
 /** Context available inside chat tool capability handlers. */
 export interface ChatToolCapabilityContext<Y> {

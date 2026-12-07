@@ -17,7 +17,7 @@ import {
   createToolInteractionStream,
   type ToolInteraction,
   type ToolInteractionContract,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
@@ -67,7 +67,8 @@ import type {
   ModelStreamEvent,
 } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolAcquisition, defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery,
   createSqliteJournalRig,

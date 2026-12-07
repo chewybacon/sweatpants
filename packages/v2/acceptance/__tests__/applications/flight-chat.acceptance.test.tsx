@@ -37,7 +37,7 @@ import {
   createSqliteJournalRig,
   createProtocolRig,
 } from "@sweatpan.ts/testing";
-import type { ToolInteraction } from "@sweatpan.ts/tools";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import {
   chooseFlight,
   flightChat,

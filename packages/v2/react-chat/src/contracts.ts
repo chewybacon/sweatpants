@@ -245,7 +245,7 @@ export interface ToolResultProps {
 export interface UseChatConfig {
   readonly endpoint: string;
   readonly plugins?: readonly ToolUIPlugin[];
-  readonly tools?: readonly import("@sweatpan.ts/tools").ToolInteractionContract[];
+  readonly tools?: readonly import("@sweatpan.ts/tools/internal").ToolInteractionContract[];
   readonly decodeEvent?: import("@sweatpan.ts/chat-client").ChatEventDecoder;
 }
 

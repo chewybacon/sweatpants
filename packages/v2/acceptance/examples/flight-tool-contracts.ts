@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineToolContract } from "@sweatpan.ts/tools";
+import { defineToolContract } from "@sweatpan.ts/tools/internal";
 // Application vocabulary, not new sampling or booking framework contracts.
 const pickFlight = defineEffect({
   key: "flight.pick-v1",

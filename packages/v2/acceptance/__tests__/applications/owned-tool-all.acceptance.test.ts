@@ -21,7 +21,8 @@ import {
   createHosting,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
-import { createToolAcquisition, defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";

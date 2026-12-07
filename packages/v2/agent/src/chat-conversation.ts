@@ -4,7 +4,7 @@ import type {
   ChatConversationOptions,
   ChatConversationMethods,
 } from "./contracts.ts";
-import type { ToolInteraction } from "@sweatpan.ts/tools";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import { readChatTurnView } from "./chat-turn-view.ts";
 
 /** Coordinate a retained conversation. Callers own storage lifetime and authorization. */

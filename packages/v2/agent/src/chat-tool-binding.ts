@@ -3,7 +3,8 @@ import type { EffectDefinition, CapabilityRequest } from "@sweatpan.ts/core";
 import type { OwnedChild } from "@sweatpan.ts/durable";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolSession, projectToolContract, type ToolDefinition } from "@sweatpan.ts/tools";
+import { type ToolDefinition } from "@sweatpan.ts/tools";
+import { createToolSession, projectToolContract } from "@sweatpan.ts/tools/internal";
 import type { ChatToolBinding, ChatToolBindingOptions } from "./contracts.ts";
 
 /** Capture one original tool's input/result types, hosting recipe and model metadata.

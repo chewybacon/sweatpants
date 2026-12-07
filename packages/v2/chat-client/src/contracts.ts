@@ -6,7 +6,7 @@ import type {
   ChatView,
 } from "@sweatpan.ts/chat/wire";
 import type { Stream } from "@sweatpan.ts/runtime";
-import type { ToolInteractionContract } from "@sweatpan.ts/tools";
+import type { ToolInteractionContract } from "@sweatpan.ts/tools/internal";
 
 /** Application-defined response frames and cursors; this is not a persistent event log. */
 export interface ResponseSubscriptions<Cursor, Frame, Close, Y> {

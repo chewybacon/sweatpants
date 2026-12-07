@@ -20,7 +20,7 @@ import {
   installGuestRetention,
   childHostingResult,
 } from "@sweatpan.ts/hosting";
-import { installToolRouting } from "@sweatpan.ts/tools";
+import { installToolRouting } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { ChatToolBinding } from "@sweatpan.ts/agent";
 import { chooseFlight } from "./flight.ts";

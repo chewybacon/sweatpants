@@ -7,12 +7,8 @@ import type { CapabilityRequest } from "@sweatpan.ts/core";
 import { createRuntime, type EffectionYield } from "@sweatpan.ts/runtime-effection";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
-import {
-  createToolHost,
-  createToolSession,
-  type ToolSampleEffect,
-  type ToolDefinition,
-} from "@sweatpan.ts/tools";
+import { createToolHost, type ToolDefinition } from "@sweatpan.ts/tools";
+import { createToolSession, type ToolSampleEffect } from "@sweatpan.ts/tools/internal";
 import { z } from "zod";
 
 import { catalogProvider, sampleJson } from "./sampler.ts";

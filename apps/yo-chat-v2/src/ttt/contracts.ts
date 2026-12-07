@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineToolContract } from "@sweatpan.ts/tools";
+import { defineToolContract } from "@sweatpan.ts/tools/internal";
 
 export const tttSeat = z.enum(["X", "O"]);
 export const tttBoard = z.array(tttSeat.nullable()).length(9);

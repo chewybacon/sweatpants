@@ -1,18 +1,11 @@
 import type { McpHandlerRequestOptions } from "@modelcontextprotocol/server";
 import type { Api } from "@standard-durability/core";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ToolDefinition, ToolHostMethods } from "@sweatpan.ts/tools";
-
-type Effects = Record<string, EffectDefinition>;
-type ExposedTool = ToolDefinition<StandardSchemaV1, Effects, Effects, unknown>;
+import type { InvocationProgram, ToolHostMethods } from "@sweatpan.ts/tools";
 
 /** Any executable tool. Each body keeps its own input and grants; the adapter never calls one
  * with another tool's grant. */
-export type McpTool = Omit<ExposedTool, "body"> & {
-  readonly body: (...args: never[]) => ReturnType<ExposedTool["body"]>;
-};
+export type McpTool = InvocationProgram;
 
 /** What the adapter shows an MCP client for one pending elicitation. */
 export interface McpElicitation {

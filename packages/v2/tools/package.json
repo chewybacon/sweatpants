@@ -23,6 +23,14 @@
       },
       "types": "./dist/participant.d.ts",
       "import": "./dist/participant.js"
+    },
+    "./internal": {
+      "development": {
+        "types": "./src/internal.ts",
+        "import": "./src/internal.ts"
+      },
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
     }
   },
   "scripts": {

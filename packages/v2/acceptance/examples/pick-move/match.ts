@@ -3,7 +3,7 @@ import { isDeepStrictEqual as matches } from "node:util";
 import { z } from "zod";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolSession } from "@sweatpan.ts/tools";
+import { createToolSession } from "@sweatpan.ts/tools/internal";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
 import {

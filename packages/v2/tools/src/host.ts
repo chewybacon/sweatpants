@@ -1,4 +1,3 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import {
@@ -9,15 +8,17 @@ import {
 } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type {
-  ToolDefinition,
   InvocationDriver,
   InvocationInteraction,
   InvocationProgram,
+  InvocationResolveOptions,
   ToolHost,
   ToolHostMethods,
   ToolHostOptions,
   ToolHostSnapshot,
+  ToolInput,
   ToolInteractionRecord,
+  ToolResult,
   ToolRunContext,
   ToolSession,
   ToolSessionOptions,
@@ -30,7 +31,7 @@ import { isAuthoredTool } from "./define-tool.ts";
 import { installToolRouting } from "./middleware.ts";
 import { InteractionReplyInvalid, respondToInteraction } from "./interaction-request.ts";
 import { createToolInteractionStream } from "./interaction-stream.ts";
-import { childHostingResult } from "@sweatpan.ts/hosting";
+import { childHostingResult, type HostedResult } from "@sweatpan.ts/hosting";
 
 type Journal<R, Y> = OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;
 type Stored<R, Y> = ReturnType<Journal<R, Y>["read"]> extends Operation<infer T, Y> ? T : never;
@@ -94,22 +95,18 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }
     return opened.journal;
   }
-  function runSession<
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
-    binding: Pick<ToolSessionOptions<unknown, unknown, R, Y>, "journal" | "child">,
-  ) {
-    return createToolSession(runtime, tool, {
+  function runSession<T extends InvocationProgram>(
+    tool: T,
+    binding: Pick<ToolSessionOptions<unknown, unknown, ToolResult<T>, Y>, "journal" | "child">,
+  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y> {
+    // InvocationProgram is a structural view of ToolDefinition; runtime admission enforces schema/result alignment.
+    return createToolSession(runtime, tool as never, {
       placement: options.placement,
       recovery: options.recovery,
       ...binding,
       matches: options.storage.matches,
       configure: (context) => configureChildren(context, tool),
-    }).run();
+    }).run() as Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
   }
   function* configureChildren(
     session: ToolSession<unknown, unknown, unknown, Y>,
@@ -144,170 +141,133 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
       yield* options.configure(context);
     }
   }
-  const api: Api<ToolHostMethods<Y>, Y> = runtime.composition.createApi<ToolHostMethods<Y>>(
-    options.name,
-    {
-      respond: (tool, execution, reply) =>
-        runtime.composition.scoped(function* () {
-          const catalog = collectInvocationTools(tool);
-          const target = reply.target ?? { execution, program: tool.id };
-          const journal = yield* openAdmitted(tool, execution);
-          return yield* runtime.composition.catchError(
-            function* () {
-              const child =
-                target.execution === execution
-                  ? undefined
-                  : yield* journal.openDescendantInteractions(target.execution);
-              if ((child?.link.program ?? tool.id) !== target.program) {
-                throw new InvocationError("PROGRAM_MISMATCH", { target });
-              }
-              const contract = catalog.get(target.program);
-              if (!contract) {
-                throw new Error(`Unknown interaction program: ${target.program}`);
-              }
-              const interactions = child?.journal.interactions ?? journal.interactions;
-              return yield* respondToInteraction(runtime, interactions, contract, reply);
-            },
-            function* (error) {
-              if (error instanceof InteractionReplyInvalid) {
-                throw new InvocationError("REPLY_INVALID", {
-                  cause: error.cause ?? error,
-                  target,
-                });
-              }
-              if (error instanceof JournalAuthorityError) {
-                throw new InvocationError(authorityCodes[error.reason], { cause: error, target });
-              }
-              throw error;
-            },
-          );
-        }),
-      interactions: (tool, execution) =>
-        runtime.composition.scoped(function* () {
-          const catalog = collectInvocationTools(tool);
-          const journal = yield* openAdmitted(tool, execution);
-          const stream = createToolInteractionStream(runtime.composition, journal, catalog);
-          const subscription = yield* stream;
-          const interactions: InvocationInteraction[] = [];
-          while (true) {
-            const next = yield* subscription.next();
-            if (next.done) {
-              return interactions;
+  const methods: ToolHostMethods<Y> = {
+    respond: (tool, execution, reply) =>
+      runtime.composition.scoped(function* () {
+        const catalog = collectInvocationTools(tool);
+        const target = reply.target ?? { execution, program: tool.id };
+        const journal = yield* openAdmitted(tool, execution);
+        return yield* runtime.composition.catchError(
+          function* () {
+            const child =
+              target.execution === execution
+                ? undefined
+                : yield* journal.openDescendantInteractions(target.execution);
+            if ((child?.link.program ?? tool.id) !== target.program) {
+              throw new InvocationError("PROGRAM_MISMATCH", { target });
             }
-            const item = next.value;
-            interactions.push({
-              target: { execution: item.execution, program: item.program },
-              grant: item.grant,
-              request: { effect: item.declaration.id, input: item.input },
-            });
-          }
-        }),
-      resolve: <
-        S extends StandardSchemaV1,
-        D extends Record<string, EffectDefinition>,
-        L extends Record<string, EffectDefinition>,
-        R,
-      >(
-        tool: ToolDefinition<S, D, L, R>,
-        execution: string,
-        resolveOptions?: {
-          readonly input?: { readonly value: StandardSchemaV1.InferInput<S> };
-          readonly mode?: "create-or-resume" | "create-only" | "resume-only";
-        },
-      ) =>
-        runtime.composition.scoped(function* () {
-          // Reject conflicting declared child tool IDs before persisting admission.
-          collectInvocationTools(tool);
-          const program = tool.id;
-          const target = { execution, program };
-          const mode = resolveOptions?.mode ?? "create-or-resume";
-          let input:
-            | { readonly supplied: false }
-            | { readonly supplied: true; readonly value: unknown } = { supplied: false };
-          if (resolveOptions?.input) {
-            const value = resolveOptions.input.value;
-            const parsed = yield* runtime.fromPromise(async () =>
-              tool.context["~standard"].validate(value),
-            );
-            if (parsed.issues) {
-              throw new InvocationError("INPUT_INVALID", {
-                cause: parsed.issues,
+            const contract = catalog.get(target.program);
+            if (!contract) {
+              throw new Error(`Unknown interaction program: ${target.program}`);
+            }
+            const interactions = child?.journal.interactions ?? journal.interactions;
+            return yield* respondToInteraction(runtime, interactions, contract, reply);
+          },
+          function* (error) {
+            if (error instanceof InteractionReplyInvalid) {
+              throw new InvocationError("REPLY_INVALID", {
+                cause: error.cause ?? error,
                 target,
               });
             }
-            input = { supplied: true, value: parsed.value };
+            if (error instanceof JournalAuthorityError) {
+              throw new InvocationError(authorityCodes[error.reason], { cause: error, target });
+            }
+            throw error;
+          },
+        );
+      }),
+    interactions: (tool, execution) =>
+      runtime.composition.scoped(function* () {
+        const catalog = collectInvocationTools(tool);
+        const journal = yield* openAdmitted(tool, execution);
+        const stream = createToolInteractionStream(runtime.composition, journal, catalog);
+        const subscription = yield* stream;
+        const interactions: InvocationInteraction[] = [];
+        while (true) {
+          const next = yield* subscription.next();
+          if (next.done) {
+            return interactions;
           }
-          const store = yield* acquireStore(execution, program);
-          const result = yield* store.resolve({ mode, input });
-          if (!result.ok) {
-            throw new InvocationError(result.code, { target });
+          const item = next.value;
+          interactions.push({
+            target: { execution: item.execution, program: item.program },
+            grant: item.grant,
+            request: { effect: item.declaration.id, input: item.input },
+          });
+        }
+      }),
+    resolve: <T extends InvocationProgram>(
+      tool: T,
+      execution: string,
+      resolveOptions?: InvocationResolveOptions<ToolInput<T>>,
+    ) =>
+      runtime.composition.scoped(function* () {
+        // Reject conflicting declared child tool IDs before persisting admission.
+        collectInvocationTools(tool);
+        const program = tool.id;
+        const target = { execution, program };
+        const mode = resolveOptions?.mode ?? "create-or-resume";
+        let input:
+          | { readonly supplied: false }
+          | { readonly supplied: true; readonly value: unknown } = { supplied: false };
+        if (resolveOptions?.input) {
+          const value = resolveOptions.input.value;
+          const parsed = yield* runtime.fromPromise(async () =>
+            tool.context["~standard"].validate(value),
+          );
+          if (parsed.issues) {
+            throw new InvocationError("INPUT_INVALID", {
+              cause: parsed.issues,
+              target,
+            });
           }
-        }),
-      invoke: <
-        S extends StandardSchemaV1,
-        D extends Record<string, EffectDefinition>,
-        L extends Record<string, EffectDefinition>,
-        R,
-      >(
-        tool: ToolDefinition<S, D, L, R>,
-        execution: string,
-        input: StandardSchemaV1.InferInput<S>,
-      ) =>
-        runtime.composition.scoped(function* () {
-          yield* api.operations.resolve(tool, execution, { input: { value: input } });
-          return yield* api.operations.run(tool, execution);
-        }),
-      run: <
-        S extends StandardSchemaV1,
-        D extends Record<string, EffectDefinition>,
-        L extends Record<string, EffectDefinition>,
-        R,
-      >(
-        tool: ToolDefinition<S, D, L, R>,
-        execution: string,
-      ) =>
-        runtime.composition.scoped(function* () {
-          // Reject conflicting declared child tool IDs before running configure or acquiring a Guest.
-          collectInvocationTools(tool);
-          const journal = yield* openAdmitted<R>(tool, execution);
-          return yield* runSession(tool, { journal });
-        }),
-      read: <
-        S extends StandardSchemaV1,
-        D extends Record<string, EffectDefinition>,
-        L extends Record<string, EffectDefinition>,
-        R,
-      >(
-        tool: ToolDefinition<S, D, L, R>,
-        execution: string,
-      ) =>
-        runtime.composition.scoped(function* () {
-          const opened = yield* openJournal<R>(tool, execution);
-          if (!opened) {
-            return undefined;
-          }
-          const { history: _history, ...snapshot } = opened.stored;
-          const interactionHistory = yield* readInteractions(tool, opened.stored);
-          return { ...snapshot, interactionHistory } satisfies ToolHostSnapshot<R>;
-        }),
-    },
+          input = { supplied: true, value: parsed.value };
+        }
+        const store = yield* acquireStore(execution, program);
+        const result = yield* store.resolve({ mode, input });
+        if (!result.ok) {
+          throw new InvocationError(result.code, { target });
+        }
+      }),
+    invoke: <T extends InvocationProgram>(tool: T, execution: string, input: ToolInput<T>) =>
+      runtime.composition.scoped(function* () {
+        yield* api.operations.resolve(tool, execution, { input: { value: input } });
+        return yield* api.operations.run(tool, execution);
+      }),
+    run: <T extends InvocationProgram>(tool: T, execution: string) =>
+      runtime.composition.scoped(function* () {
+        // Reject conflicting declared child tool IDs before running configure or acquiring a Guest.
+        collectInvocationTools(tool);
+        const journal = yield* openAdmitted<ToolResult<T>>(tool, execution);
+        return yield* runSession(tool, { journal });
+      }),
+    read: <T extends InvocationProgram>(tool: T, execution: string) =>
+      runtime.composition.scoped(function* () {
+        const opened = yield* openJournal<ToolResult<T>>(tool, execution);
+        if (!opened) {
+          return undefined;
+        }
+        const { history: _history, ...snapshot } = opened.stored;
+        const interactionHistory = yield* readInteractions(tool, opened.stored);
+        return { ...snapshot, interactionHistory } satisfies ToolHostSnapshot<ToolResult<T>>;
+      }),
+  };
+  const api: Api<ToolHostMethods<Y>, Y> = runtime.composition.createApi<ToolHostMethods<Y>>(
+    options.name,
+    methods,
   );
-  const drive: ToolHost<Y>["drive"] = <
-    S extends StandardSchemaV1,
-    D extends Record<string, EffectDefinition>,
-    L extends Record<string, EffectDefinition>,
-    R,
-  >(
-    tool: ToolDefinition<S, D, L, R>,
+  const drive: ToolHost<Y>["drive"] = <T extends InvocationProgram>(
+    tool: T,
     execution: string,
-    ...rest: [] | [StandardSchemaV1.InferInput<S>]
-  ): Operation<InvocationDriver<R, Y>, Y> =>
+    ...rest: [] | [ToolInput<T>]
+  ): Operation<InvocationDriver<ToolResult<T>, Y>, Y> =>
     createInvocationDriver(
       runtime,
       api.operations,
       tool,
       execution,
-      rest.length > 0 ? { value: rest[0] as StandardSchemaV1.InferInput<S> } : undefined,
+      rest.length > 0 ? { value: rest[0] as ToolInput<T> } : undefined,
     );
   return {
     ...api,
@@ -321,6 +281,9 @@ function* readInteractions<R, Y>(
   stored: Stored<R, Y>,
 ): Operation<ToolInteractionRecord[], Y> {
   const declared = new Set(Object.values(tool.elicits).map((effect) => effect.id));
+  if (declared.size === 0) {
+    return [];
+  }
   const interactions: ToolInteractionRecord[] = [];
   const { history } = stored;
   for (let offset = 0; offset < history.end.position; ) {

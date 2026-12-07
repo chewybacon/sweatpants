@@ -11,6 +11,7 @@ What the framework intentionally does **not** handle automatically — these bel
 - **Auto-recovering uncertain IO:** We do not retry occupied or uncertain external effects on timeout or new input. Supply idempotency, fencing, or reconciliation.
 - **Readers owning execution:** Observation does not advance work, own lifetimes, or prove a live owner. Choose request-owned vs app-owned execution and rebuild state on reconnect.
 - **Host/attempt coupling:** Attempt cancellation does not own a host or form a global lease. Wire scope lifetimes, signal routing, and cleanup advancement explicitly.
+- **Trusted in-process callers:** In-process JS/TS callers share the host trust boundary. We protect wire boundaries, durable grants, storage atomicity, and internal library invariants — not callers mutating their own in-flight argument objects or forging same-process references.
 
 ## Runtime boundaries to respect
 

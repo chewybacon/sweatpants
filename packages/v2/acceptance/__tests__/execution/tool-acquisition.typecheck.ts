@@ -4,7 +4,8 @@ import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Guest } from "@sweatpan.ts/execution";
 import { createEffectCapabilities } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolAcquisition, defineTool } from "@sweatpan.ts/tools";
+import { defineTool } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 
 /** Public consumer checked against source and emitted declarations. */
 export function toolAcquisitionTypes<Y>(

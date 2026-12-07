@@ -1,5 +1,5 @@
 import { childHostingResult, type ChildHostingResult } from "@sweatpan.ts/hosting";
-import { installToolRouting, createToolAcquisition } from "@sweatpan.ts/tools";
+import { installToolRouting, createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery as createRecovery,
   createSqliteJournalRig,

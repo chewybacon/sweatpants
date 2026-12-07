@@ -5,7 +5,7 @@ import type { ModelProvider } from "@sweatpan.ts/providers";
 import type { EffectionYield } from "@sweatpan.ts/runtime-effection";
 import type { receive } from "./local-dispatch.ts";
 import type { LocalOperation, Reply } from "./types.ts";
-import type { ToolSampleEffect } from "@sweatpan.ts/tools";
+import type { ToolSampleEffect } from "@sweatpan.ts/tools/internal";
 import type { Turn, Move } from "./game.ts";
 
 // A reference names one immutable configuration/version. A deployment supplies the

@@ -6,7 +6,7 @@ import { childHostingResult, type EffectCapabilities, type Hosting } from "@swea
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Operation } from "@standard-durability/core";
-import { createToolSession, installToolRouting, isAuthoredTool } from "@sweatpan.ts/tools";
+import { createToolSession, installToolRouting, isAuthoredTool } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type {
   AgentDefinition,
