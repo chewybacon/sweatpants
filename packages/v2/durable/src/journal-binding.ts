@@ -14,10 +14,10 @@ import type {
   OwnedChildrenOptions,
 } from "./contracts.ts";
 import type { ChildBinding } from "./types.ts";
-import { JournalProgramMismatch } from "./conflict.ts";
+import { JournalAuthorityError, JournalProgramMismatch } from "./conflict.ts";
 import { stageBindings } from "./bindings.ts";
 import { createJournalCommands } from "./journal-commands.ts";
-import { createJournalTree } from "./journal-tree.ts";
+import { createJournalRecord, createJournalTree } from "./journal-tree.ts";
 
 /** Bind typed journal capabilities to an adapter transaction port with fresh projection bindings. */
 export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
@@ -38,7 +38,19 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
     ): Operation<T, Y> {
       return yield* backend.transact(function* (transaction) {
         const staged = yield* stageBindings(transaction, bindings);
-        const records = transaction.records;
+        const raw = transaction.records;
+        // Synthesize an unstarted root record in-memory when the root has not been persisted yet,
+        // so backend.records.get can report absent roots honestly for atomic resolveRoot.
+        const records: JournalRecords<Y> = {
+          ...raw,
+          *get(key) {
+            const found = yield* raw.get(key);
+            if (!found && key === identity) {
+              return createJournalRecord(options.program);
+            }
+            return found;
+          },
+        };
         if ((yield* records.get(id))?.snapshot.program !== program) {
           throw new JournalProgramMismatch("Journal program mismatch");
         }
@@ -141,7 +153,10 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
             visited.add(current);
             const record = yield* records.get(current);
             if (!record?.parent) {
-              throw new Error("Execution outside this owned subtree");
+              throw new JournalAuthorityError(
+                "outside-subtree",
+                "Execution outside this owned subtree",
+              );
             }
             const edge = yield* readOwnedLink(records, record.parent.parentId, current);
             leaf ??= edge;

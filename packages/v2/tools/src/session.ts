@@ -6,12 +6,11 @@ import {
   createEffectCapabilities,
   createHosting,
   installGuestRetention,
-  validateEffectOutcome,
 } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createToolAcquisition } from "./acquisition.ts";
 import { createToolAdmission } from "./apis.ts";
-import { declaredInteraction } from "./interaction-request.ts";
+import { respondToInteraction } from "./interaction-request.ts";
 import { installElicitHandlers } from "./middleware.ts";
 import type { ToolDefinition, ToolSession, ToolSessionOptions } from "./contracts.ts";
 
@@ -104,10 +103,10 @@ export function createToolSession<
       if (stored.program !== tool.id) {
         throw new Error("Tool session program does not match journal");
       }
-      const raw = yield* journal.interactions.request(grant);
-      const { request, declaration } = declaredInteraction(tool.id, tool, raw);
-      const validated = yield* validateEffectOutcome(runtime, declaration, request.input, outcome);
-      return yield* journal.interactions.respond(grant, { ok: true, value: validated });
+      return yield* respondToInteraction(runtime, journal.interactions, tool, {
+        grant,
+        outcome,
+      });
     },
   };
   function configured<T>(work: Work<T, Y>) {

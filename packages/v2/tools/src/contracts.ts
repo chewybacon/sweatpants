@@ -510,12 +510,16 @@ export interface ToolHost<Y> extends Api<ToolHostMethods<Y>, Y> {
 
 export type InvocationAdmissionMode = RootAdmissionRequest["mode"];
 export type InvocationResolutionCode = RootAdmissionCode;
-/** Executable tool graph shape used by host operations. Child-tool discovery recognizes
- * definitions created with `defineTool`, not projected `ToolContract` views. */
+/** Executable tool graph shape used by host operations. Requires an authored `body`
+ * so projected `ToolContract` views are rejected at compile time. */
 export interface InvocationProgram {
   readonly id: string;
+  readonly name?: string | undefined;
+  readonly description?: string | undefined;
+  readonly context: StandardSchemaV1;
   readonly elicits: Record<string, EffectDefinition>;
   readonly capabilities: Record<string, EffectDefinition>;
+  readonly body: (...args: never[]) => unknown;
 }
 export interface InvocationResolveOptions<I> {
   readonly input?: { readonly value: I };

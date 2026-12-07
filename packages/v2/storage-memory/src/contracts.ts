@@ -1,8 +1,16 @@
-import type { OwnedJournal, ActivationIntents } from "@sweatpan.ts/durable";
+import type {
+  OwnedJournal,
+  ActivationIntents,
+  RootAdmissionRequest,
+  RootAdmissionResult,
+} from "@sweatpan.ts/durable";
+import type { Operation } from "@standard-durability/core";
 
 /** A retained in-memory owned tree, separate from the handles and code bound to it. */
 export interface MemoryJournalStore<R, Q, V, E, S = unknown> {
   readonly id: string;
+  /** Atomically select or admit a root using already validated input. */
+  resolve(request: RootAdmissionRequest): Operation<RootAdmissionResult, never>;
   /** Root-tree intent committed atomically with journal writes. */
   readonly activations: ActivationIntents<never>;
   /**

@@ -267,7 +267,7 @@ forEachRuntime((runtime) => {
     // The first target cannot answer the successor with a different square.
     expect(await call({ requestState: first.state, inputResponses: move(0) })).toMatchObject({
       isError: true,
-      content: [{ type: "text", text: "Conflicting accepted outcome" }],
+      content: [{ type: "text", text: expect.stringContaining("Conflicting accepted outcome") }],
     });
 
     // A signed target names one execution and grant; editing it is refused before delivery.
@@ -316,7 +316,7 @@ forEachRuntime((runtime) => {
     });
     expect(await call({ requestState: third.state, inputResponses: move(8) })).toMatchObject({
       isError: true,
-      content: [{ type: "text", text: "Conflicting accepted outcome" }],
+      content: [{ type: "text", text: expect.stringContaining("Conflicting accepted outcome") }],
     });
   });
 });

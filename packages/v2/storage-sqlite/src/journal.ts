@@ -1,8 +1,7 @@
 import {
   createJournalBinding,
   createJournalTransaction,
-  createJournalRecord,
-  resolveRootAdmission,
+  resolveRoot,
   type JournalBackend,
   type JournalRecords,
   type JournalRecord,
@@ -92,12 +91,8 @@ export function createSqliteJournalStore<R, Q, V, E, S = unknown, Y = never>(
               return cached;
             }
             const row = db.get(select, id, key);
-            // Private trusted storage boundary; domain types are bound by journal assembly.
-            const value = row
-              ? (decode(serializer, row) as JournalRecord)
-              : key === id
-                ? createJournalRecord(program)
-                : undefined;
+            // Private trusted storage boundary; absent rows remain undefined so resolveRoot sees real existence.
+            const value = row ? (decode(serializer, row) as JournalRecord) : undefined;
             if (value) {
               cache.set(key, value);
             }
@@ -173,22 +168,7 @@ export function createSqliteJournalStore<R, Q, V, E, S = unknown, Y = never>(
   };
   return {
     id,
-    *resolve(request) {
-      const serializer = yield* serialization.resolve();
-      return db.transaction(() => {
-        const row = db.get(select, id, id);
-        const record = row ? (decode(serializer, row) as JournalRecord) : undefined;
-        const decision = resolveRootAdmission(record, program, request, equals);
-        if (!decision.ok) {
-          return decision;
-        }
-        if (decision.created) {
-          db.run(set, id, id, serializer.format, serializer.encode(decision.created));
-          db.run(requestIntent, id, crypto.randomUUID());
-        }
-        return { ok: true as const };
-      });
-    },
+    resolve: (request) => resolveRoot(backend, { program, equals }, id, request),
     activations: {
       *read() {
         const row = db.get(readIntent, id);

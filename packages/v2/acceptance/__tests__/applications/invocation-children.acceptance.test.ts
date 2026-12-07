@@ -79,7 +79,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           return error;
         },
       );
-      expect(foreign).toBeInstanceOf(Error);
+      expect(foreign).toMatchObject({ code: "TARGET_OUTSIDE_TREE" });
       const wrongProgram = yield* runtime.composition.catchError(
         () =>
           driver.operations.next({
@@ -91,7 +91,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           return error;
         },
       );
-      expect(wrongProgram).toBeInstanceOf(Error);
+      expect(wrongProgram).toMatchObject({ code: "PROGRAM_MISMATCH" });
       const next = yield* driver.operations.next({
         target: question.target,
         grant: question.grant,
@@ -118,7 +118,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           return error;
         },
       );
-      expect(conflict).toBeInstanceOf(Error);
+      expect(conflict).toMatchObject({ code: "REPLY_CONFLICT" });
       expect(yield* driver.operations.next()).toEqual(next);
     }).result;
   });

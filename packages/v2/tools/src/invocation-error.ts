@@ -4,6 +4,10 @@ export type InvocationErrorCode =
   | InvocationResolutionCode
   | "INPUT_INVALID"
   | "REPLY_INVALID"
+  | "REPLY_CONFLICT"
+  | "GRANT_UNKNOWN"
+  | "GRANT_REVOKED"
+  | "TARGET_OUTSIDE_TREE"
   | "CONCURRENT_STEP"
   | "DRIVER_CLOSED";
 
@@ -16,6 +20,12 @@ const messages: Record<InvocationErrorCode, string> = {
   INPUT_CONFLICT: "Input differs from admitted input; omit input to resume the stored invocation.",
   INPUT_INVALID: "Invocation input failed schema validation; inspect cause for issues.",
   REPLY_INVALID: "Interaction reply failed outcome validation; inspect cause for details.",
+  REPLY_CONFLICT:
+    "Conflicting accepted outcome; retry the identical reply or observe current state.",
+  GRANT_UNKNOWN:
+    "Unknown resolution authority; obtain a current interaction grant before replying.",
+  GRANT_REVOKED: "Resolution authority revoked; observe the invocation's current state.",
+  TARGET_OUTSIDE_TREE: "Reply target is not owned by this invocation subtree.",
   CONCURRENT_STEP:
     "Wait for the current next operation to finish before stepping this driver again.",
   DRIVER_CLOSED:

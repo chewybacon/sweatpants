@@ -29,6 +29,7 @@ export { resolveToolExecution } from "./execution.ts";
 export type { ToolExecution, ToolExecutionResolution } from "./contracts.ts";
 
 export { createToolInteractionStream } from "./interaction-stream.ts";
+export { replyTo, respondToInteraction, InteractionReplyInvalid } from "./interaction-request.ts";
 export type { ToolInteraction, ToolInteractionContract } from "./contracts.ts";
 
 export { createToolSession } from "./session.ts";

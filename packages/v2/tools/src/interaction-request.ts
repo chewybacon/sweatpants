@@ -1,5 +1,36 @@
-import type { PendingRequest, ResolutionGrant } from "@sweatpan.ts/durable";
-import type { InvocationReply, InvocationTarget, ToolInteractionContract } from "./contracts.ts";
+import type { Operation, Outcome } from "@standard-durability/core";
+import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
+import type {
+  Acceptance,
+  Interactions,
+  PendingRequest,
+  ResolutionGrant,
+} from "@sweatpan.ts/durable";
+import { validateEffectOutcome } from "@sweatpan.ts/hosting";
+import type { Runtime } from "@sweatpan.ts/runtime";
+import type {
+  InvocationInteraction,
+  InvocationReply,
+  InvocationTarget,
+  ToolInteractionContract,
+} from "./contracts.ts";
+
+/** Build an exact-grant reply from an observed interaction without copying excess fields. */
+export function replyTo(
+  interaction: Pick<InvocationInteraction, "target" | "grant">,
+  outcome: Outcome<unknown, unknown>,
+): InvocationReply {
+  return {
+    target: { execution: interaction.target.execution, program: interaction.target.program },
+    grant: { requestId: interaction.grant.requestId, resolutionId: interaction.grant.resolutionId },
+    outcome,
+  };
+}
+
+/** Validation failed before submitting a reply to journal interaction ingress. */
+export class InteractionReplyInvalid extends Error {
+  override readonly name = "InteractionReplyInvalid";
+}
 
 function snapshotOutcome(outcome: InvocationReply["outcome"]): InvocationReply["outcome"] {
   if (outcome && typeof outcome === "object") {
@@ -73,4 +104,27 @@ export function declaredInteraction<D extends ToolInteractionContract["elicits"]
     throw new Error(`Ambiguous interaction declaration: ${raw.effect}`);
   }
   return { declaration, request: { effect: raw.effect, input: raw.input } };
+}
+
+/** Shared participant-reply ingress: look up the exact grant's stored request, verify
+ * it against the trusted tool contract, validate/normalize the authored Outcome, then
+ * commit through journal interactions without advancing or running session config. */
+export function* respondToInteraction<Y>(
+  runtime: Pick<Runtime<Y>, "fromPromise" | "composition">,
+  interactions: Pick<Interactions<unknown, unknown, unknown, Y>, "request" | "respond">,
+  contract: { readonly id: string; readonly elicits: Readonly<Record<string, EffectDefinition>> },
+  reply: { readonly grant: ResolutionGrant; readonly outcome: Outcome<unknown, unknown> },
+): Operation<Acceptance<CapabilityRequest, unknown, string>, Y> {
+  const raw = yield* interactions.request(reply.grant);
+  const { request, declaration } = declaredInteraction(contract.id, contract, raw);
+  const validated = yield* runtime.composition.catchError(
+    () => validateEffectOutcome(runtime, declaration, request.input, reply.outcome),
+    function* (error) {
+      throw new InteractionReplyInvalid(String(error), { cause: error });
+    },
+  );
+  return (yield* interactions.respond(reply.grant, {
+    ok: true,
+    value: validated,
+  })) as Acceptance<CapabilityRequest, unknown, string>;
 }

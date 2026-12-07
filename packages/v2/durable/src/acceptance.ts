@@ -1,3 +1,4 @@
+import { JournalAuthorityError } from "./conflict.ts";
 import type { AcceptanceTransition } from "./types.ts";
 import type { Outcome } from "@standard-durability/core";
 import type { Accepted, AttemptGrant, JournalSnapshot } from "./contracts.ts";
@@ -16,7 +17,7 @@ export function acceptJournalOutcome<R, Q, V, E, S>(
 ): AcceptanceTransition<R, Q, V, E, S> {
   if (prior) {
     if (!equals(prior.outcome, outcome)) {
-      throw new Error("Conflicting accepted outcome");
+      throw new JournalAuthorityError("conflicting-outcome", "Conflicting accepted outcome");
     }
     return { snapshot, acceptance: { entry: prior, duplicate: true } };
   }

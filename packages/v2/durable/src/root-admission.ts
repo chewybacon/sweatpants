@@ -1,4 +1,5 @@
-import type { JournalRecord } from "./contracts.ts";
+import type { Operation } from "@standard-durability/core";
+import type { JournalBackend, JournalBindingOptions, JournalRecord } from "./contracts.ts";
 import { createJournalRecord } from "./journal-tree.ts";
 
 export interface RootAdmissionRequest {
@@ -48,6 +49,27 @@ export function resolveRootAdmission(
   }
   const created = createJournalRecord(program);
   return { ok: true, created: { ...created, snapshot: admitUnstartedRoot(created, input.value) } };
+}
+
+/** Execute atomic root admission through any JournalBackend whose records.get reports
+ * absent roots honestly (returning `undefined` rather than synthesizing an empty row). */
+export function resolveRoot<Y>(
+  backend: JournalBackend<Y>,
+  options: Pick<JournalBindingOptions, "program" | "equals">,
+  id: string,
+  request: RootAdmissionRequest,
+): Operation<RootAdmissionResult, Y> {
+  return backend.transact(function* ({ records }) {
+    const existing = yield* records.get(id);
+    const decision = resolveRootAdmission(existing, options.program, request, options.equals);
+    if (!decision.ok) {
+      return decision;
+    }
+    if (decision.created) {
+      yield* records.set(id, decision.created);
+    }
+    return { ok: true as const };
+  });
 }
 
 export function admitUnstartedRoot<R, Q, S>(

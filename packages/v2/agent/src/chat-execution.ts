@@ -1,14 +1,17 @@
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import type { Acceptance } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
   installGuestRetention,
   joinChildHostingResults,
-  validateEffectOutcome,
 } from "@sweatpan.ts/hosting";
 import { createPullStream, type Runtime, type Subscription } from "@sweatpan.ts/runtime";
-import { createToolInteractionStream, type ToolInteraction } from "@sweatpan.ts/tools";
+import {
+  createToolInteractionStream,
+  InteractionReplyInvalid,
+  respondToInteraction,
+  type ToolInteraction,
+} from "@sweatpan.ts/tools";
 import { admitCall, createRejectionBinding } from "./batch-admission.ts";
 import type { ChatExecution, ChatExecutionOptions, ChatToolBinding } from "./contracts.ts";
 
@@ -165,40 +168,23 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
       if (!tool) {
         throw new Error("Unknown interaction program");
       }
-      const raw = yield* child.journal.interactions.request(target.grant);
-      if (
-        !raw ||
-        typeof raw !== "object" ||
-        !("effect" in raw) ||
-        typeof raw.effect !== "string" ||
-        !("input" in raw)
-      ) {
-        throw new Error("Malformed authored interaction request");
-      }
-      const matches = Object.values(tool.elicits).filter((effect) => effect.id === raw.effect);
-      const declaration = matches[0];
-      if (!declaration) {
-        throw new ChatAnswerValidationError("Effect is not granted");
-      }
-      if (
-        matches.some(
-          (candidate) =>
-            candidate.context !== declaration.context ||
-            candidate.response !== declaration.response,
-        )
-      ) {
-        throw new ChatAnswerValidationError("Conflicting effect definitions");
-      }
-      const prepared = yield* runtime.composition.catchError(
-        () => validateEffectOutcome(runtime, declaration, raw.input, outcome),
+      return yield* runtime.composition.catchError(
+        () =>
+          respondToInteraction(
+            runtime,
+            child.journal.interactions,
+            { id: child.link.program, elicits: tool.elicits },
+            { grant: target.grant, outcome },
+          ),
         function* (error) {
-          throw new ChatAnswerValidationError(String(error), { cause: error });
+          if (error instanceof InteractionReplyInvalid) {
+            throw new ChatAnswerValidationError(String(error.cause ?? error), {
+              cause: error.cause ?? error,
+            });
+          }
+          throw error;
         },
       );
-      return (yield* child.journal.interactions.respond(target.grant, {
-        ok: true,
-        value: prepared,
-      })) as Acceptance<CapabilityRequest, unknown, string>;
     },
     interactions() {
       return createPullStream<ToolInteraction, void, Y, Y>(runtime.composition, () => {

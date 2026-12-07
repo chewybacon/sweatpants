@@ -72,7 +72,7 @@ function* iterate(executionId: string) {
     if (step.state !== "waiting") {
       return step.stop;
     }
-    step = yield* driver.operations.next({ ...step.interactions[0], outcome });
+    step = yield* driver.operations.next(replyTo(step.interactions[0], outcome));
   }
   return step;
 }

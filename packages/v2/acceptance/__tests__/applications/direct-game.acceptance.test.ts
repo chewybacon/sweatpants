@@ -45,11 +45,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     // Neither another game's grant nor a presentation key/read position is answer authority.
     await expect(
       command(() => games.respond(playTtt, "b", { grant: a.grant, outcome: move(4) })),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "GRANT_UNKNOWN" });
     const forged = { requestId: a.grant.requestId, resolutionId: JSON.stringify(["a", 0]) };
     await expect(
       command(() => games.respond(playTtt, "a", { grant: forged, outcome: move(4) })),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "GRANT_UNKNOWN" });
     const untouched = await command(() => games.read(playTtt, "a"));
     expect(untouched?.interaction).toMatchObject({ state: "waiting", grant: a.grant });
 
@@ -89,7 +89,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(retried).toMatchObject({ duplicate: true, entry: { receipt: accepted.entry.receipt } });
     await expect(
       command(() => games.respond(playTtt, "a", { grant: a.grant, outcome: move(0) })),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "REPLY_CONFLICT" });
     const successor = await command(() => games.read(playTtt, "a"));
     expect(successor?.interaction).toMatchObject({ state: "waiting", grant: resumed.grant });
     expect(successor?.interactionHistory.map((item) => item.state)).toEqual(["replied", "waiting"]);
