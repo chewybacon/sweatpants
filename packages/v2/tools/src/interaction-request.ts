@@ -14,6 +14,7 @@ import type {
   InvocationTarget,
   ToolInteractionContract,
 } from "./contracts.ts";
+import { InvocationError } from "./invocation-error.ts";
 
 /** Build an exact-grant reply from an observed interaction without copying excess fields. */
 export function replyTo(
@@ -32,13 +33,24 @@ export class InteractionReplyInvalid extends Error {
   override readonly name = "InteractionReplyInvalid";
 }
 
-function snapshotOutcome(outcome: InvocationReply["outcome"]): InvocationReply["outcome"] {
+function clonePayload(value: unknown, target?: InvocationTarget): unknown {
+  try {
+    return structuredClone(value);
+  } catch (cause) {
+    throw new InvocationError("REPLY_INVALID", { cause, target });
+  }
+}
+
+function snapshotOutcome(
+  outcome: InvocationReply["outcome"],
+  target?: InvocationTarget,
+): InvocationReply["outcome"] {
   if (outcome && typeof outcome === "object") {
     if (outcome.ok === true && Object.hasOwn(outcome, "value")) {
-      return { ok: true, value: outcome.value };
+      return { ok: true, value: clonePayload(outcome.value, target) };
     }
     if (outcome.ok === false && Object.hasOwn(outcome, "error")) {
-      return { ok: false, error: outcome.error };
+      return { ok: false, error: clonePayload(outcome.error, target) };
     }
   }
   return outcome;
@@ -49,16 +61,17 @@ export function snapshotReply(
   defaultTarget?: InvocationTarget,
 ): InvocationReply {
   const resolvedTarget = target ?? defaultTarget;
+  const detachedTarget =
+    resolvedTarget && typeof resolvedTarget === "object"
+      ? { execution: resolvedTarget.execution, program: resolvedTarget.program }
+      : resolvedTarget;
   return {
-    target:
-      resolvedTarget && typeof resolvedTarget === "object"
-        ? { execution: resolvedTarget.execution, program: resolvedTarget.program }
-        : resolvedTarget,
+    target: detachedTarget,
     grant:
       grant && typeof grant === "object"
         ? { requestId: grant.requestId, resolutionId: grant.resolutionId }
         : grant,
-    outcome: snapshotOutcome(outcome),
+    outcome: snapshotOutcome(outcome, detachedTarget),
   };
 }
 

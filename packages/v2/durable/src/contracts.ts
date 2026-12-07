@@ -482,6 +482,8 @@ export interface RequestRecord {
 
 /** Transaction-local storage access. Reads are detached; writes publish only on commit. */
 export interface JournalRecords<Y> {
+  /** Detached record, or `undefined` when no row exists. Adapters must report absent
+   * roots honestly rather than synthesizing empty records; `resolveRoot` depends on this. */
   get(id: string): Operation<JournalRecord | undefined, Y>;
   /** Normal writes request root activation. Only refreshing an already-pending
    * boundary's revision/checkpoint may preserve the existing intent token. */

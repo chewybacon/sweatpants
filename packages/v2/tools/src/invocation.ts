@@ -85,11 +85,11 @@ export function* createInvocationDriver<
           result.state === "child" || result.state === "yielded"
             ? yield* host.interactions(tool, execution)
             : [];
-        if (interactions.length > 0) {
+        if (result.state === "child" && result.reason === "waiting" && interactions.length > 0) {
           return {
             done: false,
             state: "waiting",
-            stop: result,
+            stop: { state: "child", childId: result.childId, reason: "waiting" },
             interactions: [interactions[0]!, ...interactions.slice(1)],
           };
         }
@@ -97,7 +97,7 @@ export function* createInvocationDriver<
           done: false,
           state: "stopped",
           stop: result,
-          interactions: [],
+          interactions,
         };
       },
     },

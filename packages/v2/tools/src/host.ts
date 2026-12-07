@@ -3,7 +3,6 @@ import type { Api, Operation } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import {
   JournalAuthorityError,
-  JournalProgramMismatch,
   type JournalAuthorityReason,
   type OwnedJournal,
 } from "@sweatpan.ts/durable";
@@ -20,7 +19,9 @@ import type {
   ToolHostSnapshot,
   ToolInteractionRecord,
   ToolRunContext,
+  ToolSession,
   ToolSessionOptions,
+  ToolStore,
 } from "./contracts.ts";
 import { createToolSession } from "./session.ts";
 import { InvocationError } from "./invocation-error.ts";
@@ -59,48 +60,24 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }
     return store;
   }
-  function* openJournal<R>(tool: { readonly id: string }, execution: string) {
+  function* verifyRoot(tool: { readonly id: string }, execution: string) {
     const store = yield* acquireStore(execution, tool.id);
-    // Program identity is checked below; it pins the stored result type.
+    const check = yield* store.resolve({ mode: "resume-only", input: { supplied: false } });
+    return { store, check };
+  }
+  function openVerified<R>(store: ToolStore<Y>, execution: string) {
     const journal = store.open() as Journal<R, Y>;
-    const stored = yield* runtime.composition.catchError(
-      () => journal.read(),
-      function* (error) {
-        if (error instanceof JournalProgramMismatch) {
-          throw new InvocationError("PROGRAM_MISMATCH", {
-            cause: error,
-            target: { execution, program: tool.id },
-          });
-        }
-        throw error;
-      },
-    );
     if (journal.id !== execution) {
       throw new Error("Tool host journal does not match execution");
     }
-    if (stored.program !== tool.id) {
-      throw new InvocationError("PROGRAM_MISMATCH", {
-        target: { execution, program: tool.id },
-      });
-    }
-    return { journal, stored };
-  }
-  function isUncreated(stored: {
-    readonly admission?: { readonly input: unknown };
-    readonly status: string;
-    readonly revision: number;
-  }) {
-    return !stored.admission && stored.status === "running" && stored.revision === 0;
+    return journal;
   }
   function* openAdmitted<R>(tool: { readonly id: string }, execution: string) {
-    const opened = yield* openJournal<R>(tool, execution);
-    if (!opened.stored.admission) {
-      if (isUncreated(opened.stored)) {
-        throw new InvocationError("MISSING", { target: { execution, program: tool.id } });
-      }
-      throw new Error("Cannot access a root invocation without root admission");
+    const { store, check } = yield* verifyRoot(tool, execution);
+    if (!check.ok) {
+      throw new InvocationError(check.code, { target: { execution, program: tool.id } });
     }
-    return opened;
+    return openVerified<R>(store, execution);
   }
   function runSession<
     S extends StandardSchemaV1,
@@ -120,7 +97,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }).run();
   }
   function* configureChildren(
-    session: ToolRunContext<Y>,
+    session: ToolSession<unknown, unknown, unknown, Y>,
     definition: InvocationProgram,
   ): Operation<void, Y> {
     const installed = new Set<string>();
@@ -141,7 +118,15 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
       });
     }
     if (options.configure) {
-      yield* options.configure(session, definition);
+      const context: ToolRunContext<Y> = {
+        tool: definition,
+        journal: session.journal,
+        effects: session.effects,
+        acquisition: session.acquisition,
+        recovery: session.recovery,
+        hosting: session.host,
+      };
+      yield* options.configure(context, definition);
     }
   }
   const api: Api<ToolHostMethods<Y>, Y> = runtime.composition.createApi<ToolHostMethods<Y>>(
@@ -151,7 +136,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         runtime.composition.scoped(function* () {
           const catalog = collectInvocationTools(tool);
           const target = reply.target ?? { execution, program: tool.id };
-          const { journal } = yield* openAdmitted(tool, execution);
+          const journal = yield* openAdmitted(tool, execution);
           return yield* runtime.composition.catchError(
             function* () {
               const child =
@@ -185,7 +170,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
       interactions: (tool, execution) =>
         runtime.composition.scoped(function* () {
           const catalog = collectInvocationTools(tool);
-          const { journal } = yield* openAdmitted(tool, execution);
+          const journal = yield* openAdmitted(tool, execution);
           const stream = createToolInteractionStream(runtime.composition, journal, catalog);
           const subscription = yield* stream;
           const interactions: InvocationInteraction[] = [];
@@ -254,8 +239,8 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         input: StandardSchemaV1.InferInput<S>,
       ) =>
         runtime.composition.scoped(function* () {
-          yield* api.operations.resolve(tool, execution, { input: { value: input } });
-          return yield* api.operations.run(tool, execution);
+          yield* operations.resolve(tool, execution, { input: { value: input } });
+          return yield* operations.run(tool, execution);
         }),
       run: <
         S extends StandardSchemaV1,
@@ -269,7 +254,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         runtime.composition.scoped(function* () {
           // Reject conflicting declared child tool IDs before running configure or acquiring a Guest.
           collectInvocationTools(tool);
-          const { journal } = yield* openAdmitted<R>(tool, execution);
+          const journal = yield* openAdmitted<R>(tool, execution);
           return yield* runSession(tool, { journal });
         }),
       read: <
@@ -282,13 +267,15 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         execution: string,
       ) =>
         runtime.composition.scoped(function* () {
-          const { stored } = yield* openJournal<R>(tool, execution);
-          if (!stored.admission) {
-            if (isUncreated(stored)) {
+          const { store, check } = yield* verifyRoot(tool, execution);
+          if (!check.ok) {
+            if (check.code === "MISSING") {
               return undefined;
             }
-            throw new Error("Cannot access a root invocation without root admission");
+            throw new InvocationError(check.code, { target: { execution, program: tool.id } });
           }
+          const journal = openVerified<R>(store, execution);
+          const stored = yield* journal.read();
           const { history: _history, ...snapshot } = stored;
           const interactionHistory = yield* readInteractions(tool, stored);
           return { ...snapshot, interactionHistory } satisfies ToolHostSnapshot<R>;

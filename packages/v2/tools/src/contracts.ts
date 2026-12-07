@@ -462,14 +462,18 @@ export type InvocationStep<R> =
       readonly done: false;
       readonly state: "waiting";
       readonly interactions: readonly [InvocationInteraction, ...InvocationInteraction[]];
-      /** Present when advancement stopped at a child or yield while open interactions were observed. */
-      readonly stop?: InvocationStop;
+      /** Present when waiting on a child interaction rather than a direct root wait. */
+      readonly stop?: {
+        readonly state: "child";
+        readonly childId: string;
+        readonly reason: "waiting";
+      };
     }
   | {
       readonly done: false;
       readonly state: "stopped";
       readonly stop: InvocationStop;
-      readonly interactions: readonly [];
+      readonly interactions: readonly InvocationInteraction[];
     }
   | { readonly done: true; readonly state: "completed"; readonly value: R }
   | {
@@ -600,10 +604,16 @@ export interface ToolHostMethods<Y> {
 }
 
 /** Scoped capabilities available to `ToolHostOptions.configure` during `run`. */
-export type ToolRunContext<Y> = Pick<
-  ToolSession<unknown, unknown, unknown, Y>,
-  "journal" | "effects" | "acquisition" | "recovery" | "host"
->;
+export interface ToolRunContext<Y> {
+  readonly tool: InvocationProgram;
+  readonly journal: ToolSession<unknown, unknown, unknown, Y>["journal"];
+  readonly effects: ToolSession<unknown, unknown, unknown, Y>["effects"];
+  readonly acquisition: ToolSession<unknown, unknown, unknown, Y>["acquisition"];
+  readonly recovery: ToolSession<unknown, unknown, unknown, Y>["recovery"];
+  /** Per-session Hosting API (run/child/deliveryMode/retrySafety).
+   * Intercept participant replies on `ToolHost.around({ respond })`, not here. */
+  readonly hosting: ToolSession<unknown, unknown, unknown, Y>["host"];
+}
 
 /** Host configuration: storage plus the effect implementations and policy applied
  * to every tool it runs. No implicit task, HTTP protocol, global resource owner,
@@ -617,7 +627,7 @@ export interface ToolHostOptions<Y> {
   readonly recovery?: ToolRecoveryFactory<Y>;
   /** Installs effects and policy on each session during `run` (root and every invoked
    * declared child), after declared child routing is installed at `min`. `tool` identifies
-   * the session's tool definition. Override a declared child route via `context.host.around({ child })`.
+   * the session's tool definition. Override a declared child route via `context.hosting.around({ child })`.
    * Use caller-owned contexts for transient identity. */
   configure?(context: ToolRunContext<Y>, tool: InvocationProgram): Operation<void, Y>;
 }

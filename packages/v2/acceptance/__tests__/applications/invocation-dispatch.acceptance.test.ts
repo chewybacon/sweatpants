@@ -45,8 +45,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   }
   it(`${runtime.name}: mutating a returned wait cannot redirect the resolved driver`, async () => {
     const runs: string[] = [];
-    const host = rig(function* ({ host, journal }) {
-      yield* host.around({
+    const host = rig(function* ({ hosting, journal }) {
+      yield* hosting.around({
         *run(args, next) {
           runs.push(journal.id);
           return yield* next(...args);
@@ -177,9 +177,9 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         return yield* ctx.call.leaf(s);
       });
     const path = databasePath();
-    const host = rig(function* ({ effects, host, journal }) {
+    const host = rig(function* ({ effects, hosting, journal }) {
       if (journal.id === "override") {
-        yield* host.around({
+        yield* hosting.around({
           *child() {
             return undefined;
           },
@@ -233,21 +233,45 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await runtime.start(function* () {
       const driver = yield* host.drive(playTtt, "game", {});
       const interaction = question(yield* driver.operations.next());
+      const payload = { position: 4 };
       const reply = {
         target: { ...interaction.target },
         grant: { ...interaction.grant },
-        outcome: { ...move },
+        outcome: { ok: true as const, value: payload },
       };
       yield* host.around({
         *respond(args, next) {
           reply.target.execution = "foreign";
           reply.grant.resolutionId = "foreign";
-          reply.outcome.value = { position: 99 };
+          payload.position = 99;
+          reply.outcome.value = { position: 88 };
           return yield* next(...args);
         },
       });
       const accepted = yield* host.operations.respond(playTtt, "game", reply);
       expect(accepted.entry.outcome).toEqual({ ok: true, value: move });
+    }).result;
+  });
+  it(`${runtime.name}: a yielded run stays stopped even while an interaction is open`, async () => {
+    const host = rig();
+    await runtime.start(function* () {
+      const driver = yield* host.drive(playTtt, "yielded", {});
+      const first = yield* driver.operations.next();
+      if (first.done || first.state !== "waiting") {
+        throw new Error("Expected initial wait");
+      }
+      yield* host.around({
+        *run() {
+          return { state: "yielded" as const, reason: "budget", detail: "step-limit" };
+        },
+      });
+      const stopped = yield* driver.operations.next();
+      expect(stopped).toEqual({
+        done: false,
+        state: "stopped",
+        stop: { state: "yielded", reason: "budget", detail: "step-limit" },
+        interactions: first.interactions,
+      });
     }).result;
   });
   it(`${runtime.name}: malformed outcomes and schema rejections fail respond with REPLY_INVALID`, async () => {

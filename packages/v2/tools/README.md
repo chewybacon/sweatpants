@@ -55,11 +55,11 @@ const host = createToolHost(runtime, {
   name: "investigations",
   storage: sqliteToolStorage(runtime, () => new DatabaseSync(path)), // or any ToolStorage
   // recovery: selectedRecovery, placement: selectedPlacement,
-  *configure({ effects, acquisition, recovery, host }, _tool) {
+  *configure({ effects, acquisition, recovery, hosting }, _tool) {
     yield* effects.install(readFile, readFileHandler);
     yield* acquisition.around(traceAcquisition);
     yield* recovery.execution.around(traceAdvancement);
-    yield* host.around(continuationBudget);
+    yield* hosting.around(continuationBudget);
   },
 });
 const tools = host.operations;
@@ -120,9 +120,9 @@ connection per command.
 
 `run` opens storage inside an inherited child scope and uses `createToolSession`.
 Declared authored child tools in `capabilities` are routed automatically at `min` precedence.
-`configure(session, tool)` installs effects and policy only for `run`, running once for the
+`configure(context, tool)` installs effects and policy only for `run`, running once for the
 root session and recursively for each invoked declared child (`tool` identifies the active node).
-Override a declared child route by installing `session.host.around({ child })` in `configure`.
+Override a declared child route by installing `context.hosting.around({ child })` in `configure`.
 `read` observes root state and root history only; use `interactions` to discover waits across
 the owned child tree. `configure` runs after required admission, retention, declared-child
 routing, and default elicitation routing. Keep installations lazy and do not invoke session commands
