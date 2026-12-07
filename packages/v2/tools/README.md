@@ -55,11 +55,11 @@ const host = createToolHost(runtime, {
   name: "investigations",
   storage: sqliteToolStorage(runtime, () => new DatabaseSync(path)), // or any ToolStorage
   // recovery: selectedRecovery, placement: selectedPlacement,
-  *configure({ effects, acquisition, recovery, hosting }) {
+  *configure({ effects, acquisition, recovery, host }) {
     yield* effects.install(readFile, readFileHandler);
     yield* acquisition.around(traceAcquisition);
     yield* recovery.execution.around(traceAdvancement);
-    yield* hosting.around(continuationBudget);
+    yield* host.around(continuationBudget);
   },
 });
 const tools = host.operations;
@@ -72,7 +72,7 @@ function* iterate(executionId: string) {
     if (step.state !== "waiting") {
       return step.stop;
     }
-    step = yield* driver.operations.next(replyTo(step.interactions[0], outcome));
+    step = yield* driver.operations.next({ ...step.interactions[0], outcome });
   }
   return step;
 }
@@ -122,7 +122,7 @@ connection per command.
 Declared authored child tools in `capabilities` are routed automatically at `min` precedence.
 `configure(context)` installs effects and policy only for `run`, running once for the
 root session and recursively for each invoked declared child (`context.tool` identifies the active node).
-Override a declared child route by installing `context.hosting.around({ child })` in `configure`.
+Override a declared child route by installing `context.host.around({ child })` in `configure`.
 `read` observes root state and root history only; use `interactions` to discover waits across
 the owned child tree. `configure` runs after required admission, retention, declared-child
 routing, and default elicitation routing. Keep installations lazy and do not invoke session commands

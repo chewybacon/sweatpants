@@ -44,8 +44,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   }
   it(`${runtime.name}: mutating a returned wait cannot redirect the resolved driver`, async () => {
     const runs: string[] = [];
-    const host = rig(function* ({ hosting, journal }) {
-      yield* hosting.around({
+    const host = rig(function* ({ host, journal }) {
+      yield* host.around({
         *run(args, next) {
           runs.push(journal.id);
           return yield* next(...args);
@@ -133,9 +133,9 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         return yield* ctx.call.leaf(s);
       });
     const path = databasePath();
-    const host = rig(function* ({ effects, hosting, journal }) {
+    const host = rig(function* ({ effects, host, journal }) {
       if (journal.id === "override") {
-        yield* hosting.around({
+        yield* host.around({
           *child() {
             return undefined;
           },

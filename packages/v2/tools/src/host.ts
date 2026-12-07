@@ -3,6 +3,7 @@ import type { Api, Operation } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import {
   JournalAuthorityError,
+  JournalProgramMismatch,
   type JournalAuthorityReason,
   type OwnedJournal,
 } from "@sweatpan.ts/durable";
@@ -20,7 +21,6 @@ import type {
   ToolRunContext,
   ToolSession,
   ToolSessionOptions,
-  ToolStore,
 } from "./contracts.ts";
 import { createToolSession } from "./session.ts";
 import { InvocationError } from "./invocation-error.ts";
@@ -55,24 +55,44 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }
     return store;
   }
-  function* verifyRoot(tool: { readonly id: string }, execution: string) {
+  function* openJournal<R>(tool: { readonly id: string }, execution: string) {
     const store = yield* acquireStore(execution, tool.id);
-    const check = yield* store.resolve({ mode: "resume-only", input: { supplied: false } });
-    return { store, check };
-  }
-  function openVerified<R>(store: ToolStore<Y>, execution: string) {
+    // Program identity is checked below; it pins the stored result type.
     const journal = store.open() as Journal<R, Y>;
+    const stored = yield* runtime.composition.catchError(
+      () => journal.read(),
+      function* (error) {
+        if (error instanceof JournalProgramMismatch) {
+          throw new InvocationError("PROGRAM_MISMATCH", {
+            cause: error,
+            target: { execution, program: tool.id },
+          });
+        }
+        throw error;
+      },
+    );
     if (journal.id !== execution) {
       throw new Error("Tool host journal does not match execution");
     }
-    return journal;
+    if (stored.program !== tool.id) {
+      throw new InvocationError("PROGRAM_MISMATCH", {
+        target: { execution, program: tool.id },
+      });
+    }
+    if (!stored.admission) {
+      if (stored.status === "running" && stored.revision === 0) {
+        return undefined;
+      }
+      throw new Error("Cannot access a root invocation without root admission");
+    }
+    return { journal, stored };
   }
   function* openAdmitted<R>(tool: { readonly id: string }, execution: string) {
-    const { store, check } = yield* verifyRoot(tool, execution);
-    if (!check.ok) {
-      throw new InvocationError(check.code, { target: { execution, program: tool.id } });
+    const opened = yield* openJournal<R>(tool, execution);
+    if (!opened) {
+      throw new InvocationError("MISSING", { target: { execution, program: tool.id } });
     }
-    return openVerified<R>(store, execution);
+    return opened.journal;
   }
   function runSession<
     S extends StandardSchemaV1,
@@ -119,7 +139,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         effects: session.effects,
         acquisition: session.acquisition,
         recovery: session.recovery,
-        hosting: session.host,
+        host: session.host,
       };
       yield* options.configure(context);
     }
@@ -262,17 +282,12 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         execution: string,
       ) =>
         runtime.composition.scoped(function* () {
-          const { store, check } = yield* verifyRoot(tool, execution);
-          if (!check.ok) {
-            if (check.code === "MISSING") {
-              return undefined;
-            }
-            throw new InvocationError(check.code, { target: { execution, program: tool.id } });
+          const opened = yield* openJournal<R>(tool, execution);
+          if (!opened) {
+            return undefined;
           }
-          const journal = openVerified<R>(store, execution);
-          const stored = yield* journal.read();
-          const { history: _history, ...snapshot } = stored;
-          const interactionHistory = yield* readInteractions(tool, stored);
+          const { history: _history, ...snapshot } = opened.stored;
+          const interactionHistory = yield* readInteractions(tool, opened.stored);
           return { ...snapshot, interactionHistory } satisfies ToolHostSnapshot<R>;
         }),
     },

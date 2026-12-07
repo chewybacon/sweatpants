@@ -8,23 +8,7 @@ import type {
 } from "@sweatpan.ts/durable";
 import { validateEffectOutcome } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type {
-  InvocationInteraction,
-  InvocationReply,
-  ToolInteractionContract,
-} from "./contracts.ts";
-
-/** Build an exact-grant reply from an observed interaction without copying excess fields. */
-export function replyTo(
-  interaction: Pick<InvocationInteraction, "target" | "grant">,
-  outcome: Outcome<unknown, unknown>,
-): InvocationReply {
-  return {
-    target: { execution: interaction.target.execution, program: interaction.target.program },
-    grant: { requestId: interaction.grant.requestId, resolutionId: interaction.grant.resolutionId },
-    outcome,
-  };
-}
+import type { ToolInteractionContract } from "./contracts.ts";
 
 /** Validation failed before submitting a reply to journal interaction ingress. */
 export class InteractionReplyInvalid extends Error {

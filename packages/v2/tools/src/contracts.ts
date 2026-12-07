@@ -612,7 +612,7 @@ export interface ToolRunContext<Y> {
   readonly recovery: ToolSession<unknown, unknown, unknown, Y>["recovery"];
   /** Per-session Hosting API (run/child/deliveryMode/retrySafety).
    * Intercept participant replies on `ToolHost.around({ respond })`, not here. */
-  readonly hosting: ToolSession<unknown, unknown, unknown, Y>["host"];
+  readonly host: ToolSession<unknown, unknown, unknown, Y>["host"];
 }
 
 /** Host configuration: storage plus the effect implementations and policy applied
@@ -627,7 +627,7 @@ export interface ToolHostOptions<Y> {
   readonly recovery?: ToolRecoveryFactory<Y>;
   /** Installs effects and policy on each session during `run` (root and every invoked
    * declared child), after declared child routing is installed at `min`. `context.tool` identifies
-   * the session's tool definition. Override a declared child route via `context.hosting.around({ child })`.
+   * the session's tool definition. Override a declared child route via `context.host.around({ child })`.
    * Use caller-owned contexts for transient identity. */
   configure?(context: ToolRunContext<Y>): Operation<void, Y>;
 }

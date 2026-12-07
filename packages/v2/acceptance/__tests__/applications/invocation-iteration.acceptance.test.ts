@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, onTestFinished } from "vitest";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolHost, replyTo } from "@sweatpan.ts/tools";
+import { createToolHost } from "@sweatpan.ts/tools";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -39,7 +39,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const repeated = yield* driver.operations.next();
       expect(repeated).toEqual(first);
       // Acceptance is independently durable; disposing this owner does not advance it.
-      const reply = replyTo(question, { ok: true, value: { position: 4 } });
+      const outcome = { ok: true as const, value: { position: 4 } };
+      const reply = { target: question.target, grant: question.grant, outcome };
       yield* host.operations.respond(playTtt, "game", reply);
       return reply;
     }).result;

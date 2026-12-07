@@ -344,8 +344,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           return store;
         },
       },
-      *configure({ hosting, effects }) {
-        yield* installElicitHandlers(hosting, effects, tool, {
+      *configure({ host, effects }) {
+        yield* installElicitHandlers(host, effects, tool, {
           *approve() {
             return { ok: true, value: true };
           },
@@ -457,8 +457,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         connections.push(db);
         return db;
       }),
-      *configure({ hosting, effects }) {
-        yield* installElicitHandlers(hosting, effects, tool, {
+      *configure({ host, effects }) {
+        yield* installElicitHandlers(host, effects, tool, {
           *approve() {
             return { ok: true, value: true };
           },
