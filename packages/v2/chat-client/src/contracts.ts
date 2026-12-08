@@ -237,14 +237,20 @@ export interface HttpChatEnvironment {
 }
 
 /** Total discriminated phase of a browser chat session.
- * `sending` covers a healthy in-flight command; `unconfirmed` appears only when a retained
- * command is not actively being delivered (lost confirmation or page reload). */
+ * `sending` covers an actively delivering command; `unconfirmed` appears only when a retained
+ * command is not being delivered (lost confirmation or page reload); `unavailable` covers a
+ * failed initial load or thread switch where no server view has been observed yet. */
 export type ChatPhase =
   | { readonly kind: "loading" }
   | { readonly kind: "idle" }
   | { readonly kind: "sending" }
   | { readonly kind: "running" }
   | { readonly kind: "waiting" }
+  | {
+      readonly kind: "unavailable";
+      /** Retry loading durable state for the current thread. */
+      readonly retry: () => Promise<void>;
+    }
   | {
       readonly kind: "unconfirmed";
       /** Resend the exact retained command body. */

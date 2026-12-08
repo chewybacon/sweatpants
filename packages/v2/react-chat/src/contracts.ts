@@ -95,20 +95,23 @@ export interface InteractionDecline<E = unknown> {
   readonly error: E;
 }
 
+/** Props passed to a single-step interaction component for one declared elicitation.
+ * `onDecline` is defined only when the interaction's source supports domain declines. */
+export type InteractionComponentProps<E> =
+  E extends EffectDefinition<infer C, unknown, unknown, infer A, infer F>
+    ? C extends Record<string, unknown>
+      ? C & {
+          readonly onRespond: (value: A) => void;
+          readonly onDecline?: (reason?: F) => void;
+          readonly isDisabled: boolean;
+        }
+      : never
+    : never;
+
 /** Single-step React component for an elicitation. Renders directly (SSR-safe) while the
  * interaction is waiting with idle delivery, including while `isDisabled`. */
 export type InteractionComponent<E> =
-  E extends EffectDefinition<infer C, unknown, unknown, infer A, infer F>
-    ? C extends Record<string, unknown>
-      ? ComponentType<
-          C & {
-            readonly onRespond: (value: A) => void;
-            readonly onDecline?: (reason?: F) => void;
-            readonly isDisabled?: boolean;
-          }
-        >
-      : never
-    : never;
+  InteractionComponentProps<E> extends never ? never : ComponentType<InteractionComponentProps<E>>;
 
 /** Context passed to a multi-step generator handler. */
 export interface InteractionRenderContext {

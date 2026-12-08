@@ -250,6 +250,9 @@ function ChatSurface({
           <button onClick={() => void phase.check()}>Check status</button>
         </>
       )}
+      {phase.kind === "unavailable" && (
+        <button onClick={() => void phase.retry()}>Retry connection</button>
+      )}
       {phase.kind === "paused" && <button onClick={() => void phase.resume()}>Continue</button>}
       {chat.messages.map((message) => (
         <section key={message.id} data-sender={message.role}>
@@ -472,5 +475,75 @@ forEachRuntime((runtime) => {
     expect(declines).toEqual([{ reason: "one step" }]);
     expect(ui.queryByRole("button", { name: "Decline in one step" })).toBeNull();
     expect(requests).toHaveLength(2);
+  });
+
+  it(`${runtime.name}: failed initial connect reports unavailable (not idle) and check reports running (not sending)`, async () => {
+    const { app } = createDeclineApp(runtime);
+    const storage = memoryStorage();
+    let failInitial = true;
+    let holdCheck = false;
+    let failFirstDecline = true;
+    let releaseCheck!: () => void;
+    const checkHeld = new Promise<void>((resolve) => {
+      releaseCheck = resolve;
+    });
+    const send: typeof fetch = async (url, init) => {
+      const request = new Request(new URL(String(url), "http://localhost"), init);
+      const context = {
+        request,
+        params: { thread: new URL(request.url).pathname.split("/").at(-1)! },
+      };
+      if (request.method === "GET") {
+        if (failInitial) {
+          throw new Error("Server unreachable");
+        }
+        if (holdCheck) {
+          holdCheck = false;
+          await checkHeld;
+        }
+        return app.handlers.GET(context);
+      }
+      const body = JSON.parse(await request.clone().text());
+      if (body.type === "decline" && failFirstDecline) {
+        failFirstDecline = false;
+        throw new Error("Drop decline");
+      }
+      return app.handlers.POST(context);
+    };
+    const ui = render(
+      <StrictMode>
+        <ChatSurface
+          endpoint="/api/unavailable-check"
+          tools={[shareStepUI]}
+          fetch={send}
+          storage={storage}
+        />
+      </StrictMode>,
+    );
+    onTestFinished(() => ui.unmount());
+
+    // Initial GET failed: phase is `unavailable` (never `idle`), Send stays disabled, Retry connection recovers.
+    await ui.findByRole("button", { name: "Retry connection" });
+    expect(ui.getByTestId("phase").textContent).toBe("unavailable");
+    expect(ui.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
+
+    failInitial = false;
+    fireEvent.click(ui.getByRole("button", { name: "Retry connection" }));
+    await waitFor(() => expect(ui.getByTestId("phase").textContent).toBe("idle"));
+    expect(ui.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(false);
+
+    // Trigger an unconfirmed decline, then click read-only `Check status`:
+    // while GET is in flight, phase must be `running` (NOT `sending`).
+    fireEvent.click(ui.getByRole("button", { name: "Send" }));
+    await ui.findByText("Share weather in one step?");
+    fireEvent.click(ui.getByRole("button", { name: "Decline in one step" }));
+    await ui.findByRole("button", { name: "Check status" });
+    expect(ui.getByTestId("phase").textContent).toBe("unconfirmed");
+
+    holdCheck = true;
+    fireEvent.click(ui.getByRole("button", { name: "Check status" }));
+    await waitFor(() => expect(ui.getByTestId("phase").textContent).toBe("running"));
+    releaseCheck();
+    await waitFor(() => expect(ui.getByTestId("phase").textContent).toBe("unconfirmed"));
   });
 });

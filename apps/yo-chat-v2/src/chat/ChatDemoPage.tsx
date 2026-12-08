@@ -152,6 +152,11 @@ export function ChatDemoPage({
                 <Button label="Check status" onClick={() => void phase.check()} />
               </HStack>
             )}
+            {phase.kind === "unavailable" && (
+              <HStack gap={2}>
+                <Button label="Retry connection" onClick={() => void phase.retry()} />
+              </HStack>
+            )}
             {phase.kind === "paused" && (
               <HStack gap={2}>
                 <Button label="Continue" onClick={() => void phase.resume()} />
@@ -169,7 +174,7 @@ export function ChatDemoPage({
           </VStack>
         }
       >
-        {!messages.length && phase.kind !== "unconfirmed" && (
+        {!messages.length && phase.kind !== "unconfirmed" && phase.kind !== "unavailable" && (
           <VStack gap={4} paddingBlock={8}>
             <Heading level={2}>{copy.emptyTitle}</Heading>
             <Text color="secondary">{copy.emptyDescription}</Text>

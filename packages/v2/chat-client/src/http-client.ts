@@ -104,6 +104,7 @@ export function createHttpChatClient(
   let connected = false;
   let initialized = false;
   let active: AbortController | undefined;
+  let sendingCommand = false;
   let sendingAnswer = false;
   // Completed tool results keyed by part ID; equal values keep their previous identity so
   // validated result renderers do not blank or revalidate across unchanged snapshots.
@@ -164,8 +165,8 @@ export function createHttpChatClient(
       error: unconfirmed ? error : undefined,
       respond: (value) => answer(question, { ok: true, value }),
       decline: (failure) => answer(question, { ok: false, error: failure }),
-      retry: unconfirmed ? retryAction : undefined,
-      check: unconfirmed ? refreshAction : undefined,
+      retry: unconfirmed && !busy ? retryAction : undefined,
+      check: unconfirmed && !busy ? refreshAction : undefined,
     });
   }
 
@@ -186,7 +187,10 @@ export function createHttpChatClient(
     const id =
       part.invocation.kind === "model" ? part.invocation.callId : part.invocation.execution;
     const awaitingInput = children.some(
-      (child) => child.type === "interaction" && child.interaction.state === "waiting",
+      (child) =>
+        child.type === "interaction" &&
+        child.interaction.state === "waiting" &&
+        child.interaction.delivery === "idle",
     );
     const phase =
       part.state === "completed"
@@ -364,8 +368,9 @@ export function createHttpChatClient(
     }
   }
 
-  /** Total session phase. A retained command is `sending` while any exchange is in flight and
-   * `unconfirmed` (with explicit retry/check) only when nothing is in flight. */
+  /** Total session phase. A retained command is `sending` only while a POST delivery is in
+   * flight, `running` while a read-only check is in flight, and `unconfirmed` when idle. A failed
+   * load with no observed view reports `unavailable` so `idle` strictly guarantees `send()` works. */
   function derivePhase(
     command: ChatCommand | undefined,
     latest: ChatView["turns"][number]["status"] | undefined,
@@ -376,12 +381,23 @@ export function createHttpChatClient(
       return LOADING;
     }
     if (command) {
-      return busy
-        ? SENDING
-        : Object.freeze({ kind: "unconfirmed" as const, retry: retryAction, check: refreshAction });
+      if (sendingCommand) {
+        return SENDING;
+      }
+      if (busy) {
+        return RUNNING;
+      }
+      return Object.freeze({
+        kind: "unconfirmed" as const,
+        retry: retryAction,
+        check: refreshAction,
+      });
     }
     if (busy) {
       return view ? RUNNING : LOADING;
+    }
+    if (!view) {
+      return Object.freeze({ kind: "unavailable" as const, retry: refreshAction });
     }
     if (waiting) {
       return WAITING;
@@ -422,6 +438,7 @@ export function createHttpChatClient(
     const controller = new AbortController();
     active = controller;
     const current = () => connected && active === controller && !controller.signal.aborted;
+    sendingCommand = body !== undefined;
     sendingAnswer = body !== undefined && isQuestionCommand(pending());
     publish({ busy: true, error: undefined, previews: [] });
     try {
@@ -520,6 +537,7 @@ export function createHttpChatClient(
     } finally {
       if (active === controller) {
         active = undefined;
+        sendingCommand = false;
         sendingAnswer = false;
         publish({ busy: false, previews: [] });
       }
@@ -652,6 +670,7 @@ export function createHttpChatClient(
       connected = false;
       active?.abort();
       active = undefined;
+      sendingCommand = false;
       sendingAnswer = false;
       publish({ busy: false, previews: [] });
     },

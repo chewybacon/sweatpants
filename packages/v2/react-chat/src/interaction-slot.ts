@@ -96,6 +96,7 @@ export function InteractionSlot({ interaction, tool, fallback, onError }: Intera
     if (handler.kind === "generator") {
       return step;
     }
+    const decline = interaction.decline;
     return createElement(handler.component, {
       ...(interaction.input as Record<string, unknown>),
       isDisabled: !interaction.canRespond,
@@ -104,20 +105,13 @@ export function InteractionSlot({ interaction, tool, fallback, onError }: Intera
           interaction.respond(value).catch(report);
         }
       },
-      onDecline: (reason?: unknown) => {
-        if (!interaction.canRespond) {
-          return;
-        }
-        if (!interaction.decline) {
-          report(
-            new Error(
-              `Decline is not supported by this source (${interaction.program}/${interaction.effect})`,
-            ),
-          );
-          return;
-        }
-        interaction.decline(reason).catch(report);
-      },
+      onDecline: decline
+        ? (reason?: unknown) => {
+            if (interaction.canRespond) {
+              decline.call(interaction, reason).catch(report);
+            }
+          }
+        : undefined,
     });
   }
   const summary = deriveInteractionSummary(interaction);

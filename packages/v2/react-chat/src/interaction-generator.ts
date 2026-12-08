@@ -1,4 +1,11 @@
-import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createElement,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import type { ToolInteractionView } from "@sweatpan.ts/chat-client";
 import { isOpen } from "./interaction-phase.ts";
 import {
@@ -7,6 +14,13 @@ import {
   type ErasedRenderContext,
   type InteractionInstruction,
 } from "./types.ts";
+
+interface ActiveStep {
+  readonly id: number;
+  readonly component: ComponentType<any>;
+  readonly props: Record<string, unknown>;
+  readonly onRespond: (value: unknown) => void;
+}
 
 function isDecline(value: unknown): value is { readonly error: unknown } {
   return typeof value === "object" && value !== null && DECLINE_BRAND in value;
@@ -22,8 +36,9 @@ function runCleanup(cleanup: () => void) {
 
 /** Run one multi-step generator for an open interaction and return its current step.
  * Owned by the mounted slot: starts after commit while the interaction is waiting with idle
- * delivery, survives `canRespond` dips (steps ignore responses until permitted), and runs
- * `ctx.ensure` cleanups as soon as the interaction leaves that state or the slot unmounts. */
+ * delivery, survives `canRespond` dips (passing reactive `isDisabled` and ignoring responses
+ * until permitted), and runs `ctx.ensure` cleanups as soon as the interaction leaves that state
+ * or the slot unmounts. */
 export function useInteractionGenerator(
   interaction: ToolInteractionView,
   generator: ErasedInteractionGenerator | undefined,
@@ -31,7 +46,7 @@ export function useInteractionGenerator(
 ): ReactNode {
   const open = generator !== undefined && isOpen(interaction);
   const latest = useRef({ interaction, report });
-  const [step, setStep] = useState<ReactNode>(null);
+  const [step, setStep] = useState<ActiveStep | null>(null);
   // Restart only when a finished run's reply was not accepted and the interaction is still open.
   const [run, setRun] = useState(0);
   useEffect(() => {
@@ -112,9 +127,12 @@ export function useInteractionGenerator(
             responded = true;
             advance({ value });
           };
-          setStep(
-            createElement(instruction.component, { ...instruction.props, key: id, onRespond }),
-          );
+          setStep({
+            id,
+            component: instruction.component,
+            props: instruction.props,
+            onRespond,
+          });
           return;
         }
         iterator = undefined;
@@ -145,5 +163,15 @@ export function useInteractionGenerator(
     advance();
     return stop;
   }, [open, generator, run]);
-  return open ? step : null;
+  if (!open || !step) {
+    return null;
+  }
+  const disabled = !interaction.canRespond;
+  return createElement(step.component, {
+    ...step.props,
+    key: step.id,
+    isDisabled:
+      step.props.isDisabled === undefined ? disabled : Boolean(step.props.isDisabled) || disabled,
+    onRespond: step.onRespond,
+  });
 }

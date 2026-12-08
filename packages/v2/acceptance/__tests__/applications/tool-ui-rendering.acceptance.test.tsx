@@ -9,6 +9,7 @@ import { defineToolContract } from "@sweatpan.ts/tools/contract";
 import {
   defineToolUI,
   ToolView,
+  type InteractionComponentProps,
   type ToolInteractionView,
   type ToolPart,
   type ToolUIError,
@@ -39,32 +40,35 @@ function ColorPicker({
   isDisabled,
   onRespond,
   onDecline,
-}: {
-  readonly prompt: string;
-  readonly isDisabled?: boolean;
-  readonly onRespond: (value: { color: "red" | "blue" }) => void;
-  readonly onDecline?: (reason?: unknown) => void;
-}) {
+}: InteractionComponentProps<typeof pickColor>) {
   return (
     <>
       <button disabled={isDisabled} onClick={() => onRespond({ color: "red" })}>
         {prompt}
       </button>
-      <button disabled={isDisabled} onClick={() => onDecline?.({ reason: "no color" })}>
-        No color
-      </button>
+      {onDecline && (
+        <button disabled={isDisabled} onClick={() => onDecline({ reason: "no color" })}>
+          No color
+        </button>
+      )}
     </>
   );
 }
 
 function Step({
   label,
+  isDisabled,
   onRespond,
 }: {
   readonly label: string;
+  readonly isDisabled?: boolean;
   readonly onRespond: (value: string) => void;
 }) {
-  return <button onClick={() => onRespond(label)}>{label}</button>;
+  return (
+    <button disabled={isDisabled} onClick={() => onRespond(label)}>
+      {label}
+    </button>
+  );
 }
 
 /** Counts generator runs against `ctx.ensure` cleanups so lifetimes stay observable. */
@@ -199,8 +203,9 @@ it("keeps open controls and generator steps mounted while canRespond dips", asyn
     ui.rerender(tree(false));
     const color = ui.getByRole("button", { name: "Pick red" });
     expect(color.hasAttribute("disabled")).toBe(true);
-    // The wizard stays at step 2: never blanked, never reset to step 1, never cleaned up.
+    // The wizard stays at step 2 with reactive isDisabled: never blanked, never reset, never cleaned up.
     const stay = ui.getByRole("button", { name: "Stay after Leave Oslo" });
+    expect(stay.hasAttribute("disabled")).toBe(true);
     expect(ui.queryByRole("button", { name: "Leave Oslo" })).toBeNull();
     expect(lifetimes.starts - lifetimes.cleanups).toBe(1);
     fireEvent.click(stay);
@@ -209,6 +214,9 @@ it("keeps open controls and generator steps mounted while canRespond dips", asyn
 
     ui.rerender(tree(true));
     expect(ui.getByRole("button", { name: "Pick red" }).hasAttribute("disabled")).toBe(false);
+    expect(ui.getByRole("button", { name: "Stay after Leave Oslo" }).hasAttribute("disabled")).toBe(
+      false,
+    );
     fireEvent.click(ui.getByRole("button", { name: "Stay after Leave Oslo" }));
     await act(async () => {});
     expect(responses).toEqual([{ to: "Leave Oslo", nights: 2 }]);
@@ -261,7 +269,7 @@ it("runs ctx.ensure cleanups as soon as an interaction leaves waiting or the vie
   }
 });
 
-it("declines directly from a single-step component and reports unsupported declines", async () => {
+it("declines directly from a single-step component and omits onDecline when unsupported", async () => {
   const declines: unknown[] = [];
   const supported = interaction(
     pickColor.id,
@@ -278,26 +286,12 @@ it("declines directly from a single-step component and reports unsupported decli
   expect(declines).toEqual([{ reason: "no color" }]);
   ui.unmount();
 
-  // A source without `decline` surfaces the failure instead of silently doing nothing.
-  const failures: ToolUIError[] = [];
+  // A source without `decline` omits `onDecline` so components can hide their decline control cleanly.
   const unsupported = interaction(pickColor.id, { prompt: "Pick red" });
-  const other = render(
-    <ToolView
-      part={running([unsupported])}
-      tools={[tripUI]}
-      onError={(failure) => failures.push(failure)}
-    />,
-  );
+  const other = render(<ToolView part={running([unsupported])} tools={[tripUI]} />);
   try {
-    fireEvent.click(other.getByRole("button", { name: "No color" }));
-    const alert = await other.findByRole("alert");
-    expect(alert.textContent).toContain("Decline is not supported");
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toMatchObject({
-      program: contract.id,
-      effect: pickColor.id,
-      interaction: unsupported.id,
-    });
+    expect(other.getByRole("button", { name: "Pick red" })).toBeTruthy();
+    expect(other.queryByRole("button", { name: "No color" })).toBeNull();
   } finally {
     other.unmount();
   }
@@ -518,6 +512,54 @@ it("lets a custom fallback replace every default status and alert node", async (
     expect(new Set(seen)).toEqual(
       new Set(["error", "unregistered-interaction", "unregistered-tool", "invalid-result"]),
     );
+  } finally {
+    ui.unmount();
+  }
+});
+
+it("validates completed results once and passes null result while an async schema is pending", async () => {
+  let validations = 0;
+  let release!: (value: StandardSchemaV1.Result<string>) => void;
+  const asyncResult: StandardSchemaV1<unknown, string> = {
+    "~standard": {
+      version: 1,
+      vendor: "acceptance",
+      validate() {
+        validations++;
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+    },
+  };
+  const asyncContract = defineToolContract({
+    id: "acceptance/tool-ui/single-pass-async/1",
+    parameters: z.object({}),
+    result: asyncResult,
+  });
+  const asyncUI = defineToolUI(asyncContract, {
+    result: ({ value }) => <output>{value}</output>,
+  });
+  const seenResults: (ReactNode | null)[] = [];
+  const ui = render(
+    <ToolView
+      part={completed({ raw: 1 }, asyncContract.id)}
+      tools={[asyncUI]}
+      renderTool={({ result }) => {
+        seenResults.push(result);
+        return <div>{result}</div>;
+      }}
+    />,
+  );
+  try {
+    expect(validations).toBe(1);
+    expect(seenResults.at(-1)).toBeNull();
+    await act(async () => {
+      release({ value: "READY" });
+    });
+    expect(ui.getByText("READY")).toBeTruthy();
+    expect(validations).toBe(1);
+    expect(seenResults.at(-1)).not.toBeNull();
   } finally {
     ui.unmount();
   }

@@ -145,9 +145,10 @@ createThread, selectThread, retry, resume, refresh }`. Snapshots (`HttpChatState
 | ------------- | ------------------------------------------------------------- | ---------------- |
 | `loading`     | Before restore, or reading a thread with no view yet          | —                |
 | `idle`        | Nothing in flight, nothing retained, latest turn completed    | —                |
-| `sending`     | A retained command is in flight (never shown as unconfirmed)  | —                |
-| `running`     | A read is in flight with no retained command                  | —                |
+| `sending`     | A retained command POST is actively in flight                 | —                |
+| `running`     | A read (including `check`) is in flight                       | —                |
 | `waiting`     | An interaction is waiting for a reply                         | —                |
+| `unavailable` | Initial load or thread switch failed; no view loaded yet      | `retry`          |
 | `unconfirmed` | A retained command is not in flight (lost ack or page reload) | `retry`, `check` |
 | `paused`      | The latest turn is still running and nothing is in flight     | `resume`         |
 

@@ -3518,6 +3518,9 @@ importers:
       '@standard-durability/core':
         specifier: workspace:*
         version: link:../standard-durability
+      '@standard-schema/spec':
+        specifier: 'catalog:'
+        version: 1.1.0
       '@sweatpan.ts/chat-client':
         specifier: workspace:*
         version: link:../chat-client

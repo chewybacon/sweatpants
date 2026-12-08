@@ -10,7 +10,6 @@ import type {
 import { InteractionSlot } from "./interaction-slot.ts";
 import { useStandardValidation } from "./standard-validation.ts";
 import { TOOL_UI } from "./types.ts";
-import { ValidatedResult } from "./validated-result.ts";
 
 interface ToolRegistry {
   readonly byProgram: ReadonlyMap<string, ToolUI>;
@@ -125,16 +124,14 @@ function ToolNode({
           onError,
         }),
   );
-  const result =
-    completed && internals?.result
-      ? createElement(ValidatedResult, {
-          part: completed,
-          schema: internals.resultSchema,
-          program: internals.contract.id,
-          component: internals.result,
-          fallback,
-        })
-      : null;
+  let result: ReactNode = null;
+  if (completed && internals?.result) {
+    if (validation.status === "valid") {
+      result = createElement(internals.result, { value: validation.value, part: completed });
+    } else if (validation.status === "invalid") {
+      result = fallback({ kind: "invalid-result", part: completed });
+    }
+  }
   const props: ToolUIRenderProps = {
     part,
     nested,

@@ -199,6 +199,9 @@ export function ShareChat() {
           <Button label="Check status" onClick={() => void phase.check()} />
         </>
       )}
+      {phase.kind === "unavailable" && (
+        <Button label="Retry connection" onClick={() => void phase.retry()} />
+      )}
       {phase.kind === "paused" && <Button label="Continue" onClick={() => void phase.resume()} />}
       <Composer disabled={phase.kind !== "idle"} onSubmit={chat.send} />
     </>
@@ -213,7 +216,7 @@ reconnects only read state. It returns:
 
 ```ts
 interface ChatSession {
-  phase: ChatPhase; // loading | idle | sending | running | waiting | unconfirmed | paused
+  phase: ChatPhase; // loading | idle | sending | running | waiting | unavailable | unconfirmed | paused
   messages: Messages;
   error?: string;
   send(prompt: string): Promise<void>;

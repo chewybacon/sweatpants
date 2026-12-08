@@ -4,6 +4,7 @@ export { ToolView } from "./tool-view.ts";
 export type {
   ChatSession,
   InteractionComponent,
+  InteractionComponentProps,
   InteractionDecline,
   InteractionGenerator,
   InteractionHandler,
