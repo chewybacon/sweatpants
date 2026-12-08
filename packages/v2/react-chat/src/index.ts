@@ -36,7 +36,6 @@ export type {
   ToolUIProviderProps,
   UseChatConfig,
 } from "./contracts.ts";
-export { defaultHttpChatEnvironment } from "@sweatpan.ts/chat-client";
 export type {
   AssistantPart,
   ChatEventDecoder,

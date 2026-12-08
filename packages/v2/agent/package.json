@@ -39,6 +39,14 @@
       },
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
+    },
+    "./internal": {
+      "development": {
+        "types": "./src/internal.ts",
+        "import": "./src/internal.ts"
+      },
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
     }
   },
   "scripts": {

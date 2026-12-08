@@ -6,14 +6,9 @@ import { join } from "node:path";
 import { StrictMode } from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
-import {
-  chatView,
-  createProviderChatSampling,
-  iterateChatPartQuestions,
-  type ChatCommand,
-  type ChatRunEvent,
-} from "@sweatpan.ts/chat";
-import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
+import { createProviderChatSampling, type ChatCommand, type ChatRunEvent } from "@sweatpan.ts/chat";
+import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { definePlugin, type PluginElicitHandler } from "@sweatpan.tsx/chat";
 import { responsesServer } from "../../examples/openai-responses-server.ts";

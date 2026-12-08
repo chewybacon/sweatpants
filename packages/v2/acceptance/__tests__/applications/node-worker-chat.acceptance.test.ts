@@ -5,11 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createGuestPlacement } from "@sweatpan.ts/execution";
 import { expect, it, onTestFinished } from "vitest";
 import { createNodeWorkerPlacement } from "@sweatpan.ts/execution-worker/node";
-import {
-  iterateChatPartQuestions,
-  createProviderChatSampling,
-  type ChatCommand,
-} from "@sweatpan.ts/chat";
+import { createProviderChatSampling, type ChatCommand } from "@sweatpan.ts/chat";
+import { iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { plainChat } from "../../../../../apps/yo-chat-v2/src/server/plain-chat.ts";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";

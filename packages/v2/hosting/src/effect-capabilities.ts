@@ -2,11 +2,8 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import { recordDefinition } from "./record-definition.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import {
-  isEffectRejection,
-  type CapabilityRequest,
-  type EffectDefinition,
-} from "@sweatpan.ts/core";
+import { type CapabilityRequest, type EffectDefinition } from "@sweatpan.ts/core";
+import { isEffectRejection } from "@sweatpan.ts/core/internal";
 import type { EffectCapabilities, EffectGrant } from "./contracts.ts";
 
 type EffectImplementation<C, R, E, Y> = (context: C) => Operation<Outcome<R, E>, Y>;

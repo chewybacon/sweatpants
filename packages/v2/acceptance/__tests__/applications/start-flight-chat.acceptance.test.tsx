@@ -5,13 +5,9 @@ import { join } from "node:path";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { expect, it, onTestFinished } from "vitest";
-import {
-  chatView,
-  iterateChatPartQuestions,
-  type ChatLoopRequest,
-  type ChatRunEvent,
-} from "@sweatpan.ts/chat";
-import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
+import { type ChatLoopRequest, type ChatRunEvent } from "@sweatpan.ts/chat";
+import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { FlightChat } from "../../../../../apps/yo-chat-v2/src/flights/FlightChat.tsx";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";

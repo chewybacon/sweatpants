@@ -1,6 +1,7 @@
 import { createReadableStream } from "@sweatpan.ts/runtime";
-import { chatView, iterateChatPartQuestions, type ChatRunEvent } from "@sweatpan.ts/chat";
-import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
+import { type ChatRunEvent } from "@sweatpan.ts/chat";
+import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";

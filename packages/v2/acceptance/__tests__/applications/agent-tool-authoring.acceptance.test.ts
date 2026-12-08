@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { expect, it, onTestFinished } from "vitest";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
-import { defineAgent, defineChatProgram } from "@sweatpan.ts/agent";
+import { defineAgent, defineChatProgram } from "@sweatpan.ts/agent/internal";
 import { prepareChatInference, singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import { installHostingMiddleware } from "@sweatpan.ts/hosting";

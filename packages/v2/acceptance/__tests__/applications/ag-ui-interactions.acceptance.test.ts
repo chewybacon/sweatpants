@@ -9,13 +9,9 @@ import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
 import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";
 import { toAgUiEvents } from "@sweatpan.ts/protocol-ag-ui";
-import {
-  chatView,
-  iterateChatPartQuestions,
-  singleSampleStream,
-  type ChatCommand,
-} from "@sweatpan.ts/chat";
-import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
+import { singleSampleStream, type ChatCommand } from "@sweatpan.ts/chat";
+import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {

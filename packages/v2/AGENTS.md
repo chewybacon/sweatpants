@@ -5,7 +5,7 @@
 - Start from a concrete consumer in an acceptance journey; keep app policy local.
 - Extract a framework boundary only when a consumer exposes repeated wiring or a missing guarantee. Route the consumer through it and delete the old path.
 - Check [FOOTGUNS.md](./FOOTGUNS.md) before adding framework scope; do not turn author responsibilities into framework guarantees or defend against trusted in-process caller self-owns.
-- Keep public package barrels (`index.ts`) author-facing; put framework/protocol assembly plumbing on explicit subpaths (e.g. `./internal`, `./participant`).
+- Keep the documented public surface as small as possible: root barrels (`index.ts`) export only end-user product primitives; put low-level assembly, codecs, guards, and test-only hooks on `./internal` (or a dedicated subpath like `./contract`, `./wire`, `./client`, `./participant`) without duplicating them onto `.`.
 
 ## How code should look
 

@@ -11,7 +11,8 @@ import {
 } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { isEffectRejection, type EffectDefinition } from "@sweatpan.ts/core";
+import { type EffectDefinition } from "@sweatpan.ts/core";
+import { isEffectRejection } from "@sweatpan.ts/core/internal";
 import type { ToolPresentationQuestion, ToolPresentationSource } from "@sweatpan.ts/chat-client";
 import { ValidatedResult } from "./validated-result.ts";
 import type { AuthoredToolContract } from "@sweatpan.ts/tools/contract";

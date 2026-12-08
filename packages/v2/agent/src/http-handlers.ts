@@ -1,4 +1,5 @@
-import { chatCommand, type ChatCommand, type ChatView } from "@sweatpan.ts/chat";
+import { type ChatCommand, type ChatView } from "@sweatpan.ts/chat";
+import { chatCommand } from "@sweatpan.ts/chat/wire";
 import { createDurableStreamResponse } from "@sweatpan.ts/durable-streams";
 import {
   createSession,

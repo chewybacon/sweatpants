@@ -9,7 +9,7 @@ import {
   itineraryResult,
 } from "./flight-tool-contracts.ts";
 export { flightInput, flightResult, itineraryResult } from "./flight-tool-contracts.ts";
-import { defineChatProgram } from "@sweatpan.ts/agent";
+import { defineChatProgram } from "@sweatpan.ts/agent/internal";
 
 export const searchFlights = defineEffect({
   key: "flight.search-v1",

@@ -4,18 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
-import { defineAgent } from "@sweatpan.ts/agent";
+import { defineAgent } from "@sweatpan.ts/agent/internal";
 import { defineEffect } from "@sweatpan.ts/core";
 import { defineTool } from "@sweatpan.ts/tools";
 import {
-  chatView,
-  iterateChatPartQuestions,
   singleSampleStream,
   type ChatCommand,
   type ChatLoopRequest,
   type ChatRunEvent,
 } from "@sweatpan.ts/chat";
-import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams";
+import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 

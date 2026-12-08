@@ -109,9 +109,19 @@ The run owner still calls `run.run()`. To expose a separate HTTP route, use `cre
 Integration acceptance and the repository gate are run by the assembly owner;
 package-local checks alone do not establish durability or browser isolation.
 
-## Recorded chat execution
+## Package entry points
 
-These lower-level assembly exports sit beneath `createChatApp` and `defineAgent`.
+| Entry point                         | Audience & contents                                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@sweatpan.ts/agent`                | Portable app assembly & authoring: `createChatApp`, `createChatHttpServer`, `implementTool`, `limitChatRounds`, `sampleText`, plus `defineTool`, `defineEffect`, `reject`        |
+| `@sweatpan.ts/agent/node`           | Node preset: `configureFramework`, `createNodeChatApp`, `resolveWorkerEntry`                                                                                                     |
+| `@sweatpan.ts/agent/infrastructure` | Shared storage/host setup without chat/model imports: `configureFramework`                                                                                                       |
+| `@sweatpan.ts/agent/worker`         | Node worker guest entry: `serveChatWorker`                                                                                                                                       |
+| `@sweatpan.ts/agent/internal`       | Lower-level recorded-chat assembly: `defineAgent`, `defineChatProgram`, `createChatToolBinding`, `createChatExecution`, `createChatConversation`, `createChatRun`, `drainSample` |
+
+## Recorded chat execution (`@sweatpan.ts/agent/internal`)
+
+These lower-level assembly exports live on `@sweatpan.ts/agent/internal` beneath `createChatApp`.
 They moved from the retired `@sweatpan.ts/chat-host` package. The retained
 conversation store contract (`ChatConversationStore`) lives in `@sweatpan.ts/chat`
 so storage adapters can implement it without depending on the agent.

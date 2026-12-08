@@ -10,7 +10,7 @@ import {
   defineChatProgram,
   createChatToolBinding,
   type ChatRecoveryFactory,
-} from "@sweatpan.ts/agent";
+} from "@sweatpan.ts/agent/internal";
 import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { defineTool } from "@sweatpan.ts/tools";

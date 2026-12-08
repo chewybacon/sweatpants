@@ -9,7 +9,7 @@ import {
   type ChatExecution,
   type ChatRecoveryFactory,
   type ChatToolBinding,
-} from "@sweatpan.ts/agent";
+} from "@sweatpan.ts/agent/internal";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Operation } from "@standard-durability/core";
 import type { HostedResult } from "@sweatpan.ts/hosting";

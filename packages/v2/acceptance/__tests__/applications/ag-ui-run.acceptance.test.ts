@@ -3,7 +3,7 @@ import { EventSchemas } from "@ag-ui/core/schemas";
 import { expect, it, onTestFinished } from "vitest";
 import { toAgUiEvents, CHAT_VIEW_EVENT, type AgUiChatEvent } from "@sweatpan.ts/protocol-ag-ui";
 import type { ChatSampleDeltaSink, ChatView } from "@sweatpan.ts/chat";
-import { createChatRun } from "@sweatpan.ts/agent";
+import { createChatRun } from "@sweatpan.ts/agent/internal";
 import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "../runtime/assembly.ts";
 

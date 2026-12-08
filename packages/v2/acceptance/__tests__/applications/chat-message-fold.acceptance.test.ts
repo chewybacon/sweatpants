@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, expectTypeOf, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
-import { createChatApp, createChatHttpServer, createChatRun } from "@sweatpan.ts/agent";
+import { createChatApp, createChatHttpServer } from "@sweatpan.ts/agent";
+import { createChatRun } from "@sweatpan.ts/agent/internal";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import {
   formatDurableStreamControlEvent,
   formatDurableStreamDataEvent,
   formatStreamOffset,
-} from "@sweatpan.ts/durable-streams";
+} from "@sweatpan.ts/durable-streams/client";
 import {
   createHttpChatClient,
   type ChatMessage,

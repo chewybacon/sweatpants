@@ -4,14 +4,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, expectTypeOf, it, onTestFinished, vi } from "vitest";
 import { toAgUiEvents, type AgUiChatEvent } from "@sweatpan.ts/protocol-ag-ui";
-import { createChatApp, createChatHttpServer, createChatRun } from "@sweatpan.ts/agent";
+import { createChatApp, createChatHttpServer } from "@sweatpan.ts/agent";
+import { createChatRun } from "@sweatpan.ts/agent/internal";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import type { ChatRunEvent } from "@sweatpan.ts/chat";
 import { createHttpChatClient } from "@sweatpan.ts/chat-client";
-import {
-  readDurableStreamResponse,
-  createMemoryRetainedStream,
-} from "@sweatpan.ts/durable-streams";
+import { createMemoryRetainedStream } from "@sweatpan.ts/durable-streams";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createBufferedSignal, type Runtime } from "@sweatpan.ts/runtime";
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
