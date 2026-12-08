@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
+import type { z } from "zod";
 import type { GuestPlacement } from "@sweatpan.ts/execution";
 import type {
   Acceptance,
@@ -210,6 +211,19 @@ export interface ToolRunContext<Y> {
   readonly host: ToolSession<unknown, unknown, unknown, Y>["host"];
 }
 
+/** Request passed to a host's `sample` handler when a tool opts into `.samples()`. */
+export interface ToolSampleRequest {
+  readonly prompt: string;
+  /** Present when the tool called `ctx.sample({ prompt, schema })`; omitted for plain-text sampling. */
+  readonly schema?: Record<string, unknown>;
+}
+
+/** Host sampler implementation for tools that declare `.samples()`. Return a string for plain-text
+ * requests or a JSON value matching `request.schema` for structured requests. */
+export type ToolSampleHandler<Y> = (
+  request: ToolSampleRequest,
+) => Operation<Outcome<z.util.JSONType, unknown>, Y>;
+
 /** Host configuration: storage plus the effect implementations and policy applied
  * to every tool it runs. No implicit task, HTTP protocol, global resource owner,
  * authentication or background advancement. Installing a handler grants nothing:
@@ -220,6 +234,9 @@ export interface ToolHostOptions<Y> {
   readonly placement?: GuestPlacement<Y>;
   /** Defaults to local replay. May select compatible placement and checkpoints. */
   readonly recovery?: ToolRecoveryFactory<Y>;
+  /** Optional sampler for tools that declare `.samples()`. Installed before `configure` so
+   * `configure` may wrap or override it. Declaring `.samples()` still gates access. */
+  readonly sample?: ToolSampleHandler<Y>;
   /** Installs effects and policy on each session during `run` (root and every invoked
    * declared child), after declared child routing is installed at `min`. `context.tool` identifies
    * the session's tool definition. Override a declared child route via `context.host.around({ child })`.

@@ -1,45 +1,62 @@
 import type { Operation, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { EffectDefinition, EffectRejection } from "@sweatpan.ts/core";
+import { isEffectRejection } from "@sweatpan.ts/core/internal";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 import type { ToolDefinition, ToolSampleEffect } from "./contracts/authoring.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { toolSample } from "./sampling.ts";
 
+const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
+
 /** Exhaustive capability map for a tool's custom host capabilities.
- * Authored child tools and built-in `sample` are host-provided and omitted here. */
+ * Authored child tools and built-in `sample` are host-provided and omitted here.
+ * Plain functions return a value (or `reject(reason)` for a domain failure);
+ * generator functions (`function*`) return `Operation<Outcome<O, E>, Y>`. */
 export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, Context, Y> = {
   readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any> | ToolSampleEffect
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
-    ? (input: C, context: Context) => O | Operation<Outcome<O, E>, Y>
+    ? (input: C, context: Context) => O | EffectRejection | Operation<Outcome<O, E>, Y>
     : never;
 };
 
-/** Synchronous-only capability map: works under any runtime without `<Y>` annotations. */
+/** Synchronous or runtime-agnostic capability map: works under any runtime without `<Y>` annotations. */
 export type SyncToolCapabilityHandlers<D extends Record<string, EffectDefinition>> = {
   readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any> | ToolSampleEffect
     ? never
-    : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, unknown>
-    ? (input: C) => O
+    : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
+    ? (input: C) => O | EffectRejection | Operation<Outcome<O, E>, never>
     : never;
 };
 
-function isOperation<T, Y>(value: unknown): value is Operation<T, Y> {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    Symbol.iterator in value &&
-    typeof (value as Operation<T, Y>)[Symbol.iterator] === "function" &&
-    !Array.isArray(value) &&
-    !(value instanceof Map) &&
-    !(value instanceof Set)
-  );
+function isGeneratorFunction(fn: unknown): boolean {
+  return typeof fn === "function" && fn instanceof GeneratorFunction;
 }
 
-/** Exhaustively implement every host capability declared on an authored tool.
- * Missing a capability is a compile-time error. Synchronous handlers work under
- * every runtime without `<Y>`; Operation handlers inherit the runtime yield type. */
+function isRuntimeOperation<T, Y>(value: unknown): value is Operation<T, Y> {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  // Generator objects (from function*) or Effect/Operation structs exposing next/Symbol.iterator
+  // without being built-in collection/binary/web iterables (Array, TypedArray, Map, Set, URLSearchParams, Headers).
+  if (typeof (value as Iterator<unknown>).next === "function" && Symbol.iterator in value) {
+    return true;
+  }
+  if (proto === null || proto === Object.prototype) {
+    return (
+      Symbol.iterator in value && typeof (value as Operation<T, Y>)[Symbol.iterator] === "function"
+    );
+  }
+  // Effect instances from `effect` have the `effect/Effect` symbol marker.
+  return Symbol.for("effect/Effect") in value;
+}
+
+/** Exhaustively implement every custom host capability declared on an authored tool.
+ * Missing a capability is a compile-time error. Plain functions return the value directly
+ * (or `reject(reason)` for domain failure); generator functions (`function*`) return an `Outcome`.
+ * Synchronous and non-yielding generator handlers work under every runtime without `<Y>`. */
 export function implementTool<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition>,
@@ -82,10 +99,14 @@ export function implementTool<
   return function* (context: Context) {
     for (const [key, effect] of entries) {
       const handler = (handlers as Record<string, (input: unknown, ctx: Context) => unknown>)[key]!;
+      const generatorHandler = isGeneratorFunction(handler);
       yield* context.effects.install(effect, function* (input) {
         const result = handler(input, context);
-        if (isOperation<Outcome<unknown, unknown>, Y>(result)) {
-          return yield* result;
+        if (generatorHandler || isRuntimeOperation<Outcome<unknown, unknown>, Y>(result)) {
+          return yield* result as Operation<Outcome<unknown, unknown>, Y>;
+        }
+        if (isEffectRejection(result)) {
+          return { ok: false as const, error: result.reason };
         }
         return { ok: true as const, value: result };
       });

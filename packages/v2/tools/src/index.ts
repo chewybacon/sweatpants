@@ -26,6 +26,8 @@ export type {
   ToolInteractionRecord,
   ToolResult,
   ToolRunContext,
+  ToolSampleHandler,
+  ToolSampleRequest,
   ToolStorage,
   ToolStore,
 } from "./contracts/host.ts";

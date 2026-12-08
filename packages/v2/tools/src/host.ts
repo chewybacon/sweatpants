@@ -28,6 +28,7 @@ import { InvocationError } from "./invocation-error.ts";
 import { createInvocationDriver } from "./invocation.ts";
 import { collectInvocationTools } from "./invocation-catalog.ts";
 import { isAuthoredTool } from "./define-tool.ts";
+import { toolSample } from "./sampling.ts";
 import { installToolRouting } from "./middleware.ts";
 import {
   declaredInteraction,
@@ -132,6 +133,9 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
           return childHostingResult(result);
         },
       });
+    }
+    if (options.sample) {
+      yield* session.effects.install(toolSample, options.sample);
     }
     if (options.configure) {
       const context: ToolRunContext<Y> = {

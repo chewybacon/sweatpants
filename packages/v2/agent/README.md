@@ -1,115 +1,78 @@
-# Agent tool authoring
+# `@sweatpan.ts/agent`
 
-To call a private authored tool, grant the definition to its parent with
-`.capabilities({ review: reviewClaim })`. In the parent generator, use
-`yield* ctx.capabilities.review(claim)`. The standard recorded-chat binding
-runs the direct child on its own journal and installs run effects in its scope.
-Only tools in `defineAgent({ tools })` are published to the model. A child’s
-pending elicit is discoverable through the chat’s normal interaction stream;
-answer its execution and grant, then drive the chat again. The parent does not
-forward answers. Use explicit tool routing for custom placement.
+Assemble durable chat applications over tools defined with `defineTool`.
 
-Use `defineAgent` to select an inventory for v2 recorded chat. It does not start a server, choose a workspace or install effects.
+## Quick start (Node preset)
+
+Bind durable storage once with `configureFramework`, then create a chat app with `createNodeChatApp` (Effection, SQLite, Pi catalog). Construction opens no database and starts no model work.
 
 ```ts
+import { z } from "zod";
+import { defineEffect, defineTool, implementTool } from "@sweatpan.ts/agent";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
+
 const searchFiles = defineEffect({
-  key: "workspace.search",
+  key: "workspace/search/1",
   context: z.object({ pattern: z.string() }),
   response: z.array(z.string()),
 });
 
-const rg = defineTool("rg")
+const rg = defineTool("tools/rg/1")
+  .named("rg")
   .description("Find matching lines in the workspace.")
   .parameters(searchFiles.context)
   .capabilities({ search: searchFiles })
   .execute(function* (input, ctx) {
-    return yield* ctx.capabilities.search(input);
+    return yield* ctx.call.search(input);
   });
 
-const agent = defineAgent({ tools: [rg] });
-```
+const framework = configureFramework({
+  database: "data/chat.sqlite",
+  effects: [
+    implementTool(rg, {
+      search: ({ pattern }) => searchWorkspace(pattern),
+    }),
+  ],
+});
 
-At definition time the agent projects each tool’s Zod **input** schema to JSON Schema. Duplicate names and conversion failures throw before a model request. Use `.named(name)` on a tool declaration to publish a model alias without changing its durable ID. The default model name is the tool ID. Empty names, duplicate model names and duplicate tool IDs reject at declaration. Tool results are unchanged: the forwarding generator above returns the effect's `Outcome`. The chat program owns result formatting, history and program identity. Version its ID when changing the inventory or replay-visible behavior.
-
-At run time, supply the existing chat program, runtime, admitted journal and sampling adapter. Bind again for a different run or a reopened journal.
-
-```ts
-const chat = agent.bind(runtime, program, {
-  journal,
-  sampling,
-  *installEffects(effects) {
-    yield* effects.install(searchFiles, function* ({ pattern }) {
-      const lines = yield* runtime.fromPromise((signal) => search(workspace, pattern, signal));
-      return { ok: true, value: lines };
-    });
-  },
+export const chatApp = createNodeChatApp(framework, {
+  id: "assistant/1",
+  model: "openai/gpt-4o-mini",
+  system: "Help inspect the workspace.",
+  tools: [rg],
+  maxRounds: 6,
 });
 ```
 
-The installer runs in each tool session’s host scope. Installation does not add a model tool. A generator can request only its granted capabilities; the adapter has no filesystem or shell fallback. Recorded chat still owns admission, execution and replay. Replaying an accepted outcome does not run the handler again. Acceptance does not guarantee exactly-once side effects before commit.
+The same `framework` can also be passed to `createMcpApp` (`@sweatpan.ts/protocol-mcp`) so direct invocation, agents, and MCP share one SQLite binding and effect setup while keeping independent tool exposure lists.
 
-For custom evaluators, custom matching, use `createChatToolBinding` directly. See `../acceptance/__tests__/applications/agent-tool-authoring.acceptance.test.ts` for public API examples, including recovery after a committed effect settlement.
-
-## Chat application assembly
+## Portable chat assembly (`createChatApp`)
 
 `createChatApp(runtime, { id, system, tools, openStore, sampling })` combines
-recorded chat, conversation coordination, AG-UI runs and Web HTTP handlers. It
-returns `{ program, handlers, createRun, close }`. The app ID and thread form a collision-free
+recorded chat, conversation coordination, and Web HTTP handlers. It returns
+`{ program, handlers, createRun, close }`. The app ID and thread form a collision-free
 conversation key; version the ID when changing replay-visible behavior.
 
-The assembly chooses who owns advancement; tools and the agent are unchanged:
+The assembly supports two execution owners without changing tools:
 
 - **Server owner.** `handlers.POST` starts each command in the app's server scope
   before responding. Disconnecting or never reading the response ends only that
-  reader; the turn continues, for example sampling after an accepted tool answer
-  and parking at the next question. `close()` is physical shutdown: new requests get
+  reader; the turn continues (for example, sampling after an accepted tool answer
+  and parking at the next question). `close()` is physical shutdown: new requests get
   503, then admitted commands are stopped and joined. No durable cancellation is
-  recorded; a later owner reads or continues the accepted work. Call it when the
-  server process or module (for example on HMR dispose) is replaced.
+  recorded; a later owner reads or continues accepted work. Call it on shutdown or HMR dispose.
 - **Caller owner (CLI).** `yield* app.createRun(thread, command).run()` runs one
   command in the caller's scope. Exiting that scope stops advancement and joins its
   cleanup, again without durable cancellation.
 
 `handlers.GET` reads belong to their response: an unread or cancelled body starts no
-work. There is no restart scheduler; uncertain provider attempts stay occupied.
+work, opens no model provider, and acquires no Guest.
 
-`openStore` acquires storage in each run scope and owns registering its cleanup.
-Each mutation resolves `sampling()` before opening the store. The host attaches transcript observation to the root sample invocation, using its journal request identity. Provider response IDs are metadata. Nested tool samples do not publish into the conversation. A GET only
-reads accepted journals and never resolves provider credentials or acquires a Guest.
-Tool return values are passed to the model as strings or direct JSON serialization.
-
-Set `effects` to one installer or an array. Each receives `{ effects }`
-in the tool host scope, including for private children. Tools that opt into `.samples()`
-automatically receive private model sampling via `ctx.sample({ prompt, schema? })`.
-Set `maxRounds` to cap sampling rounds per turn. Use `configureConversation` to install
-run-scoped conversation middleware. Callers own authorization.
-
-`createNodeChatApp(configureFramework({ database }), { id, model, system, tools })` from
-`@sweatpan.ts/agent/node` selects Effection, SQLite and the Pi catalog. It creates
-parent directories, opens a fresh database per executing run, and registers close
-on success, failure or cancellation. The model is a `provider/model` slug; the
-optional environment override is `OPENAI_BASE_URL`. The portable root does not
-import this entry point or its concrete adapters.
-
-### Node worker placement
-
-Set `worker` on the Node preset to a trusted Node-loadable entry URL. The entry calls `await serveChatWorker({ id, tools })` from `@sweatpan.ts/agent/worker` with the same versioned app and inventory. Ship that entry and its imports with the server. Each guest acquisition opens one Node worker thread; root and child workers do not call one another. Parking releases compute. A later command recovers from SQLite in fresh workers. Reads do not acquire workers. Provider access, journal writes, command lifetime and grant checks stay on the host.
-
-Worker tools can elicit or request declared host effects. Closure-based `ctx.record` and `ctx.await` require local placement. Workers execute trusted application modules, not sandboxed code. There is no worker pool or detached attempt scheduler.
-
-### Serving AG-UI output
-
-App runs always emit native chat events. For an AG-UI consumer, adapt only the output stream:
-
-```ts
-const run = app.createRun(thread, command);
-const events = toAgUiEvents(run.events());
-```
-
-The run owner still calls `run.run()`. Pass `projectEvents: toAgUiEvents` to `createChatApp` / `createNodeChatApp` to serve AG-UI directly from `app.handlers`. Existing app handlers and the default chat client stay native.
-
-Integration acceptance and the repository gate are run by the assembly owner;
-package-local checks alone do not establish durability or browser isolation.
+- **Capabilities & private children:** Declare private child tools in `.capabilities({ child })` and call `yield* ctx.call.child(input)`. Only tools in `tools: [...]` are published to the model. Set `effects` to one installer or an array (each receives `{ effects }`, matching `configureFramework`).
+- **Tool sampling (`.samples()`):** Tools that opt into `.samples()` automatically receive private model sampling via `ctx.sample({ prompt, schema? })`, using the app's configured model without leaking nested text into the visible transcript.
+- **Round limits & middleware:** Set `maxRounds` to cap sampling rounds per turn, or pass `samplingMiddleware` / `configureConversation` for custom scoped policy.
+- **Node worker placement:** Set `worker: import.meta.resolve("#chat-worker")` (or a `URL`) on `createNodeChatApp`. The worker entry calls `await serveChatWorker({ id, tools })` from `@sweatpan.ts/agent/worker`.
+- **AG-UI output:** Pass `projectEvents: toAgUiEvents` (from `@sweatpan.ts/protocol-ag-ui`) to serve AG-UI events directly from `app.handlers`, or wrap `toAgUiEvents(run.events())` in caller-owned runs.
 
 ## Package entry points
 
@@ -396,7 +359,7 @@ override. The same sampling facade serves both calls, while the outer chat retai
 its model and catalog. `round: 0` is this application's one-shot sampling policy,
 not a nested chat loop or a shared round budget. The accepted tip contains text and
 model provenance; the child journal records it through the ordinary effect boundary.
-No `ctx.sample` API or new sampling primitive is introduced.
+This lower-level recorded-chat experiment predates `createChatApp`'s built-in `.samples()` / `ctx.sample(...)` binding.
 
 Both runtimes reopen SQLite at each question, after nested sample acceptance and between
 the two sequential tool completions.

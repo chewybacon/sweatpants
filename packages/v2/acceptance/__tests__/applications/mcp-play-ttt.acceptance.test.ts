@@ -13,12 +13,12 @@ import {
   type ElicitRequest,
   type InputRequiredResult,
 } from "@modelcontextprotocol/client";
-import { defineEffect } from "@sweatpan.ts/core";
+import { defineEffect, reject } from "@sweatpan.ts/core";
 import { createMcpApp, type McpApp } from "@sweatpan.ts/protocol-mcp";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
-import { createToolHost, defineTool } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool, implementTool } from "@sweatpan.ts/tools";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -486,5 +486,122 @@ forEachRuntime((runtime) => {
         },
       ),
     ).toThrow(/not a primitive form field/);
+  });
+
+  it(`${runtime.name}: tools with .samples() and iterable/rejecting implementTool handlers work on ToolHost and MCP`, async () => {
+    const dir = temporaryDirectory();
+    const readBytes = defineEffect({
+      key: "fixture/read-bytes/1",
+      context: z.object({ mode: z.enum(["ok", "deny"]) }),
+      response: z.instanceof(Uint8Array),
+    });
+    const inspectAndSummarize = defineTool("fixture/inspect-summarize/1")
+      .named("inspect_and_summarize")
+      .parameters(z.object({ mode: z.enum(["ok", "deny"]) }))
+      .capabilities({ readBytes })
+      .samples()
+      .execute(function* (input, ctx) {
+        const bytesOutcome = yield* ctx.capabilities.readBytes(input);
+        if (!bytesOutcome.ok) {
+          return { status: "denied" as const, reason: String(bytesOutcome.error) };
+        }
+        const summary = yield* ctx.sample({
+          prompt: `Summarize ${bytesOutcome.value.length} bytes`,
+        });
+        const meta = yield* ctx.sample({
+          prompt: "Score it",
+          schema: z.object({ score: z.number() }),
+        });
+        return {
+          status: "ok" as const,
+          bytes: [...bytesOutcome.value],
+          summary,
+          score: meta.score,
+        };
+      });
+
+    const installBytes = implementTool(inspectAndSummarize, {
+      readBytes({ mode }) {
+        if (mode === "deny") {
+          return reject("access denied");
+        }
+        // Returns a Uint8Array (built-in iterable) — must be wrapped as data, never yield*-ed.
+        return new Uint8Array([1, 2, 3]);
+      },
+    });
+    const installGen = implementTool(inspectAndSummarize, {
+      *readBytes({ mode }) {
+        if (mode === "deny") {
+          return { ok: false, error: "gen denied" };
+        }
+        return { ok: true, value: new Uint8Array([4, 5]) };
+      },
+    });
+
+    // 1. Direct host + MCP with sample option and sync iterable/reject handler
+    const host = createToolHost(runtime, {
+      name: "sampled-mcp",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "sampled.sqlite"))),
+      *sample({ prompt, schema }) {
+        return {
+          ok: true,
+          value: schema ? { score: 42 } : `sampled:${prompt}`,
+        };
+      },
+      configure: installBytes,
+    });
+    const app = createMcpApp(
+      { runtime, host },
+      {
+        name: "sampled",
+        version: "1",
+        secret: "mcp-sampled-acceptance-request-state-key",
+        tools: [inspectAndSummarize],
+      },
+    );
+    onTestFinished(() => app.close());
+    const { client, transport } = connect(() => app, { autoFulfill: true });
+    await client.connect(transport);
+    onTestFinished(() => client.close());
+
+    const okResult = await client.callTool({
+      name: "inspect_and_summarize",
+      arguments: { mode: "ok" },
+    });
+    expect(okResult.isError).toBeFalsy();
+    expect(okResult.structuredContent).toEqual({
+      status: "ok",
+      bytes: [1, 2, 3],
+      summary: "sampled:Summarize 3 bytes",
+      score: 42,
+    });
+
+    const deniedResult = await client.callTool({
+      name: "inspect_and_summarize",
+      arguments: { mode: "deny" },
+    });
+    expect(deniedResult.isError).toBeFalsy();
+    expect(deniedResult.structuredContent).toEqual({
+      status: "denied",
+      reason: "access denied",
+    });
+
+    // 2. Non-yielding generator handler stays polymorphic across both runtimes
+    const genHost = createToolHost(runtime, {
+      name: "sampled-gen",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "gen.sqlite"))),
+      *sample({ schema }) {
+        return { ok: true, value: schema ? { score: 7 } : "gen-summary" };
+      },
+      configure: installGen,
+    });
+    const genStep = await runtime.start(() =>
+      genHost.operations.invoke(inspectAndSummarize, "g1", { mode: "ok" }),
+    ).result;
+    expect(genStep).toEqual({
+      done: true,
+      state: "completed",
+      value: { status: "ok", bytes: [4, 5], summary: "gen-summary", score: 7 },
+    });
   });
 });

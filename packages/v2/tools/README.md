@@ -62,6 +62,7 @@ const runtime = createRuntime();
 const host = createToolHost(runtime, {
   name: "investigations",
   storage: sqliteToolStorage(runtime, () => new DatabaseSync(dbPath)),
+  // Optional: supply `sample` for tools that opt into `.samples()`.
   *configure({ effects }) {
     yield* effects.install(readFile, function* ({ path }) {
       const text = yield* runtime.fromPromise(() => readFileAsync(path, "utf8"));
