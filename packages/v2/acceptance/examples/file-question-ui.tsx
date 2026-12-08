@@ -129,17 +129,17 @@ export function FileConversationPanel({ viewer }: { readonly viewer: Viewer }) {
         );
       }
       const target = view?.questions.find((question) => question.id === part.id);
-      return part.state === "pending" && target ? (
+      return part.state === "waiting" && target ? (
         <FileQuestion
           key={part.id}
           question={target}
           answer={(question, text) => viewer.answer(question, text)}
         />
       ) : (
-        <section key={part.id} aria-label={`Question about ${part.question.path}`}>
+        <section key={part.id} aria-label={`Question about ${part.context.path}`}>
           <p>
-            {part.question.path}:{" "}
-            {part.state === "answered"
+            {part.context.path}:{" "}
+            {part.state === "replied"
               ? "Answer recorded."
               : part.state === "cancelled"
                 ? "Question cancelled."

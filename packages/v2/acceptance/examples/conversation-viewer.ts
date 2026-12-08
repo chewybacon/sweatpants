@@ -13,14 +13,19 @@ export function createConversationViewer(transport: {
   observe(): Promise<ConversationView>;
   answer(command: ConversationAnswer): Promise<ConversationAnswerReceipt>;
 }) {
-  const client = createChatClient({ transport });
+  const client = createChatClient({
+    transport: {
+      observe: () => transport.observe(),
+      respond: (command: ConversationAnswer) => transport.answer(command),
+    },
+  });
   return {
     ...client,
     get view() {
       return client.getSnapshot().view;
     },
     answer(question: ConversationQuestion, text: string) {
-      return client.answer({
+      return client.respond({
         root: question.root,
         execution: question.execution,
         grant: { ...question.grant },

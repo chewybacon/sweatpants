@@ -401,10 +401,10 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       ["read-first", "running"],
       ["review-second", "completed"],
     ]);
-    expect(tools[1]!.parts.map((part) => part.type)).toEqual(["question", "message"]);
+    expect(tools[1]!.parts.map((part) => part.type)).toEqual(["interaction", "message"]);
     expect(tools[1]!.parts[0]).toMatchObject({
       id: waiting.questions[1]!.id,
-      state: "answered",
+      state: "replied",
       response: "Review this content",
     });
     expect(JSON.stringify(partial)).not.toMatch(/private-reasoning|private-signature/);

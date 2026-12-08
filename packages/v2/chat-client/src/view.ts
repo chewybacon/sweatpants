@@ -1,10 +1,10 @@
 export { createChatClient } from "./client.ts";
 export { materializeConversation, conversationText } from "./conversation-tree.ts";
 export type {
-  QuestionContract,
-  QuestionContext,
-  QuestionHistory,
-  QuestionAnswer,
+  InteractionContract,
+  InteractionContext,
+  InteractionHistory,
+  InteractionReply,
   ConversationPart,
   ConversationNode,
   ChatViewSnapshot,

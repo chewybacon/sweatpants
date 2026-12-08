@@ -60,7 +60,7 @@ export function createStandaloneClient<
     >({
       transport: {
         observe: () => request("GET", active!.signal),
-        answer: (method) => request(method, active!.signal),
+        respond: (method) => request(method, active!.signal),
       },
     });
     source.subscribe(() => {
@@ -74,7 +74,7 @@ export function createStandaloneClient<
   let observation = createObservation();
   async function advance(method: "POST" | "PUT") {
     const source = observation;
-    await source.answer(method);
+    await source.respond(method);
     // Reading after a command is this example's policy, not implicit client advancement.
     // Capture the receiver so an old request cannot refresh a reconnected owner.
     await source.refresh();

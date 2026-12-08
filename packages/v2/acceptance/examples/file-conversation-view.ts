@@ -1,4 +1,4 @@
-import type { QuestionContract, QuestionAnswer } from "@sweatpan.ts/chat-client/view";
+import type { InteractionContract, InteractionReply } from "@sweatpan.ts/chat-client/view";
 import { z } from "zod";
 import type { Operation, Outcome } from "@standard-durability/core";
 import {
@@ -17,7 +17,7 @@ export type FileQuestionContext = {
   readonly path: string;
   readonly step: "read" | "confirm" | "repair";
 };
-export interface FileQuestionContract extends QuestionContract {
+export interface FileQuestionContract extends InteractionContract {
   readonly kind: "file";
   readonly context: FileQuestionContext;
   readonly response: string;
@@ -48,7 +48,7 @@ export interface ConversationAnswer {
   readonly root: string;
   readonly execution: string;
   readonly grant: ResolutionGrant;
-  readonly text: QuestionAnswer<FileQuestionContract, never>["value"];
+  readonly text: InteractionReply<FileQuestionContract, never>["value"];
 }
 export interface ConversationAnswerReceipt {
   readonly receipt: string;
@@ -208,21 +208,21 @@ export function createFileConversationView<Y>(
                       .safeParse(entry.outcome.value)
                   : undefined;
                 const placement = {
-                  type: "question" as const,
+                  type: "interaction" as const,
                   kind: "file" as const,
                   id,
                   parentId,
                   order,
-                  question,
+                  context: question,
                 };
                 if (response?.success) {
-                  nodes.push({ ...placement, state: "answered", response: response.data.value });
+                  nodes.push({ ...placement, state: "replied", response: response.data.value });
                 } else if (entry.outcome) {
                   throw new Error("Unsupported file answer outcome");
                 } else {
                   nodes.push({
                     ...placement,
-                    state: snapshot.interaction?.state === "invalidated" ? "cancelled" : "pending",
+                    state: snapshot.interaction?.state === "invalidated" ? "cancelled" : "waiting",
                   });
                 }
               } else if (entry.request.effect === "file-review.sample-v1" && entry.outcome?.ok) {

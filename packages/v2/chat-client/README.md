@@ -26,7 +26,7 @@ public view, command and receipt. Construction is idle. It exposes `getSnapshot(
 const client = createChatClient({ transport });
 const unsubscribe = client.subscribe(() => render(client.getSnapshot()));
 await client.refresh();
-const receipt = await client.answer(command);
+const receipt = await client.respond(command);
 await client.refresh(); // Explicit presentation policy; does not advance execution.
 unsubscribe();
 client.close();
@@ -56,12 +56,12 @@ type BookingQuestions =
   | { kind: "seat"; context: { seats: readonly string[] }; response: { seat: string } }
   | { kind: "confirm"; context: { itinerary: string }; response: { confirm: true } };
 
-type History = QuestionHistory<BookingQuestions>;
-type Command = QuestionAnswer<BookingQuestions, AnswerTarget>;
+type History = InteractionHistory<BookingQuestions>;
+type Command = InteractionReply<BookingQuestions, AnswerTarget>;
 type Part = ConversationPart<BookingQuestions, BookingResult>;
 ```
 
-`QuestionContext`, `QuestionHistory` and `QuestionAnswer` derive from that same union.
+`InteractionContext`, `InteractionHistory` and `InteractionReply` derive from that same union.
 In an answered `seat` history node, `question.seats` and `response.seat` are both
 known without casts. Pending/cancelled nodes cannot contain a response. Commands
 keep kind/value correlation, while `AnswerTarget` remains application-defined and

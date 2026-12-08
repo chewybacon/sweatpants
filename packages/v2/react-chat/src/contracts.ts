@@ -239,7 +239,7 @@ export interface ChatProviderProps<V, Command, Receipt> {
 
 /** Shared observation and explicit commands, with no implicit execution policy. */
 export type ChatState<V, Command, Receipt> = ChatViewSnapshot<V> &
-  Pick<ChatClient<V, Command, Receipt>, "answer" | "refresh">;
+  Pick<ChatClient<V, Command, Receipt>, "respond" | "refresh">;
 
 export interface ReactElicitCapabilities<Y> {
   render<Props extends RespondingProps>(

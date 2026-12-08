@@ -103,7 +103,7 @@ export function FlightPanel({ client }: { readonly client: FlightClient }) {
 }
 
 function FlightPresentation({ client }: { client: FlightClient }) {
-  const { view, answer, refresh } = useChat();
+  const { view, respond, refresh } = useChat();
   const [delivery, setDelivery] = useState<{ id: string; failed: boolean; value: unknown }>();
   const [error, setError] = useState<string>();
   const owner = useRef({ client, live: true, busy: false });
@@ -123,7 +123,7 @@ function FlightPresentation({ client }: { client: FlightClient }) {
         if ("parts" in part) {
           collect(part.parts, part.type === "tool-call" ? part.id : invocation);
         }
-        if (part.type !== "question") {
+        if (part.type !== "interaction") {
           continue;
         }
         const target = view?.questions.find((target) => target.id === part.id);
@@ -134,7 +134,7 @@ function FlightPresentation({ client }: { client: FlightClient }) {
               ? chooseFlight.elicits.pickSeat
               : saveItinerary.elicits.confirmSave;
         const value =
-          part.state !== "answered"
+          part.state !== "replied"
             ? undefined
             : part.kind === "flight"
               ? part.response.flight
@@ -146,18 +146,13 @@ function FlightPresentation({ client }: { client: FlightClient }) {
           execution: invocation,
           program: part.kind === "save" ? saveItinerary.id : chooseFlight.id,
           effect: effect.id,
-          input: part.kind === "flight" ? part.question.choices : part.question,
-          state:
-            part.state === "answered"
-              ? "replied"
-              : part.state === "cancelled"
-                ? "cancelled"
-                : "waiting",
+          input: part.kind === "flight" ? part.context.choices : part.context,
+          state: part.state,
           delivery:
             delivery?.id === part.id ? (delivery.failed ? "unconfirmed" : "sending") : "idle",
           canRespond: !!target && !delivery,
           submitted: delivery?.id === part.id ? { ok: true, value: delivery.value } : undefined,
-          outcome: part.state === "answered" ? { ok: true, value } : undefined,
+          outcome: part.state === "replied" ? { ok: true, value } : undefined,
           async respond(value) {
             const session = owner.current;
             const current = client
@@ -205,7 +200,7 @@ function FlightPresentation({ client }: { client: FlightClient }) {
               }
               sent = true;
               setDelivery({ id: part.id, failed: false, value });
-              await answer(command);
+              await respond(command);
               if (session.live && owner.current === session) {
                 await refresh();
                 session.busy = false;
@@ -230,7 +225,7 @@ function FlightPresentation({ client }: { client: FlightClient }) {
     }
     collect(view?.messages ?? [], "conversation");
     return entries;
-  }, [view, answer, refresh, delivery, client]);
+  }, [view, respond, refresh, delivery, client]);
   return (
     <>
       <FlightMessages interactions={interactions} />
@@ -251,7 +246,7 @@ export function FlightMessages({
   const { view } = useChat();
   function render(parts: readonly FlightPart[]): ReactNode {
     return parts.map((part) => {
-      const interaction = part.type === "question" ? interactions?.get(part.id) : undefined;
+      const interaction = part.type === "interaction" ? interactions?.get(part.id) : undefined;
       return (
         <section key={part.id} data-node={part.id}>
           <p>{flightPartLabel(part)}</p>

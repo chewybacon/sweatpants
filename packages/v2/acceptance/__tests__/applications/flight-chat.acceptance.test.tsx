@@ -357,7 +357,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
             }
             return view;
           },
-          async answer(command) {
+          async respond(command) {
             return wire(
               await task(() =>
                 createFlightConversationView(runtime, journal, chat).answer(wire(command)),
@@ -435,7 +435,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         await refresh();
         expect(client.getSnapshot().view).toEqual(cancelled);
         await expect(
-          client.answer({ kind: "flight", target: stale, value: { flight: "flight-1" } }),
+          client.respond({ kind: "flight", target: stale, value: { flight: "flight-1" } }),
         ).rejects.toThrow();
         expect(peer.requests).toHaveLength(1);
         sameNodes();
@@ -458,7 +458,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       await refresh();
       // Envelope kind and exact durable request are checked together on the server.
       await expect(
-        client.answer({
+        client.respond({
           kind: "flight",
           target: client.getSnapshot().view!.questions[0]!,
           value: { flight: "flight-1" },
@@ -602,12 +602,12 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         output: { flight: "flight-1", seat: "2A" },
         parts: expect.arrayContaining([
           expect.objectContaining({
-            type: "question",
+            type: "interaction",
             kind: "flight",
             response: { flight: "flight-1" },
           }),
           expect.objectContaining({
-            type: "question",
+            type: "interaction",
             kind: "seat",
             response: { seat: "2A" },
           }),
@@ -657,7 +657,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
                 .result,
             );
           },
-          answer: (command) => client.answer(command),
+          respond: (command) => client.respond(command),
         },
       });
       onTestFinished(() => second.close());

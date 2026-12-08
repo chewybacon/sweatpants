@@ -20,7 +20,7 @@ export function createChatContext<V, Command, Receipt>() {
     );
     const snapshot = useSyncExternalStore(store.subscribe, store.read, store.read);
     const actions = useMemo(
-      () => ({ answer: client.answer.bind(client), refresh: client.refresh.bind(client) }),
+      () => ({ respond: client.respond.bind(client), refresh: client.refresh.bind(client) }),
       [client],
     );
     return useMemo(() => ({ ...snapshot, ...actions }), [snapshot, actions]);

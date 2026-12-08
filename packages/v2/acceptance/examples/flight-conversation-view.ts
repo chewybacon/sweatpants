@@ -1,4 +1,4 @@
-import type { QuestionHistory } from "@sweatpan.ts/chat-client/view";
+import type { InteractionHistory } from "@sweatpan.ts/chat-client/view";
 import { z } from "zod";
 import type { Operation, Outcome } from "@standard-durability/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -50,40 +50,40 @@ function question(effect: string, input: unknown): FlightQuestion | undefined {
   return undefined;
 }
 function historyState<A>(
-  state: "pending" | "cancelled" | "answered",
+  state: "waiting" | "cancelled" | "replied",
   parse: () => A,
-): { state: "pending" | "cancelled" } | { state: "answered"; response: A } {
-  return state === "answered" ? { state, response: parse() } : { state };
+): { state: "waiting" | "cancelled" } | { state: "replied"; response: A } {
+  return state === "replied" ? { state, response: parse() } : { state };
 }
 function historyQuestion(
   id: string,
   context: FlightQuestion,
-  state: "pending" | "cancelled" | "answered",
+  state: "waiting" | "cancelled" | "replied",
   value: unknown,
-): QuestionHistory<FlightQuestionContract> {
+): InteractionHistory<FlightQuestionContract> {
   switch (context.kind) {
     case "flight":
       return {
-        type: "question",
+        type: "interaction",
         id,
         kind: context.kind,
-        question: context.context,
+        context: context.context,
         ...historyState(state, () => ({ flight: flight.parse(value) })),
       };
     case "seat":
       return {
-        type: "question",
+        type: "interaction",
         id,
         kind: context.kind,
-        question: context.context,
+        context: context.context,
         ...historyState(state, () => ({ seat: seat.parse(value) })),
       };
     case "save":
       return {
-        type: "question",
+        type: "interaction",
         id,
         kind: context.kind,
-        question: context.context,
+        context: context.context,
         ...historyState(state, () => {
           z.literal("save").parse(value);
           return { confirm: true as const };
@@ -194,7 +194,7 @@ export function createFlightConversationView<Y>(
                 ...historyQuestion(
                   id,
                   context,
-                  entry.cancelled ? "cancelled" : answered ? "answered" : "pending",
+                  entry.cancelled ? "cancelled" : answered ? "replied" : "waiting",
                   answered?.value,
                 ),
                 parentId,

@@ -84,7 +84,7 @@ export function createFlightFrontend<Y>(runtime: Runtime<Y>, client: BrowserChat
     entry.phase = "sending";
     publish();
     try {
-      await client.answer(entry.command);
+      await client.respond(entry.command);
       entry.phase = "answered";
     } catch {
       entry.phase = "error";
