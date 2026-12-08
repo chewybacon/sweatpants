@@ -8,10 +8,10 @@ import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 
 export type ToolSampleEffect = typeof toolSample;
 
-/** Journal recording sandwich exposed to tool bodies as `ctx.record`. */
+/** Recording helper exposed to tool bodies as `ctx.record`. */
 export type ToolRecord<Y> = ReturnType<EffectCapabilities<Y>["grant"]>["record"];
 
-/** Authored operations available inside an evaluator-owned tool body. */
+/** Operations available inside a tool body. */
 export interface ToolContext<
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
@@ -48,7 +48,7 @@ export interface ToolContext<
   };
   /** Logical scope owning the body's registered cleanup and critical regions. */
   readonly scope: LogicalScope;
-  /** Existing journal sandwich; omitted keys use positional recording identity. */
+  /** Record a side effect's result so replays return it without re-running. Omitted keys match by call order. */
   readonly record: ToolRecord<Y>;
   /**
    * Execute a Promise factory through the existing recording grant. Accepted values
@@ -65,9 +65,9 @@ export interface ToolContext<
 }
 
 /**
- * An ordinary callable effect whose implementation is an evaluator-owned body.
- * Input is normalized by admission before acquisition. Result inference is not
- * runtime result validation. Declaration alone grants no invocation authority.
+ * A callable tool: declared input schema, capabilities and elicitations, plus a durable
+ * generator body. Input is normalized once at admission. Result inference is compile-time
+ * only, not runtime validation. Declaration alone grants no authority and exposes nothing.
  */
 export interface ToolDefinition<
   S extends StandardSchemaV1,
@@ -91,7 +91,7 @@ export interface ToolDefinition<
   readonly capabilities: D;
   /** External interactions, represented by the same effect primitive. */
   readonly elicits: L;
-  /** Controlled iterator body; arbitrary native runtime yields are not supported. */
+  /** Durable generator body; yield* only `ctx` operations (use `ctx.await` or a capability for native async work). */
   readonly body: <Y>(
     input: StandardSchemaV1.InferOutput<S>,
     ctx: ToolContext<D, L, Y>,

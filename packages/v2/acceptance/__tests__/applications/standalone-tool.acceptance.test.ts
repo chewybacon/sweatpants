@@ -12,7 +12,8 @@ import {
   type InvocationErrorCode,
   type InvocationErrorKind,
 } from "@sweatpan.ts/tools";
-import { defineToolContract, projectToolContract } from "@sweatpan.ts/tools/internal";
+import { defineToolContract } from "@sweatpan.ts/tools/contract";
+import { projectToolContract } from "@sweatpan.ts/tools/internal";
 import { definePlugin } from "@sweatpan.tsx/chat";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";

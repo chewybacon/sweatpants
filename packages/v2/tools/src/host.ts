@@ -162,7 +162,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
             }
             const contract = catalog.get(target.program);
             if (!contract) {
-              throw new Error(`Unknown interaction program: ${target.program}`);
+              throw new InvocationError("PROGRAM_MISMATCH", { target });
             }
             const interactions = child?.journal.interactions ?? journal.interactions;
             return yield* respondToInteraction(runtime, interactions, contract, reply);

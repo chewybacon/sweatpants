@@ -123,11 +123,12 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 
 ## Package entry points
 
-| Entry point                      | Audience & contents                                                                                                                                                                                                                                       |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@sweatpan.ts/tools`             | Primary public API: `defineTool`, `createToolHost`, `installAdmissionMode`, `InvocationError`, and host/driver types                                                                                                                                      |
-| `@sweatpan.ts/tools/participant` | Participant plugin & selection helpers: `defineElicitPlugin`, `defineElicitPlugins`, `selectToolSupport`, `createElicitResponder`, `installSelectedElicitHandlers`                                                                                        |
-| `@sweatpan.ts/tools/internal`    | Framework & protocol assembly: `createToolSession`, `createToolGuest`, `createToolAcquisition`, `admitTool`, `installToolRouting`, `installElicitHandlers`, `defineToolContract`, `projectToolContract`, `collectInvocationTools`, `respondToInteraction` |
+| Entry point                      | Audience & contents                                                                                                                                                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@sweatpan.ts/tools`             | Primary public API: `defineTool`, `createToolHost`, `installAdmissionMode`, `InvocationError`, and host/driver types                                                                                                                |
+| `@sweatpan.ts/tools/contract`    | Browser-safe contract split (zero host/session runtime imports): `defineToolContract`, `AuthoredToolContract`, `ToolContract`                                                                                                       |
+| `@sweatpan.ts/tools/participant` | Participant plugin & selection helpers: `defineElicitPlugin`, `defineElicitPlugins`, `selectToolSupport`, `createElicitResponder`, `installSelectedElicitHandlers`                                                                  |
+| `@sweatpan.ts/tools/internal`    | Framework & protocol assembly: `createToolSession`, `createToolGuest`, `createToolAcquisition`, `admitTool`, `installToolRouting`, `installElicitHandlers`, `projectToolContract`, `collectInvocationTools`, `respondToInteraction` |
 
 For agent and MCP integrations built on this package, see `@sweatpan.ts/agent`,
 `@sweatpan.ts/protocol-mcp`, and `apps/yo-chat-v2/README.md`.

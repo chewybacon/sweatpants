@@ -31,9 +31,6 @@ export type {
   RecordedChatExecution,
 } from "./contracts.ts";
 export { defineTool } from "@sweatpan.ts/tools";
-export {
-  defineToolContract,
-  type AuthoredToolContract,
-  type ToolCapabilityHandlers,
-} from "@sweatpan.ts/tools/internal";
+export { defineToolContract, type AuthoredToolContract } from "@sweatpan.ts/tools/contract";
+export type { ToolCapabilityHandlers } from "@sweatpan.ts/tools/internal";
 export { defineEffect, reject } from "@sweatpan.ts/core";

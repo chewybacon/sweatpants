@@ -9,7 +9,7 @@
 
 ## How code should look
 
-- Package layout: public contracts in `contracts.ts`, internal types in `types.ts`, scoped APIs in `apis.ts`, reusable middleware in `middleware.ts`, explicit exports in `index.ts`.
+- Package layout: contracts in `contracts.ts` (or `contracts/<audience>.ts` for multi-audience packages like `tools`), internal types in `types.ts`, scoped APIs in `apis.ts`, reusable middleware in `middleware.ts`, explicit exports in `index.ts`.
 - Prefer scoped middleware or direct decoration over flags and hook registries; keep resource lifetimes explicit (see [runtime/COMPOSITION.md](./runtime/COMPOSITION.md)). Core correctness must not depend on an optional middleware.
 - Stream-first for operations that emit progress before a result; layer drain/collect helpers on top. Keep single-result ops plain. Never yield native host ops from guest streams.
 - Keep external reader lifetimes independent of execution ownership.

@@ -46,7 +46,7 @@ it("bundles the browser tool registration and session hook without the server ex
   expect(inputs).toContain("apps/yo-chat-v2/src/ttt/contracts.ts");
   expect(
     inputs.filter((path) =>
-      /apps\/yo-chat-v2\/src\/(tools|server)\/|packages\/v2\/(providers-pi-ai|storage-sqlite|execution-worker)\//.test(
+      /apps\/yo-chat-v2\/src\/(tools|server)\/|packages\/v2\/(providers-pi-ai|storage-sqlite|execution-worker|durable|hosting|execution)\/|packages\/v2\/tools\/src\/(host|session|acquisition|internal|invocation|middleware)\.ts/.test(
         path,
       ),
     ),

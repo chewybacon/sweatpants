@@ -14,7 +14,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { isEffectRejection, type EffectDefinition } from "@sweatpan.ts/core";
 import type { ToolPresentationQuestion, ToolPresentationSource } from "@sweatpan.ts/chat-client";
 import { ValidatedResult } from "./validated-result.ts";
-import type { AuthoredToolContract } from "@sweatpan.ts/tools/internal";
+import type { AuthoredToolContract } from "@sweatpan.ts/tools/contract";
 import type {
   AnsweredPhase,
   AnsweredQuestionProps,

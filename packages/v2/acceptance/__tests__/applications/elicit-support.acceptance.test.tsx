@@ -12,7 +12,8 @@ import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import { defineTool } from "@sweatpan.ts/tools";
-import { defineToolContract, type ToolInteraction } from "@sweatpan.ts/tools/internal";
+import { defineToolContract } from "@sweatpan.ts/tools/contract";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import {
   installSelectedElicitHandlers,
   createElicitResponder,

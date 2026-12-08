@@ -92,11 +92,9 @@ export function createStandaloneHandlers<T extends InvocationProgram, Y>(
           } else if (snapshot.status === "cancelled") {
             view = { ...base, status: "cancelled", reason: snapshot.reason };
           } else {
-            // A waiting step already lists the tree's waits; otherwise (GET) discover them.
+            // A non-terminal step already carries discovered waits; GET reads them directly.
             const interactions =
-              step?.state === "waiting"
-                ? step.interactions
-                : yield* tools.interactions(tool, execution);
+              step && !step.done ? step.interactions : yield* tools.interactions(tool, execution);
             const waiting = interactions.map(
               (interaction): StandaloneWait => ({
                 target: interaction.target,

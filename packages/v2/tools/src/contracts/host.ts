@@ -119,12 +119,12 @@ export type ToolResult<T extends InvocationProgram> = T extends {
   : unknown;
 
 export interface ToolHost<Y> extends Api<ToolHostMethods<Y>, Y> {
-  /** Acquire a scoped driver for an existing execution without IO until the first `next()`. */
+  /** Create a driver bound to the current scope for an existing execution; opens nothing until the first `next()`. */
   drive<T extends InvocationProgram>(
     tool: T,
     execution: string,
   ): Operation<InvocationDriver<ToolResult<T>, Y>, Y>;
-  /** Acquire a scoped driver with explicitly supplied input (including `undefined`). No IO until `next()`. */
+  /** Create a driver bound to the current scope with explicit input (including `undefined`); opens nothing until the first `next()`. */
   drive<T extends InvocationProgram>(
     tool: T,
     execution: string,

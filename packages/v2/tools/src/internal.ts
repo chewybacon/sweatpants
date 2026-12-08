@@ -9,7 +9,6 @@ export { installElicitHandlers, installToolRouting } from "./middleware.ts";
 export { createToolGuest, createToolAcquisition } from "./acquisition.ts";
 export { createToolAdmission } from "./apis.ts";
 export { projectToolContract } from "./contract.ts";
-export { defineToolContract, type AuthoredToolContract } from "./contract-builder.ts";
 export { resolveToolExecution } from "./execution.ts";
 export { createToolInteractionStream } from "./interaction-stream.ts";
 export { respondToInteraction, InteractionReplyInvalid } from "./interaction-request.ts";
