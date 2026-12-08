@@ -1,4 +1,4 @@
-import { configureFramework, createNodeChatApp, resolveWorkerEntry } from "@sweatpan.ts/agent/node";
+import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import { plainChat } from "./plain-chat.ts";
 import { cardChatConfig } from "./card-chat-program.ts";
 import { flightChatConfig } from "./flight-chat-program.ts";
@@ -12,7 +12,7 @@ const model = `${process.env.CHAT_PROVIDER ?? "openai"}/${process.env.CHAT_MODEL
 export const chatApp = createNodeChatApp(framework, {
   ...plainChat,
   model,
-  worker: resolveWorkerEntry(import.meta.url, "#chat-worker"),
+  worker: import.meta.resolve("#chat-worker"),
 });
 export const cardChatApp = createNodeChatApp(framework, {
   ...cardChatConfig,

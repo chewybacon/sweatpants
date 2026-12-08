@@ -53,8 +53,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       });
     });
     await runtime.start(function* () {
-      const a = yield* host.drive(playTtt, "A", {});
-      const b = yield* host.drive(playTtt, "B", {});
+      const a = yield* host.drive(playTtt, "A", { input: {} });
+      const b = yield* host.drive(playTtt, "B", { input: {} });
       yield* b.operations.next();
       const before = yield* host.operations.read(playTtt, "B");
       const first = question(yield* a.operations.next());
@@ -73,7 +73,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const waiting = gate<ReturnType<typeof question>>();
     const release = gate<void>();
     await runtime.start(function* () {
-      const driver = yield* host.drive(playTtt, "A", {});
+      const driver = yield* host.drive(playTtt, "A", { input: {} });
       yield* runtime.all([
         function* () {
           yield* driver.around({
@@ -116,7 +116,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           throw new Error("unexpected scan");
         },
       });
-      const driver = yield* host.drive(playTtt, "A", {});
+      const driver = yield* host.drive(playTtt, "A", { input: {} });
       expect(question(yield* driver.operations.next()).target.execution).toBe("A");
     }).result;
   });
@@ -146,19 +146,19 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       });
     }, path);
     await runtime.start(function* () {
-      const declared = yield* host.drive(parent, "declared", "hi");
+      const declared = yield* host.drive(parent, "declared", { input: "hi" });
       expect(yield* declared.operations.next()).toMatchObject({
         done: true,
         state: "completed",
         value: "body",
       });
-      const override = yield* host.drive(parent, "override", "hi");
+      const override = yield* host.drive(parent, "override", { input: "hi" });
       expect(yield* override.operations.next()).toMatchObject({
         done: true,
         state: "completed",
         value: "handler",
       });
-      const interrupted = yield* host.drive(parent, "run", "hi");
+      const interrupted = yield* host.drive(parent, "run", { input: "hi" });
       let interrupt = true;
       const stop = new Error("stop after admission, before child dispatch");
       yield* host.around({
@@ -198,7 +198,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       });
     });
     await runtime.start(function* () {
-      const driver = yield* host.drive(playTtt, "yielded", {});
+      const driver = yield* host.drive(playTtt, "yielded", { input: {} });
       const first = yield* driver.operations.next();
       if (first.done || first.state !== "waiting") {
         throw new Error("Expected initial wait");
@@ -216,7 +216,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   it(`${runtime.name}: malformed outcomes and schema rejections fail respond with REPLY_INVALID`, async () => {
     const host = rig();
     await runtime.start(function* () {
-      const driver = yield* host.drive(playTtt, "bad-reply", {});
+      const driver = yield* host.drive(playTtt, "bad-reply", { input: {} });
       const interaction = question(yield* driver.operations.next());
       const missingValue = yield* runtime.composition.catchError(
         () =>

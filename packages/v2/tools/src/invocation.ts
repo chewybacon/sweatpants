@@ -1,6 +1,7 @@
 import type { Operation } from "@standard-durability/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type {
+  InvocationAdmissionMode,
   InvocationDriver,
   InvocationDriverMethods,
   InvocationProgram,
@@ -18,7 +19,10 @@ export function* createInvocationDriver<Y, T extends InvocationProgram>(
   host: ToolHostMethods<Y>,
   tool: T,
   execution: string,
-  suppliedInput?: { readonly value: ToolInput<T> },
+  resolveOptions?: {
+    readonly input?: { readonly value: ToolInput<T> };
+    readonly mode?: InvocationAdmissionMode;
+  },
 ): Operation<InvocationDriver<ToolResult<T>, Y>, Y> {
   const program = tool.id;
   const target = Object.freeze({ execution, program });
@@ -37,11 +41,7 @@ export function* createInvocationDriver<Y, T extends InvocationProgram>(
     {
       *next(reply) {
         if (!resolved) {
-          yield* host.resolve(
-            tool,
-            execution,
-            suppliedInput ? { input: suppliedInput } : undefined,
-          );
+          yield* host.resolve(tool, execution, resolveOptions);
           resolved = true;
         }
         if (reply) {

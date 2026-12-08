@@ -44,7 +44,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "store.sqlite"))),
     });
     await runtime.start(function* () {
-      const driver = yield* host.drive(gameParent, "parent", {});
+      const driver = yield* host.drive(gameParent, "parent", { input: {} });
       const calls: string[] = [];
       yield* host.around({
         *run(args, next) {
@@ -68,7 +68,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const question = first.interactions[0]!;
       expect(question.target.program).toBe(playTtt.id);
       expect(question.key).toBe("pickMove");
-      const other = yield* host.drive(gameParent, "other", {});
+      const other = yield* host.drive(gameParent, "other", { input: {} });
       yield* other.operations.next();
       const foreign = yield* runtime.composition.catchError(
         () =>
@@ -132,8 +132,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "store.sqlite"))),
     });
     await runtime.start(function* () {
-      const direct = yield* host.drive(playTtt, "direct", {});
-      const parent = yield* host.drive(gameParent, "parent", {});
+      const direct = yield* host.drive(playTtt, "direct", { input: {} });
+      const parent = yield* host.drive(gameParent, "parent", { input: {} });
       const receipts: boolean[] = [];
       yield* host.around({
         *respond(args, next) {
@@ -204,7 +204,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       });
     await expect(
       runtime.start(function* () {
-        const driver = yield* host.drive(conflicting, "c1", {});
+        const driver = yield* host.drive(conflicting, "c1", { input: {} });
         return yield* driver.operations.next();
       }).result,
     ).rejects.toThrow("Conflicting authored tool");
@@ -221,7 +221,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "store.sqlite"))),
     });
     await runtime.start(function* () {
-      const driver = yield* host.drive(root, "root", { value: 4 });
+      const driver = yield* host.drive(root, "root", { input: { value: 4 } });
       expect(yield* driver.operations.next()).toEqual({
         done: true,
         state: "completed",

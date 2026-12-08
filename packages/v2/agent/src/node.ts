@@ -1,6 +1,5 @@
-import { createNodeWorkerPlacement } from "@sweatpan.ts/execution-worker/node";
-import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { createNodeWorkerPlacement } from "@sweatpan.ts/execution-worker/node";
 import { createProviderChatSampling } from "@sweatpan.ts/chat";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import type { EffectionYield } from "@sweatpan.ts/runtime-effection";
@@ -10,9 +9,11 @@ import type { ChatApp, NodeChatAppConfig } from "./contracts.ts";
 export { configureFramework } from "./infrastructure.ts";
 export type { NodeChatAppConfig } from "./contracts.ts";
 
-/** Resolve a package subpath or relative worker specifier into a file URL for `NodeChatAppConfig.worker`. */
-export function resolveWorkerEntry(fromModuleUrl: string, specifier: string): URL {
-  return pathToFileURL(createRequire(fromModuleUrl).resolve(specifier));
+function toWorkerUrl(worker: URL | string): URL {
+  if (worker instanceof URL) {
+    return worker;
+  }
+  return worker.startsWith("file:") ? new URL(worker) : pathToFileURL(worker);
 }
 
 /** Effection/SQLite/Pi preset. Each executing run owns a fresh database connection
@@ -29,10 +30,13 @@ export function createNodeChatApp(
     system: config.system,
     tools: config.tools,
     effects: framework.effects ? [framework.effects, ...local] : local,
+    maxRounds: config.maxRounds,
     configureConversation: config.configureConversation,
     samplingMiddleware: config.samplingMiddleware,
     projectEvents: config.projectEvents,
-    placement: config.worker ? createNodeWorkerPlacement(runtime, config.worker) : undefined,
+    placement: config.worker
+      ? createNodeWorkerPlacement(runtime, toWorkerUrl(config.worker))
+      : undefined,
     errorMessage: config.errorMessage,
     openStore: framework.openStore,
     *sampling() {

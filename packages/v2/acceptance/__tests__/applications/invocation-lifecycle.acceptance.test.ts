@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { expect, it, onTestFinished } from "vitest";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolHost, defineTool, installAdmissionMode } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -38,7 +38,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         return "finished";
       });
     const driver = await runtime.start(function* () {
-      const driver = yield* host.drive(tool, "one", {});
+      const driver = yield* host.drive(tool, "one", { input: {} });
       const expected = { done: true, state: "completed", value: "finished" };
       expect(yield* driver.operations.next()).toEqual(expected);
       expect(yield* driver.operations.next()).toEqual(expected);
@@ -87,7 +87,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           yield* runtime.fromPromise(() => releaseAdmission.promise);
         },
       });
-      const driver = yield* host.drive(playTtt, "overlap", {});
+      const driver = yield* host.drive(playTtt, "overlap", { input: {} });
       const results = yield* runtime.all([
         () => driver.operations.next(),
         function* () {
@@ -120,7 +120,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
   it(`${runtime.name}: failed resolution retries and create-only applies once per driver`, async () => {
     const host = rig();
     await runtime.start(function* () {
-      const driver = yield* host.drive(playTtt, "retry", {});
+      const driver = yield* host.drive(playTtt, "retry", { input: {}, mode: "create-only" });
       const denied = new Error("denied");
       yield* runtime.composition.scoped(function* () {
         yield* host.around({
@@ -136,7 +136,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         );
         expect(failure).toBe(denied);
       });
-      yield* installAdmissionMode(host, "create-only");
       const first = yield* driver.operations.next();
       expect(first).toMatchObject({ done: false, interactions: [expect.anything()] });
       expect(yield* driver.operations.next()).toEqual(first);

@@ -86,7 +86,6 @@ export interface ChatHttpServer {
 /** Direct per-child effect installer, run in every tool host scope (including authored children). */
 export type ChatAppEffectsInstaller<Y> = (context: {
   readonly effects: EffectCapabilities<Y>;
-  readonly sampling: ChatSampling<Y>;
 }) => Operation<void, Y>;
 
 /** Optional stream projection applied by the app's default HTTP handlers (e.g. `toAgUiEvents`). */
@@ -105,7 +104,9 @@ export interface ChatAppConfig<Y> {
   readonly effects?:
     | ChatAppEffectsInstaller<NoInfer<Y>>
     | readonly ChatAppEffectsInstaller<NoInfer<Y>>[];
-  /** Optional scoped sampling middleware (for example, `limitChatRounds(6)`). */
+  /** Optional maximum number of model sampling rounds per turn. */
+  readonly maxRounds?: number;
+  /** Optional scoped sampling middleware (for example, from `@sweatpan.ts/agent/helpers`). */
   readonly samplingMiddleware?: readonly OperationMiddleware<ChatSampling<NoInfer<Y>>>[];
   readonly configureConversation?: (
     conversation: ChatConversation<NoInfer<Y>>,
@@ -133,19 +134,21 @@ export interface NodeChatAppConfig {
   readonly model: string;
   readonly system: string;
   readonly tools: readonly AgentTool[];
-  /** Optional direct per-child effect installer(s), receiving `{ effects, sampling }`. */
+  /** Optional direct per-child effect installer(s), receiving `{ effects }`. */
   readonly effects?:
     | ChatAppEffectsInstaller<EffectionYield>
     | readonly ChatAppEffectsInstaller<EffectionYield>[];
-  /** Optional scoped sampling middleware (for example, `[limitChatRounds(6)]`). */
+  /** Optional maximum number of model sampling rounds per turn. */
+  readonly maxRounds?: number;
+  /** Optional scoped sampling middleware (for example, from `@sweatpan.ts/agent/helpers`). */
   readonly samplingMiddleware?: readonly OperationMiddleware<ChatSampling<EffectionYield>>[];
   readonly configureConversation?: (
     conversation: ChatConversation<EffectionYield>,
   ) => Operation<void, EffectionYield>;
   /** Optional stream projection for the default HTTP handlers (for example, `toAgUiEvents`). */
   readonly projectEvents?: ChatEventProjector<EffectionYield>;
-  /** Trusted Node worker entry registering this app's guest programs. */
-  readonly worker?: URL;
+  /** Trusted Node worker entry URL or file URL string registering this app's guest programs. */
+  readonly worker?: URL | string;
   /** Optional public-safe error message used when a run fails or is cancelled. */
   readonly errorMessage?: string;
 }

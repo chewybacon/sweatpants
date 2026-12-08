@@ -22,7 +22,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         return db;
       }),
     });
-    const driverOp = host.drive(playTtt, "game", {});
+    const driverOp = host.drive(playTtt, "game", { input: {} });
     expect(connections).toHaveLength(0);
     const response = await runtime.start(function* () {
       const driver = yield* driverOp;

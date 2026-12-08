@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, expectTypeOf, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
-import { createChatApp, createChatHttpServer } from "@sweatpan.ts/agent";
-import { createChatRun } from "@sweatpan.ts/agent/internal";
+import { createChatApp } from "@sweatpan.ts/agent";
+import { createChatHttpServer, createChatRun } from "@sweatpan.ts/agent/internal";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import {
   formatDurableStreamControlEvent,
@@ -19,7 +19,7 @@ import {
   type TextPart,
   type ToolPart,
 } from "@sweatpan.ts/chat-client";
-import { createProviderChatSampling, drainSample, singleSampleStream } from "@sweatpan.ts/chat";
+import { createProviderChatSampling, singleSampleStream } from "@sweatpan.ts/chat";
 import { defineEffect } from "@sweatpan.ts/core";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { createBufferedSignal, type Runtime } from "@sweatpan.ts/runtime";
@@ -636,21 +636,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
   // TC-004: Disposable preview, identical chunks, ID-less provider, private sampling isolation, atomic replacement
   it(`${runtime.name}: TC-004 disposable preview, identical chunks, ID-less provider, private sampling isolation, and atomic handoff`, async () => {
-    const privateTipEffect = defineEffect({
-      key: "fold/tc004/private-tip/1",
-      context: z.object({ topic: z.string() }),
-      response: z.string(),
-    });
     const privateSampler = defineTool("private_helper")
       .description("Runs a private sample before returning")
       .parameters(z.object({}))
-      .capabilities({ privateTip: privateTipEffect })
+      .samples()
       .execute(function* (_input, ctx) {
-        const tip = yield* ctx.capabilities.privateTip({ topic: "secret" });
-        if (!tip.ok) {
-          throw new Error("Private sample failed");
-        }
-        return { tip: tip.value };
+        const tip = yield* ctx.sample({ prompt: "Private tip for secret" });
+        return { tip };
       });
 
     const chunk1Gate = deferred();
@@ -690,27 +682,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         id: "fold/tc004/1",
         system: "Be helpful",
         tools: [privateSampler],
-        *effects({ effects, sampling }) {
-          yield* effects.install(privateTipEffect, function* ({ topic }) {
-            const res = yield* drainSample(
-              sampling.stream({
-                round: 0,
-                tools: [],
-                history: [{ role: "user", content: `Private tip for ${topic}` }],
-              }),
-            );
-            if (!res.ok) {
-              throw new Error("Private sample failed");
-            }
-            return {
-              ok: true,
-              value: res.value.response.message.content
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join(""),
-            };
-          });
-        },
       },
       () => {
         const db = new DatabaseSync(join(dir, "chat.sqlite"));

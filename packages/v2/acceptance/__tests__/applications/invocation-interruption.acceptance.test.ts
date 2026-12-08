@@ -59,7 +59,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       storage: sqliteToolStorage(runtime, () => new DatabaseSync(join(dir, "store.sqlite"))),
     });
     const owner = runtime.start(function* () {
-      const driver = yield* host.drive(tool, "effect", {});
+      const driver = yield* host.drive(tool, "effect", { input: {} });
       return yield* driver.operations.next();
     });
     const ownerResult = owner.result.then(
@@ -108,7 +108,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       }),
     });
     const question = await runtime.start(function* () {
-      const driver = yield* host.drive(playTtt, "game", {});
+      const driver = yield* host.drive(playTtt, "game", { input: {} });
       const first = yield* driver.operations.next();
       if (first.done) {
         throw new Error("Expected initial question");

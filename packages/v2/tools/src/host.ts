@@ -268,15 +268,21 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
   const drive: ToolHost<Y>["drive"] = <T extends InvocationProgram>(
     tool: T,
     execution: string,
-    ...rest: [] | [ToolInput<T>]
-  ): Operation<InvocationDriver<ToolResult<T>, Y>, Y> =>
-    createInvocationDriver(
-      runtime,
-      api.operations,
-      tool,
-      execution,
-      rest.length > 0 ? { value: rest[0] as ToolInput<T> } : undefined,
-    );
+    driveOptions?: {
+      readonly input?: ToolInput<T>;
+      readonly mode?: "create-or-resume" | "create-only" | "resume-only";
+    },
+  ): Operation<InvocationDriver<ToolResult<T>, Y>, Y> => {
+    const hasInput = driveOptions !== undefined && Object.hasOwn(driveOptions, "input");
+    const resolveOptions =
+      hasInput || driveOptions?.mode !== undefined
+        ? {
+            input: hasInput ? { value: driveOptions.input as ToolInput<T> } : undefined,
+            mode: driveOptions?.mode,
+          }
+        : undefined;
+    return createInvocationDriver(runtime, api.operations, tool, execution, resolveOptions);
+  };
   return {
     ...api,
     drive,

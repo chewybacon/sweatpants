@@ -2,13 +2,14 @@ import type { Operation, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
-import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolDefinition, ToolSampleEffect } from "./contracts/authoring.ts";
 import { isAuthoredTool } from "./define-tool.ts";
+import { toolSample } from "./sampling.ts";
 
-/** Exhaustive capability map for a tool's non-authored host capabilities.
- * Authored child tools are routed automatically by `defineAgent` and omitted here. */
+/** Exhaustive capability map for a tool's custom host capabilities.
+ * Authored child tools and built-in `sample` are host-provided and omitted here. */
 export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, Context, Y> = {
-  readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any>
+  readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any> | ToolSampleEffect
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
     ? (input: C, context: Context) => O | Operation<Outcome<O, E>, Y>
@@ -17,7 +18,7 @@ export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, C
 
 /** Synchronous-only capability map: works under any runtime without `<Y>` annotations. */
 export type SyncToolCapabilityHandlers<D extends Record<string, EffectDefinition>> = {
-  readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any>
+  readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any> | ToolSampleEffect
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, unknown>
     ? (input: C) => O
@@ -70,7 +71,9 @@ export function implementTool<
   tool: ToolDefinition<S, D, L, R>,
   handlers: ToolCapabilityHandlers<D, Context, Y>,
 ): (context: Context) => Operation<void, Y> {
-  const entries = Object.entries(tool.capabilities).filter(([, effect]) => !isAuthoredTool(effect));
+  const entries = Object.entries(tool.capabilities).filter(
+    ([, effect]) => !isAuthoredTool(effect) && effect !== toolSample,
+  );
   for (const [key] of entries) {
     if (typeof (handlers as Record<string, unknown>)[key] !== "function") {
       throw new Error(`Missing capability implementation for ${tool.id}.${key}`);

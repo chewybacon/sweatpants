@@ -23,12 +23,6 @@ export const loadSeats = defineEffect({
   response: seatMap,
 });
 
-export const travelTip = defineEffect({
-  key: "yo-chat/flights/tip/1",
-  context: route,
-  response: z.string(),
-});
-
 export const issueTicket = defineEffect({
   key: "yo-chat/flights/ticket/1",
   context: z.object({ flight, seat: z.string(), route }),
@@ -36,13 +30,16 @@ export const issueTicket = defineEffect({
 });
 
 export const bookFlight = bookFlightContract
-  .withCapabilities({ searchFlights, loadSeats, travelTip, issueTicket })
+  .withCapabilities({ searchFlights, loadSeats, issueTicket })
+  .samples()
   .execute(function* (route, ctx) {
     const flights = yield* ctx.call.searchFlights(route);
     const flight = yield* ctx.ask.pickFlight({ route, flights });
     const seatMap = yield* ctx.call.loadSeats(flight);
     const seat = yield* ctx.ask.pickSeat({ flight, seatMap });
-    const travelTip = yield* ctx.call.travelTip(route);
+    const travelTip = yield* ctx.sample({
+      prompt: `Give one brief travel tip for arriving in ${route.destination}.`,
+    });
     const ticket = yield* ctx.call.issueTicket({ flight, seat, route });
     return { ticket, flight, seat, route, travelTip };
   });

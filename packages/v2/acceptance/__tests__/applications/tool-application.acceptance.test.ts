@@ -465,7 +465,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       },
     });
     await runtime.start(function* () {
-      const driver = yield* app.drive(tool, "detached", {});
+      const driver = yield* app.drive(tool, "detached", { input: {} });
       yield* driver.operations.next();
     }).result;
     const snapshot = await runtime.start(() => app.operations.read(tool, "detached")).result;

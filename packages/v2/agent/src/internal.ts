@@ -1,6 +1,7 @@
 export { drainSample } from "@sweatpan.ts/chat";
 export { defineAgent } from "./define-agent.ts";
 export type { AgentDefinition, AgentRun, AgentTool } from "./contracts.ts";
+export { createChatHttpServer } from "./http-handlers.ts";
 export { defineChatProgram } from "./recorded-program.ts";
 export { createChatToolBinding } from "./chat-tool-binding.ts";
 export { createChatExecution, ChatAnswerValidationError } from "./chat-execution.ts";

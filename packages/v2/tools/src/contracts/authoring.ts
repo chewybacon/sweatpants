@@ -8,6 +8,17 @@ import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 
 export type ToolSampleEffect = typeof toolSample;
 
+/** Durable LLM sampling capability available to tool bodies that opt in via `.samples()`. */
+export interface ToolSampler {
+  /** Sample plain text from the host's configured model. */
+  sample(request: { prompt: string }): Operation<string, CapabilityRequest>;
+  /** Sample structured JSON validated against a Zod schema. */
+  sample<T extends z.ZodType>(request: {
+    prompt: string;
+    schema: T;
+  }): Operation<z.output<T>, CapabilityRequest>;
+}
+
 /** Recording helper exposed to tool bodies as `ctx.record`. */
 export type ToolRecord<Y> = ReturnType<EffectCapabilities<Y>["grant"]>["record"];
 
@@ -112,17 +123,12 @@ export interface ToolBuilder<
   elicits<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
   ): ToolBuilder<S, D, L & Next>;
-  /** Grant structured sampling only to this evaluator. The host installs its sampler. */
+  /** Opt this tool into durable LLM sampling (`ctx.sample`). The host/agent installs the sampler. */
   samples(): {
     execute<R>(
       body: <Y>(
         input: StandardSchemaV1.InferOutput<S>,
-        ctx: ToolContext<D, L, Y> & {
-          sample<T extends z.ZodType>(request: {
-            prompt: string;
-            schema: T;
-          }): Operation<z.output<T>, CapabilityRequest>;
-        },
+        ctx: ToolContext<D, L, Y> & ToolSampler,
       ) => Operation<R, CapabilityRequest | ScopeInstruction>,
     ): ToolDefinition<S, D & { sample: ToolSampleEffect }, L, R>;
   };

@@ -78,8 +78,10 @@ Each mutation resolves `sampling()` before opening the store. The host attaches 
 reads accepted journals and never resolves provider credentials or acquires a Guest.
 Tool return values are passed to the model as strings or direct JSON serialization.
 
-Set `effects` to one installer or an array. Each receives `{ effects, sampling }`
-in the tool host scope, including for private children. Use `configureConversation` to install
+Set `effects` to one installer or an array. Each receives `{ effects }`
+in the tool host scope, including for private children. Tools that opt into `.samples()`
+automatically receive private model sampling via `ctx.sample({ prompt, schema? })`.
+Set `maxRounds` to cap sampling rounds per turn. Use `configureConversation` to install
 run-scoped conversation middleware. Callers own authorization.
 
 `createNodeChatApp(configureFramework({ database }), { id, model, system, tools })` from
@@ -104,20 +106,21 @@ const run = app.createRun(thread, command);
 const events = toAgUiEvents(run.events());
 ```
 
-The run owner still calls `run.run()`. To expose a separate HTTP route, use `createChatHttpServer(runtime, app, toAgUiEvents)` with the app's runtime; it owns its commands until its own `close()`. Existing app handlers and the default chat client stay native.
+The run owner still calls `run.run()`. Pass `projectEvents: toAgUiEvents` to `createChatApp` / `createNodeChatApp` to serve AG-UI directly from `app.handlers`. Existing app handlers and the default chat client stay native.
 
 Integration acceptance and the repository gate are run by the assembly owner;
 package-local checks alone do not establish durability or browser isolation.
 
 ## Package entry points
 
-| Entry point                         | Audience & contents                                                                                                                                                              |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@sweatpan.ts/agent`                | Portable app assembly & authoring: `createChatApp`, `createChatHttpServer`, `implementTool`, `limitChatRounds`, `sampleText`, plus `defineTool`, `defineEffect`, `reject`        |
-| `@sweatpan.ts/agent/node`           | Node preset: `configureFramework`, `createNodeChatApp`, `resolveWorkerEntry`                                                                                                     |
-| `@sweatpan.ts/agent/infrastructure` | Shared storage/host setup without chat/model imports: `configureFramework`                                                                                                       |
-| `@sweatpan.ts/agent/worker`         | Node worker guest entry: `serveChatWorker`                                                                                                                                       |
-| `@sweatpan.ts/agent/internal`       | Lower-level recorded-chat assembly: `defineAgent`, `defineChatProgram`, `createChatToolBinding`, `createChatExecution`, `createChatConversation`, `createChatRun`, `drainSample` |
+| Entry point                         | Audience & contents                                                                                                                                                                                      |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@sweatpan.ts/agent`                | Portable app assembly & authoring: `createChatApp`, `implementTool`, plus `defineTool`, `defineToolContract`, `defineEffect`, `reject`                                                                   |
+| `@sweatpan.ts/agent/node`           | Node preset: `configureFramework`, `createNodeChatApp`                                                                                                                                                   |
+| `@sweatpan.ts/agent/infrastructure` | Shared storage/host setup without chat/model imports: `configureFramework`                                                                                                                               |
+| `@sweatpan.ts/agent/worker`         | Node worker guest entry: `serveChatWorker`                                                                                                                                                               |
+| `@sweatpan.ts/agent/helpers`        | Optional middleware helpers: `limitChatRounds`                                                                                                                                                           |
+| `@sweatpan.ts/agent/internal`       | Lower-level recorded-chat assembly: `defineAgent`, `createChatHttpServer`, `defineChatProgram`, `createChatToolBinding`, `createChatExecution`, `createChatConversation`, `createChatRun`, `drainSample` |
 
 ## Recorded chat execution (`@sweatpan.ts/agent/internal`)
 

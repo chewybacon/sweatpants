@@ -1,6 +1,6 @@
 export { defineTool } from "./define-tool.ts";
 export { createToolHost } from "./host.ts";
-export { installAdmissionMode } from "./middleware.ts";
+export { implementTool } from "./implement.ts";
 export {
   InvocationError,
   type InvocationErrorCode,
@@ -8,6 +8,7 @@ export {
 } from "./invocation-error.ts";
 export type {
   InvocationAdmissionMode,
+  InvocationDriveOptions,
   InvocationDriver,
   InvocationDriverMethods,
   InvocationInteraction,
@@ -31,6 +32,8 @@ export type {
 export type {
   ToolBuilder,
   ToolContext,
-  ToolRecord,
   ToolDefinition,
+  ToolRecord,
+  ToolSampler,
 } from "./contracts/authoring.ts";
+export type { SyncToolCapabilityHandlers, ToolCapabilityHandlers } from "./implement.ts";

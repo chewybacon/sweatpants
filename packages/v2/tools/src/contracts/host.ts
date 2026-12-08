@@ -118,17 +118,19 @@ export type ToolResult<T extends InvocationProgram> = T extends {
   ? R
   : unknown;
 
+export interface InvocationDriveOptions<I> {
+  /** Initial input for admission. Omit to resume an existing execution; pass `input: undefined` when the tool's schema accepts `undefined`. */
+  readonly input?: I;
+  /** Admission policy applied on the driver's first `next()`. Defaults to `"create-or-resume"`. */
+  readonly mode?: InvocationAdmissionMode;
+}
+
 export interface ToolHost<Y> extends Api<ToolHostMethods<Y>, Y> {
-  /** Create a driver bound to the current scope for an existing execution; opens nothing until the first `next()`. */
+  /** Create a driver bound to the current scope; opens nothing until the first `next()`. */
   drive<T extends InvocationProgram>(
     tool: T,
     execution: string,
-  ): Operation<InvocationDriver<ToolResult<T>, Y>, Y>;
-  /** Create a driver bound to the current scope with explicit input (including `undefined`); opens nothing until the first `next()`. */
-  drive<T extends InvocationProgram>(
-    tool: T,
-    execution: string,
-    input: ToolInput<T>,
+    options?: InvocationDriveOptions<ToolInput<T>>,
   ): Operation<InvocationDriver<ToolResult<T>, Y>, Y>;
 }
 

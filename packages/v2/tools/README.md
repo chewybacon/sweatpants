@@ -73,12 +73,14 @@ const host = createToolHost(runtime, {
 
 ### Scoped iteration (`host.drive`)
 
-Use `host.drive(tool, executionId, input?)` for local or multi-step driving.
-Omit `input` to resume an existing execution. Nothing opens until the first `next()`.
+Use `host.drive(tool, executionId, { input?, mode? })` for local or multi-step driving.
+Omit `input` to resume an existing execution; pass `mode: "create-only" | "resume-only"` to enforce admission policy. Nothing opens until the first `next()`.
 
 ```ts
 function* runInvestigation(executionId: string) {
-  const driver = yield* host.drive(investigate, executionId, { path: "report.txt" });
+  const driver = yield* host.drive(investigate, executionId, {
+    input: { path: "report.txt" },
+  });
   let step = yield* driver.operations.next();
   while (!step.done) {
     if (step.state !== "waiting") {
@@ -112,7 +114,7 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 - `respond(tool, execution, { target?, grant, outcome })` validates against the declared elicit schema and commits acceptance without advancing; omit `target` for root waits.
 - `read(tool, execution)` returns a detached `ToolHostSnapshot` (or `undefined` if never created) without acquiring a Guest or running `configure`.
 - `interactions(tool, execution)` discovers pending waits across the root and owned child tree.
-- `installAdmissionMode(host, "create-only" | "resume-only")` sets scoped creation policy; operational failures throw `InvocationError` with a stable `.code` and a transport-neutral `.kind` (`not-found`, `conflict`, `stale`, `invalid`, `forbidden`, or `usage` for local programming errors that should not reach a wire response).
+- Operational failures throw `InvocationError` with a stable `.code` and a transport-neutral `.kind` (`not-found`, `conflict`, `stale`, `invalid`, `forbidden`, or `usage` for local programming errors that should not reach a wire response).
 
 ### Key guarantees
 
@@ -125,7 +127,7 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 
 | Entry point                      | Audience & contents                                                                                                                                                                                                                 |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@sweatpan.ts/tools`             | Primary public API: `defineTool`, `createToolHost`, `installAdmissionMode`, `InvocationError`, and host/driver types                                                                                                                |
+| `@sweatpan.ts/tools`             | Primary public API: `defineTool`, `createToolHost`, `implementTool`, `InvocationError`, and host/driver types                                                                                                                       |
 | `@sweatpan.ts/tools/contract`    | Browser-safe contract split (zero host/session runtime imports): `defineToolContract`, `AuthoredToolContract`, `ToolContract`                                                                                                       |
 | `@sweatpan.ts/tools/participant` | Participant plugin & selection helpers: `defineElicitPlugin`, `defineElicitPlugins`, `selectToolSupport`, `createElicitResponder`, `installSelectedElicitHandlers`                                                                  |
 | `@sweatpan.ts/tools/internal`    | Framework & protocol assembly: `createToolSession`, `createToolGuest`, `createToolAcquisition`, `admitTool`, `installToolRouting`, `installElicitHandlers`, `projectToolContract`, `collectInvocationTools`, `respondToInteraction` |

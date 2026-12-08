@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { expect, it, onTestFinished } from "vitest";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { installAdmissionMode, createToolHost, defineTool } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -45,8 +45,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       });
       const start = (value: "left" | "right") =>
         runtime.start(function* () {
-          yield* installAdmissionMode(host, "create-only");
-          const driver = yield* host.drive(tool, "one", value);
+          const driver = yield* host.drive(tool, "one", { input: value, mode: "create-only" });
           return yield* driver.operations.next();
         });
       const left = start("left");

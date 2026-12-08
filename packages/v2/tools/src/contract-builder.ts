@@ -1,7 +1,14 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type CapabilityRequest, type EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolBuilder, ToolDefinition } from "./contracts/authoring.ts";
+import type {
+  ToolBuilder,
+  ToolContext,
+  ToolDefinition,
+  ToolSampleEffect,
+  ToolSampler,
+} from "./contracts/authoring.ts";
+import type { ScopeInstruction } from "@sweatpan.ts/execution";
 import type { ToolContract } from "./contracts/internal.ts";
 import { defineTool } from "./define-tool.ts";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
@@ -18,11 +25,28 @@ export interface AuthoredToolContract<
   readonly description?: string | undefined;
   readonly elicits: L;
   readonly resultSchema: StandardSchemaV1<unknown, R>;
-  /** Attach server-side host capabilities before calling `.execute(body)`. */
+  /** Attach server-side host capabilities before calling `.execute(body)` or `.samples().execute(body)`. */
   withCapabilities<const D extends Record<string, EffectDefinition>>(
     definitions: D,
   ): {
+    samples(): {
+      execute(
+        body: <Y>(
+          input: StandardSchemaV1.InferOutput<S>,
+          ctx: ToolContext<D, L, Y> & ToolSampler,
+        ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+      ): ToolDefinition<S, D & { sample: ToolSampleEffect }, L, R>;
+    };
     execute(body: ToolDefinition<S, D, L, R>["body"]): ToolDefinition<S, D, L, R>;
+  };
+  /** Opt into durable LLM sampling (`ctx.sample`) when no other host capabilities are needed. */
+  samples(): {
+    execute(
+      body: <Y>(
+        input: StandardSchemaV1.InferOutput<S>,
+        ctx: ToolContext<{}, L, Y> & ToolSampler,
+      ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+    ): ToolDefinition<S, { sample: ToolSampleEffect }, L, R>;
   };
   /** Attach the server-side generator execution body directly when no host capabilities are needed. */
   execute(body: ToolDefinition<S, {}, L, R>["body"]): ToolDefinition<S, {}, L, R>;
@@ -74,8 +98,32 @@ export function defineToolContract<
     resultSchema: declaration.result,
     withCapabilities<const D extends Record<string, EffectDefinition>>(definitions: D) {
       return Object.freeze({
+        samples() {
+          return Object.freeze({
+            execute(
+              body: <Y>(
+                input: StandardSchemaV1.InferOutput<S>,
+                ctx: ToolContext<D, L, Y> & ToolSampler,
+              ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+            ) {
+              return baseBuilder().capabilities(definitions).samples().execute(body);
+            },
+          });
+        },
         execute(body: ToolDefinition<S, D, L, R>["body"]) {
           return baseBuilder().capabilities(definitions).execute(body);
+        },
+      });
+    },
+    samples() {
+      return Object.freeze({
+        execute(
+          body: <Y>(
+            input: StandardSchemaV1.InferOutput<S>,
+            ctx: ToolContext<{}, L, Y> & ToolSampler,
+          ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+        ) {
+          return baseBuilder().samples().execute(body);
         },
       });
     },

@@ -1,8 +1,10 @@
+import { z } from "zod";
 import { defineChatAppProgram } from "./chat-program.ts";
-import type { ChatSampling } from "@sweatpan.ts/chat";
+import { drainSample, limitChatRounds, type ChatSampling } from "@sweatpan.ts/chat";
 import { createChatConversation } from "./chat-conversation.ts";
 import { createChatRun } from "./chat-run.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
+import { toolSample } from "@sweatpan.ts/tools/internal";
 import { defineAgent } from "./define-agent.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
 import { createChatHttpServer } from "./http-handlers.ts";
@@ -31,12 +33,16 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
         };
         if (command !== null) {
           const rawSampling = yield* config.sampling();
-          if (config.samplingMiddleware?.length) {
+          const layers = [
+            ...(config.maxRounds !== undefined ? [limitChatRounds<Y>(config.maxRounds)] : []),
+            ...(config.samplingMiddleware ?? []),
+          ];
+          if (layers.length) {
             const api = runtime.composition.createApi<ChatSampling<Y>>(
               `${config.id}:sampling`,
               rawSampling,
             );
-            for (const layer of config.samplingMiddleware) {
+            for (const layer of layers) {
               yield* api.around(layer);
             }
             sampling = api.operations;
@@ -62,8 +68,33 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
               sampling,
               textDeltas,
               *installEffects(effects) {
+                // Default tool sampling uses the app's configured model privately (never published as chat text).
+                // User installers run after and may override toolSample explicitly.
+                yield* effects.install(toolSample, function* ({ prompt, schema }) {
+                  const content = schema
+                    ? `${prompt}\nReply with JSON matching ${JSON.stringify(schema)}`
+                    : prompt;
+                  const result = yield* drainSample(
+                    sampling.stream({
+                      round: 0,
+                      tools: [],
+                      history: [{ role: "user", content }],
+                    }),
+                  );
+                  if (!result.ok) {
+                    return result;
+                  }
+                  const text = result.value.response.message.content
+                    .filter((part) => part.type === "text")
+                    .map((part) => part.text)
+                    .join("");
+                  return {
+                    ok: true as const,
+                    value: schema ? z.json().parse(JSON.parse(text)) : text,
+                  };
+                });
                 for (const installer of installers) {
-                  yield* installer({ effects, sampling });
+                  yield* installer({ effects });
                 }
               },
             });

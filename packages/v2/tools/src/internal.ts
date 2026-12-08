@@ -1,9 +1,5 @@
 export { isAuthoredTool } from "./define-tool.ts";
-export {
-  implementTool,
-  type SyncToolCapabilityHandlers,
-  type ToolCapabilityHandlers,
-} from "./implement.ts";
+export { toolSample } from "./sampling.ts";
 export { admitTool } from "./admission.ts";
 export { installElicitHandlers, installToolRouting } from "./middleware.ts";
 export { createToolGuest, createToolAcquisition } from "./acquisition.ts";

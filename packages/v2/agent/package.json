@@ -40,6 +40,14 @@
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
     },
+    "./helpers": {
+      "development": {
+        "types": "./src/helpers.ts",
+        "import": "./src/helpers.ts"
+      },
+      "types": "./dist/helpers.d.ts",
+      "import": "./dist/helpers.js"
+    },
     "./internal": {
       "development": {
         "types": "./src/internal.ts",

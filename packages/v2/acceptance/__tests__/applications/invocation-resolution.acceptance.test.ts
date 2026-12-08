@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { expect, it, onTestFinished } from "vitest";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { z } from "zod";
-import { installAdmissionMode, createToolHost, defineTool } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime(<Y>(runtime: Runtime<Y>) => {
-  it(`${runtime.name}: ordinary host middleware selects atomic admission policy`, async () => {
+  it(`${runtime.name}: admission mode governs resolve, drive, and scoped host middleware`, async () => {
     const dir = mkdtempSync(join(tmpdir(), "invocation-resolution-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const host = createToolHost(runtime, {
@@ -20,33 +20,54 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     });
     await expect(
       runtime.start(function* () {
-        yield* installAdmissionMode(host, "resume-only");
-        yield* host.operations.resolve(playTtt, "game", { input: { value: {} } });
+        yield* host.operations.resolve(playTtt, "game", {
+          mode: "resume-only",
+          input: { value: {} },
+        });
       }).result,
     ).rejects.toMatchObject({ code: "MISSING" });
-    // The installation ended with its owner: normal resolution can now create.
+    await expect(
+      runtime.start(function* () {
+        const driver = yield* host.drive(playTtt, "game", { mode: "resume-only", input: {} });
+        return yield* driver.operations.next();
+      }).result,
+    ).rejects.toMatchObject({ code: "MISSING" });
+    // Normal resolution creates and allows idempotent resume.
     await runtime.start(function* () {
       yield* host.operations.resolve(playTtt, "game", { input: { value: {} } });
       yield* host.operations.resolve(playTtt, "game");
     }).result;
     await expect(
       runtime.start(function* () {
-        yield* installAdmissionMode(host, "create-only");
-        yield* host.operations.resolve(playTtt, "game", { input: { value: {} } });
+        yield* host.operations.resolve(playTtt, "game", {
+          mode: "create-only",
+          input: { value: {} },
+        });
       }).result,
     ).rejects.toMatchObject({ code: "EXISTS" });
-    // invoke delegates through resolve, so scoped admission middleware applies to invoke too.
     await expect(
       runtime.start(function* () {
-        yield* installAdmissionMode(host, "create-only");
+        const driver = yield* host.drive(playTtt, "game", { mode: "create-only", input: {} });
+        return yield* driver.operations.next();
+      }).result,
+    ).rejects.toMatchObject({ code: "EXISTS" });
+    // invoke delegates through resolve, so scoped host.around({ resolve }) governs invoke too.
+    await expect(
+      runtime.start(function* () {
+        yield* host.around(
+          {
+            *resolve([tool, execution, options], next) {
+              return yield* next(tool, execution, {
+                ...options,
+                mode: options?.mode ?? "create-only",
+              });
+            },
+          },
+          { at: "min" },
+        );
         yield* host.operations.invoke(playTtt, "game", {});
       }).result,
     ).rejects.toMatchObject({ code: "EXISTS" });
-    // Explicit mode on resolve takes precedence over min-layer installAdmissionMode.
-    await runtime.start(function* () {
-      yield* installAdmissionMode(host, "create-only");
-      yield* host.operations.resolve(playTtt, "game", { mode: "resume-only" });
-    }).result;
     // Unadmitted run, respond, and interactions fail uniformly with MISSING; read stays observational.
     await expect(
       runtime.start(() => host.operations.run(playTtt, "never-admitted")).result,
@@ -73,7 +94,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await expect(
       runtime.start(() => host.operations.read(otherTool, "game")).result,
     ).rejects.toMatchObject({ code: "PROGRAM_MISMATCH" });
-    // Positional invocation distinguishes omitted input from explicit undefined.
+    // Options bag distinguishes omitted input from explicit { input: undefined }.
     await expect(
       runtime.start(function* () {
         const driver = yield* host.drive(otherTool, "undef-case");
@@ -82,7 +103,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     ).rejects.toMatchObject({ code: "INPUT_REQUIRED" });
     await expect(
       runtime.start(function* () {
-        const driver = yield* host.drive(otherTool, "undef-case", undefined);
+        const driver = yield* host.drive(otherTool, "undef-case", { input: undefined });
         return yield* driver.operations.next();
       }).result,
     ).resolves.toEqual({ done: true, state: "completed", value: "ok" });

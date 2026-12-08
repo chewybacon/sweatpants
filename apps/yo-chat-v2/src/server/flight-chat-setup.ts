@@ -1,4 +1,4 @@
-import { implementTool, sampleText } from "@sweatpan.ts/agent";
+import { implementTool } from "@sweatpan.ts/agent";
 import { bookFlight } from "../tools/book-flight.ts";
 import { mockFlightSearch, mockSeatMap, generateTicketNumber } from "./flight-services.ts";
 
@@ -10,7 +10,5 @@ export function createFlightEffects(
     searchFlights: ({ from, destination }) => services.search(from, destination),
     loadSeats: () => services.seats(),
     issueTicket: () => services.ticket(),
-    travelTip: ({ destination }, { sampling }) =>
-      sampleText(sampling, `Give one brief travel tip for arriving in ${destination}.`),
   });
 }

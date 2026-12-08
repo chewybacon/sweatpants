@@ -110,18 +110,24 @@ function builder<
       return {
         execute(body) {
           return next.execute(function* (input, ctx) {
+            function* sample(request: { prompt: string; schema?: z.ZodType }) {
+              const payload = request.schema
+                ? {
+                    prompt: request.prompt,
+                    schema: z.toJSONSchema(request.schema, { io: "input" }),
+                  }
+                : { prompt: request.prompt };
+              const answer = yield* toolSample.call(payload);
+              if (!answer.ok) {
+                throw new Error("Tool sampling failed", { cause: answer.error });
+              }
+              return request.schema
+                ? request.schema.parse(answer.value)
+                : z.string().parse(answer.value);
+            }
             return yield* body(input, {
               ...ctx,
-              *sample({ prompt, schema: output }) {
-                const answer = yield* toolSample.call({
-                  prompt,
-                  schema: z.toJSONSchema(output, { io: "input" }),
-                });
-                if (!answer.ok) {
-                  throw new Error("Tool sampling failed", { cause: answer.error });
-                }
-                return output.parse(answer.value);
-              },
+              sample: sample as never,
             });
           });
         },
