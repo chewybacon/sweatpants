@@ -9,7 +9,7 @@ import type {
   ToolHostMethods,
   ToolInput,
   ToolResult,
-} from "./contracts.ts";
+} from "./contracts/host.ts";
 import { declaredInteraction } from "./interaction-request.ts";
 import { InvocationError } from "./invocation-error.ts";
 

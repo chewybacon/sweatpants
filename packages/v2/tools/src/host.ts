@@ -20,9 +20,8 @@ import type {
   ToolInteractionRecord,
   ToolResult,
   ToolRunContext,
-  ToolSession,
-  ToolSessionOptions,
-} from "./contracts.ts";
+} from "./contracts/host.ts";
+import type { ToolSession, ToolSessionOptions } from "./contracts/internal.ts";
 import { createToolSession } from "./session.ts";
 import { InvocationError } from "./invocation-error.ts";
 import { createInvocationDriver } from "./invocation.ts";

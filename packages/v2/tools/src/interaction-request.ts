@@ -8,7 +8,7 @@ import type {
 } from "@sweatpan.ts/durable";
 import { validateEffectOutcome } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ToolInteractionContract } from "./contracts.ts";
+import type { ToolInteractionContract } from "./contracts/internal.ts";
 
 /** Validation failed before submitting a reply to journal interaction ingress. */
 export class InteractionReplyInvalid extends Error {

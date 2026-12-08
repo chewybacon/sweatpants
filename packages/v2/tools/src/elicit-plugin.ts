@@ -1,8 +1,8 @@
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ClientElicitHandlers, ElicitPluginBuilder } from "./contracts.ts";
-import type { ToolDefinition } from "./contracts.ts";
+import type { ClientElicitHandlers, ElicitPluginBuilder } from "./contracts/participant.ts";
+import type { ToolDefinition } from "./contracts/authoring.ts";
 import { projectToolContract } from "./contract.ts";
 
 /** Declare a frontend's capability vocabulary without binding runtime instances. */

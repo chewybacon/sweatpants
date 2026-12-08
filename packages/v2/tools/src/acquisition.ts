@@ -4,7 +4,8 @@ import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import { createScopedGuest, type GuestPlacement } from "@sweatpan.ts/execution";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ToolAcquisition, ToolContext, ToolDefinition } from "./contracts.ts";
+import type { ToolAcquisition } from "./contracts/internal.ts";
+import type { ToolContext, ToolDefinition } from "./contracts/authoring.ts";
 
 function noRecordedClosure(): never {
   throw new Error(

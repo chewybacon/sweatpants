@@ -27,7 +27,7 @@ export type {
   ToolInteractionContract,
   ToolRecoveryFactory,
   ToolRoute,
-  ToolSampleEffect,
   ToolSession,
   ToolSessionOptions,
-} from "./contracts.ts";
+} from "./contracts/internal.ts";
+export type { ToolSampleEffect } from "./contracts/authoring.ts";

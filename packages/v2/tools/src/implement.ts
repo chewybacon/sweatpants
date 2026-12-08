@@ -2,7 +2,7 @@ import type { Operation, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
-import type { ToolDefinition } from "./contracts.ts";
+import type { ToolDefinition } from "./contracts/authoring.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 
 /** Exhaustive capability map for a tool's non-authored host capabilities.

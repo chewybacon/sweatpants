@@ -1,4 +1,4 @@
-import type { InvocationResolutionCode, InvocationTarget } from "./contracts.ts";
+import type { InvocationResolutionCode, InvocationTarget } from "./contracts/host.ts";
 
 export type InvocationErrorCode =
   | InvocationResolutionCode

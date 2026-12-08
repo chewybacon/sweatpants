@@ -3,7 +3,7 @@ import type {
   ElicitSupport,
   ToolSupportCandidate,
   ToolSupportSelection,
-} from "./contracts.ts";
+} from "./contracts/participant.ts";
 
 /** Internal invariant: requests carry effect IDs, not authored aliases. */
 export function assertUniqueElicitIds(

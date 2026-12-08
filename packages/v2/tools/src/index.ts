@@ -17,9 +17,6 @@ export type {
   InvocationStep,
   InvocationStop,
   InvocationTarget,
-  ToolBuilder,
-  ToolContext,
-  ToolDefinition,
   ToolHost,
   ToolHostMethods,
   ToolHostOptions,
@@ -30,4 +27,10 @@ export type {
   ToolRunContext,
   ToolStorage,
   ToolStore,
-} from "./contracts.ts";
+} from "./contracts/host.ts";
+export type {
+  ToolBuilder,
+  ToolContext,
+  ToolRecord,
+  ToolDefinition,
+} from "./contracts/authoring.ts";

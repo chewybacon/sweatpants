@@ -1,4 +1,4 @@
-import type { InvocationProgram } from "./contracts.ts";
+import type { InvocationProgram } from "./contracts/host.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 
 /** Declaration discovery only. Membership never proves persisted child ownership. */

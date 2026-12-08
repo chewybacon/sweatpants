@@ -1,0 +1,131 @@
+import type { z } from "zod";
+import type { toolSample } from "../sampling.ts";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+import type { Operation } from "@standard-durability/core";
+import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
+import type { LogicalScope, ScopeInstruction } from "@sweatpan.ts/execution";
+import type { EffectCapabilities } from "@sweatpan.ts/hosting";
+
+export type ToolSampleEffect = typeof toolSample;
+
+/** Journal recording sandwich exposed to tool bodies as `ctx.record`. */
+export type ToolRecord<Y> = ReturnType<EffectCapabilities<Y>["grant"]>["record"];
+
+/** Authored operations available inside an evaluator-owned tool body. */
+export interface ToolContext<
+  D extends Record<string, EffectDefinition>,
+  L extends Record<string, EffectDefinition>,
+  Y,
+> {
+  /** Calls declared capabilities, returning their domain Outcomes as data.
+   * Rejection does not implicitly throw; the host separately grants authority. */
+  readonly capabilities: { readonly [K in keyof D]: D[K]["call"] };
+  /** Calls declared capabilities and unwraps the Outcome (throwing on domain failure).
+   * Use `ctx.capabilities` when you want to branch on `outcome.ok`. */
+  readonly call: {
+    readonly [K in keyof D]: D[K] extends EffectDefinition<
+      unknown,
+      infer R,
+      infer I,
+      unknown,
+      unknown
+    >
+      ? (context: I) => Operation<R, CapabilityRequest>
+      : never;
+  };
+  /** Requests declared elicitations and unwraps the Outcome (throwing on decline).
+   * Use `ctx.elicit` when you want to branch on `outcome.ok`. */
+  readonly ask: {
+    readonly [K in keyof L]: L[K] extends EffectDefinition<
+      unknown,
+      infer R,
+      infer I,
+      unknown,
+      unknown
+    >
+      ? (context: I) => Operation<R, CapabilityRequest>
+      : never;
+  };
+  /** Logical scope owning the body's registered cleanup and critical regions. */
+  readonly scope: LogicalScope;
+  /** Existing journal sandwich; omitted keys use positional recording identity. */
+  readonly record: ToolRecord<Y>;
+  /**
+   * Execute a Promise factory through the existing recording grant. Accepted values
+   * replay without executing the factory. Rejection remains a delivery error and
+   * leaves the attempt unsettled. Unrecorded Promise execution is not supported.
+   */
+  await<T>(
+    start: (signal: AbortSignal) => PromiseLike<T>,
+    options: { readonly record: { readonly key?: string } },
+  ): Operation<T, CapabilityRequest>;
+  /** Request a declared external interaction, preserving its input and Outcome types.
+   * Domain rejection is data for authored control flow, not a delivery failure. */
+  elicit<K extends keyof L>(key: K, ...args: Parameters<L[K]["call"]>): ReturnType<L[K]["call"]>;
+}
+
+/**
+ * An ordinary callable effect whose implementation is an evaluator-owned body.
+ * Input is normalized by admission before acquisition. Result inference is not
+ * runtime result validation. Declaration alone grants no invocation authority.
+ */
+export interface ToolDefinition<
+  S extends StandardSchemaV1,
+  D extends Record<string, EffectDefinition>,
+  L extends Record<string, EffectDefinition>,
+  R,
+> extends EffectDefinition<
+  StandardSchemaV1.InferOutput<S>,
+  R,
+  StandardSchemaV1.InferInput<S>,
+  R,
+  never
+> {
+  /** Optional default model-facing tool name (independent of the versioned durable `id`). */
+  readonly name?: string | undefined;
+  /** Model-facing text; declaration alone does not expose the tool. */
+  readonly description?: string | undefined;
+  /** Original parameter schema, retained for admission and contract inspection. */
+  readonly context: S;
+  /** Capability declarations available to the body; implementations remain host-owned. */
+  readonly capabilities: D;
+  /** External interactions, represented by the same effect primitive. */
+  readonly elicits: L;
+  /** Controlled iterator body; arbitrary native runtime yields are not supported. */
+  readonly body: <Y>(
+    input: StandardSchemaV1.InferOutput<S>,
+    ctx: ToolContext<D, L, Y>,
+  ) => Operation<R, CapabilityRequest | ScopeInstruction>;
+}
+
+/** Immutable builder retaining schema, capability and elicitation inference. */
+export interface ToolBuilder<
+  S extends StandardSchemaV1,
+  D extends Record<string, EffectDefinition> = {},
+  L extends Record<string, EffectDefinition> = {},
+> {
+  /** Add declared capabilities without granting execution authority. Duplicate keys throw. */
+  capabilities<const Next extends Record<string, EffectDefinition>>(
+    definitions: Next,
+  ): ToolBuilder<S, D & Next, L>;
+  /** Add declared external interactions. Duplicate keys throw. */
+  elicits<const Next extends Record<string, EffectDefinition>>(
+    definitions: Next,
+  ): ToolBuilder<S, D, L & Next>;
+  /** Grant structured sampling only to this evaluator. The host installs its sampler. */
+  samples(): {
+    execute<R>(
+      body: <Y>(
+        input: StandardSchemaV1.InferOutput<S>,
+        ctx: ToolContext<D, L, Y> & {
+          sample<T extends z.ZodType>(request: {
+            prompt: string;
+            schema: T;
+          }): Operation<z.output<T>, CapabilityRequest>;
+        },
+      ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+    ): ToolDefinition<S, D & { sample: ToolSampleEffect }, L, R>;
+  };
+  /** Finish the declaration, inferring the terminal result from the body. */
+  execute<R>(body: ToolDefinition<S, D, L, R>["body"]): ToolDefinition<S, D, L, R>;
+}

@@ -7,7 +7,7 @@ import {
   type Stream,
   type Subscription,
 } from "@sweatpan.ts/runtime";
-import type { ToolInteraction, ToolInteractionContract } from "./contracts.ts";
+import type { ToolInteraction, ToolInteractionContract } from "./contracts/internal.ts";
 
 /**
  * Pull-only authored-tool question discovery over persisted owned journals. One owner,

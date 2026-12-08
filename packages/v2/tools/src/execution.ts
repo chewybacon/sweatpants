@@ -1,5 +1,5 @@
 import type { Operation } from "@standard-durability/core";
-import type { ToolExecution, ToolExecutionResolution } from "./contracts.ts";
+import type { ToolExecution, ToolExecutionResolution } from "./contracts/internal.ts";
 
 /**
  * Resolve one existing direct child to its original tool and answer capabilities.

@@ -1,7 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type CapabilityRequest, type EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolBuilder, ToolContract, ToolDefinition } from "./contracts.ts";
+import type { ToolBuilder, ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolContract } from "./contracts/internal.ts";
 import { defineTool } from "./define-tool.ts";
 
 /** Browser-safe tool contract carrying identity, model name, parameter schema, elicitations,

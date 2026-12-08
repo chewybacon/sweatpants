@@ -3,7 +3,7 @@ import { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolBuilder, ToolDefinition } from "./contracts.ts";
+import type { ToolBuilder, ToolDefinition } from "./contracts/authoring.ts";
 
 const authoredTools = new WeakSet<object>();
 

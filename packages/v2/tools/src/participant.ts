@@ -15,4 +15,4 @@ export type {
   ElicitPlugin,
   ElicitPluginBuilder,
   ElicitResponder,
-} from "./contracts.ts";
+} from "./contracts/participant.ts";

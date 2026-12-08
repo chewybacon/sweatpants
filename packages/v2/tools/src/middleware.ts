@@ -1,17 +1,13 @@
 import { assertUniqueElicitIds } from "./elicit-support.ts";
-import type { ElicitSelection } from "./contracts.ts";
+import type { ElicitSelection } from "./contracts/participant.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { EffectCapabilities, Hosting } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type {
-  ElicitHandlers,
-  ToolRoute,
-  ToolHostMethods,
-  InvocationAdmissionMode,
-} from "./contracts.ts";
+import type { ElicitHandlers, ToolRoute } from "./contracts/internal.ts";
+import type { ToolHostMethods, InvocationAdmissionMode } from "./contracts/host.ts";
 
 /** Select the default admission policy in the caller's scope; explicit call modes take precedence. */
 export function installAdmissionMode<Y>(

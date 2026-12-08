@@ -1,6 +1,6 @@
 // Internal types shared by implementation modules; not part of the public API.
 import type { Operation, Outcome } from "@standard-durability/core";
-import type { ElicitHandlerContext, ElicitHandlerInput } from "./contracts.ts";
+import type { ElicitHandlerContext, ElicitHandlerInput } from "./contracts/participant.ts";
 
 /** Per-key correlation is erased only after resolving that same key's declaration. */
 export type ResolvedElicitHandler<C, Y> = (

@@ -12,7 +12,8 @@ import { createToolAcquisition } from "./acquisition.ts";
 import { createToolAdmission } from "./apis.ts";
 import { respondToInteraction } from "./interaction-request.ts";
 import { installElicitHandlers } from "./middleware.ts";
-import type { ToolDefinition, ToolSession, ToolSessionOptions } from "./contracts.ts";
+import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolSession, ToolSessionOptions } from "./contracts/internal.ts";
 
 /** Shared direct-tool/chat-child assembly. Construction acquires nothing. */
 export function createToolSession<
