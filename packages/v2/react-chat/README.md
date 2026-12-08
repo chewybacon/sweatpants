@@ -3,21 +3,22 @@
 React bindings for durable chat tools. The whole runtime surface is three values:
 
 - `useChat(config, environment?)` — own one HTTP chat session.
-- `defineToolUI(contract, config)` — declare a tool's browser UI once, at module level.
+- `defineToolUI(tool, config)` — declare a tool's browser UI once, at module level.
 - `<ToolView part tools />` — render one tool part with its nested interactions and result.
 
 No providers, outlets or runners. React 19 is the supported peer.
 
-## 1. `contracts.ts` — browser-safe tool contract
+## 1. `tool.ts` — single-file tool definition
 
-Share one contract module between the server tool body and the browser UI. It carries
-identity, schemas and elicitations only — never the execution body or host capabilities.
+Define each tool once with `defineTool(...)`. Add `sweatpants()` from `@sweatpan.ts/vite`
+to `vite.config.ts` so browser builds strip `.capabilities(...)`, `.samples()`, `.execute(...)`,
+and server-only imports automatically while SSR and server builds keep the full body.
 
 ```ts
-// share/contracts.ts
+// share/tool.ts
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineToolContract } from "@sweatpan.ts/tools/contract";
+import { defineTool } from "@sweatpan.ts/tools";
 
 export const confirm = defineEffect({
   key: "app/share/confirm/1",
@@ -25,38 +26,32 @@ export const confirm = defineEffect({
   response: z.object({ approved: z.literal(true) }),
 });
 
-export const shareContract = defineToolContract({
-  id: "app/share/1",
-  name: "share_topic",
-  description: "Ask the user before sharing a topic.",
-  parameters: z.object({ topic: z.string() }),
-  elicits: { confirm },
-  result: z.object({ shared: z.boolean(), reason: z.string().nullable() }),
-});
-```
-
-## 2. `tool.ts` — server only
-
-```ts
-// share/tool.ts (never imported by the browser bundle)
-import { shareContract } from "./contracts.ts";
-
 // ctx.elicit returns an Outcome so the body can branch on a decline (ctx.ask.<key> throws instead).
-export const shareTopic = shareContract.execute(function* (input, ctx) {
-  const reply = yield* ctx.elicit("confirm", { topic: input.topic });
-  return reply.ok ? { shared: true, reason: null } : { shared: false, reason: "declined" };
-});
+export const shareTopic = defineTool("app/share/1")
+  .named("share_topic")
+  .description("Ask the user before sharing a topic.")
+  .parameters(z.object({ topic: z.string() }))
+  .elicits({ confirm })
+  .result(z.object({ shared: z.boolean(), reason: z.string().nullable() }))
+  .execute(function* (input, ctx) {
+    const reply = yield* ctx.elicit("confirm", { topic: input.topic });
+    return reply.ok ? { shared: true, reason: null } : { shared: false, reason: "declined" };
+  });
 ```
 
-## 3. `ui.tsx` — tool UI
+Without Vite, you can declare a contract-only module with `defineToolContract` from
+`@sweatpan.ts/tools/contract` and pass it to `defineToolUI`.
 
-`defineToolUI(contract, config)` is a pure declaration with no runtime, client or reply
-authority. It accepts a browser-safe contract only; passing an executable tool is a type error.
+## 2. `ui.tsx` — tool UI
+
+`defineToolUI(tool, config)` is a pure declaration with no runtime, client or reply
+authority. Import the tool directly; `@sweatpan.ts/vite` turns it into a browser-safe
+contract in client bundles.
 
 ```tsx
 // share/ui.tsx
 import { defineToolUI } from "@sweatpan.tsx/chat";
-import { shareContract } from "./contracts.ts";
+import { shareTopic } from "./tool.ts";
 
 function ConfirmShare({
   topic,
@@ -85,7 +80,7 @@ function ConfirmShare({
   );
 }
 
-export const shareUI = defineToolUI(shareContract, {
+export const shareUI = defineToolUI(shareTopic, {
   copy: { label: "Share", working: "Asking…", completed: "Done" },
   interactions: {
     // Single-step: a component receiving the effect context plus onRespond / onDecline / isDisabled.

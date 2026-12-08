@@ -13,7 +13,6 @@ import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { defineToolUI, type InteractionGenerator } from "@sweatpan.tsx/chat";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { Chat } from "../../../../../apps/yo-chat-v2/src/chat/Chat.tsx";
-import { playTttContract } from "../../../../../apps/yo-chat-v2/src/ttt/contracts.ts";
 import { pickMove, playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { plainChat } from "../../../../../apps/yo-chat-v2/src/server/plain-chat.ts";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
@@ -28,12 +27,7 @@ const checkPickMove: InteractionGenerator<typeof pickMove> = function* (input) {
   }>();
   return { position: 0 };
 };
-it("tool UIs take browser contracts, not executable tools", () => {
-  // @ts-expect-error executable tools are rejected at compile time and at runtime
-  const define = () => defineToolUI(playTtt, {});
-  expect(define).toThrow(/browser-safe tool contract/);
-});
-void defineToolUI(playTttContract, {
+void defineToolUI(playTtt, {
   interactions: { pickMove: checkPickMove },
   result: ({ value }) => {
     expectTypeOf(value).toMatchTypeOf<{
@@ -43,7 +37,7 @@ void defineToolUI(playTttContract, {
     return null;
   },
 });
-void defineToolUI(playTttContract, {
+void defineToolUI(playTtt, {
   interactions: {
     // @ts-expect-error incompatible pickMove response shape must fail type checking
     *pickMove(_input, _ctx) {

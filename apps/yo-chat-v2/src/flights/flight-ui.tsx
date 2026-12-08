@@ -8,7 +8,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Text } from "@astryxdesign/core/Text";
 import {
-  bookFlightContract,
+  bookFlight,
   type pickFlight,
   type pickSeat,
   type Flight,
@@ -16,7 +16,7 @@ import {
   type Route,
   type SeatChoice,
   type SeatMap,
-} from "./contracts.ts";
+} from "../tools/book-flight.ts";
 
 const styles = stylex.create({
   seat: {
@@ -291,7 +291,7 @@ function SeatSummary(props: InteractionSummaryProps<typeof pickSeat>) {
   );
 }
 
-export const flightUI = defineToolUI(bookFlightContract, {
+export const flightUI = defineToolUI(bookFlight, {
   copy: {
     label: false,
     working: "Searching flights…",

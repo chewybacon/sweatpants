@@ -1,5 +1,5 @@
 export { useChat } from "./use-chat.ts";
-export { defineToolUI } from "./tool-ui-definition.ts";
+export { defineToolUI, type ToolUISource } from "./tool-ui-definition.ts";
 export { ToolView } from "./tool-view.ts";
 export type {
   ChatSession,

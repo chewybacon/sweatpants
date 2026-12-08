@@ -66,7 +66,7 @@ export interface ToolUIInternals {
   readonly name: string | undefined;
   readonly copy: ToolUICopy | undefined;
   readonly effects: ReadonlyMap<string, ToolUIEffect>;
-  readonly resultSchema: StandardSchemaV1<unknown, unknown>;
+  readonly resultSchema: StandardSchemaV1<unknown, unknown> | undefined;
   readonly result: ComponentType<any> | undefined;
   readonly render: ComponentType<any> | undefined;
 }

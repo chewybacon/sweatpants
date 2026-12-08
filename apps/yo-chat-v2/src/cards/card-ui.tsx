@@ -3,7 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Text } from "@astryxdesign/core/Text";
-import { pickCardContract, type PlayingCard } from "./contracts.ts";
+import { pickCard, type PlayingCard } from "../tools/pick-card.ts";
 
 function CardHand({
   prompt,
@@ -38,7 +38,7 @@ function CardHand({
   );
 }
 
-export const cardUI = defineToolUI(pickCardContract, {
+export const cardUI = defineToolUI(pickCard, {
   copy: {
     label: "Pick card",
     working: "Drawing cards…",

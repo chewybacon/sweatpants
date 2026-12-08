@@ -6,7 +6,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { cardUI } from "./card-ui.tsx";
-import { pickCardContract } from "./contracts.ts";
+import { pickCard } from "../tools/pick-card.ts";
 
 const tools = [cardUI];
 
@@ -15,7 +15,7 @@ export function CardPicker({
 }: {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }) {
-  const tool = useStandaloneTool(pickCardContract, {
+  const tool = useStandaloneTool(pickCard, {
     endpoint: "/api/cards",
     storageKey: "yo-chat:pick-card:v3",
     fetch: send,

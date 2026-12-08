@@ -1,10 +1,12 @@
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { build as esbuild } from "esbuild";
+import { build as viteBuild, type Rollup } from "vite";
 import { expect, it } from "vitest";
+import { sweatpants } from "@sweatpan.ts/vite";
 
 it("loads the infrastructure entry without model providers, workers or agent execution", async () => {
   const root = fileURLToPath(new URL("../../../../../", import.meta.url));
-  const bundle = await build({
+  const bundle = await esbuild({
     absWorkingDir: root,
     stdin: {
       contents: 'export { configureFramework } from "@sweatpan.ts/agent/infrastructure";',
@@ -27,28 +29,51 @@ it("loads the infrastructure entry without model providers, workers or agent exe
   ).toEqual([]);
 });
 
-it("bundles the browser tool registration and session hook without the server execution graph", async () => {
+it("bundles browser tool UIs with @sweatpan.ts/vite without server bodies or execution packages", async () => {
   const root = fileURLToPath(new URL("../../../../../", import.meta.url));
-  const bundle = await build({
-    absWorkingDir: root,
-    entryPoints: ["apps/yo-chat-v2/src/ttt/ttt-ui.tsx", "packages/v2/react-chat/src/use-chat.ts"],
-    conditions: ["development"],
-    platform: "browser",
-    format: "esm",
-    bundle: true,
-    write: false,
-    metafile: true,
-    outdir: "out",
-    // Styling is compiled by the app build. Keep Sweatpants imports fully resolved here.
-    external: ["@astryxdesign/*", "@stylexjs/*"],
-  });
-  const inputs = Object.keys(bundle.metafile.inputs);
-  expect(inputs).toContain("apps/yo-chat-v2/src/ttt/contracts.ts");
+  const result = (await viteBuild({
+    root,
+    logLevel: "silent",
+    plugins: [sweatpants()],
+    resolve: { conditions: ["development"] },
+    build: {
+      write: false,
+      minify: false,
+      rollupOptions: {
+        input: {
+          ttt: fileURLToPath(
+            new URL("../../../../../apps/yo-chat-v2/src/ttt/ttt-ui.tsx", import.meta.url),
+          ),
+          cards: fileURLToPath(
+            new URL("../../../../../apps/yo-chat-v2/src/cards/card-ui.tsx", import.meta.url),
+          ),
+          flights: fileURLToPath(
+            new URL("../../../../../apps/yo-chat-v2/src/flights/flight-ui.tsx", import.meta.url),
+          ),
+          useChat: fileURLToPath(new URL("../../../react-chat/src/use-chat.ts", import.meta.url)),
+        },
+        external: ["react", "react/jsx-runtime", /^@astryxdesign\//, /^@stylexjs\//],
+      },
+    },
+  })) as Rollup.RollupOutput;
+
+  const chunks = result.output.filter((item): item is Rollup.OutputChunk => item.type === "chunk");
+  const moduleIds = chunks.flatMap((chunk) => Object.keys(chunk.modules));
+  const emitted = chunks.map((chunk) => chunk.code).join("\n");
+
+  expect(moduleIds.some((id) => id.endsWith("apps/yo-chat-v2/src/tools/play-ttt.ts"))).toBe(true);
+  expect(moduleIds.some((id) => id.endsWith("apps/yo-chat-v2/src/tools/pick-card.ts"))).toBe(true);
+  expect(moduleIds.some((id) => id.endsWith("apps/yo-chat-v2/src/tools/book-flight.ts"))).toBe(
+    true,
+  );
   expect(
-    inputs.filter((path) =>
-      /apps\/yo-chat-v2\/src\/(tools|server)\/|packages\/v2\/(providers-pi-ai|storage-sqlite|execution-worker|durable|hosting|execution)\/|packages\/v2\/tools\/src\/(host|session|acquisition|internal|invocation|middleware)\.ts/.test(
+    moduleIds.filter((path) =>
+      /apps\/yo-chat-v2\/src\/server\/|packages\/v2\/(providers-pi-ai|storage-sqlite|execution-worker|durable|hosting|execution|agent)\/|packages\/v2\/tools\/src\/(host|session|acquisition|internal|invocation|middleware|define-tool|sampling)\.ts/.test(
         path,
       ),
     ),
   ).toEqual([]);
+  expect(emitted).not.toMatch(
+    /Pick one of these|Give one brief travel tip|ctx\.call|ctx\.ask|ctx\.sample|Tool body requires Guest/,
+  );
 });

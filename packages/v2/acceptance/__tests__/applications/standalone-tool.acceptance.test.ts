@@ -12,7 +12,6 @@ import {
   type InvocationErrorCode,
   type InvocationErrorKind,
 } from "@sweatpan.ts/tools";
-import { defineToolContract } from "@sweatpan.ts/tools/contract";
 import { projectToolContract } from "@sweatpan.ts/tools/internal";
 import { defineToolUI } from "@sweatpan.tsx/chat";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
@@ -271,24 +270,22 @@ forEachRuntime((runtime) => {
       context: z.number(),
       response: z.boolean(),
     });
-    const contract = defineToolContract({
-      id: "client/sequence/1",
-      parameters: z.string(),
-      elicits: { amount, confirm },
-      result: z.object({ amount: z.number(), confirmed: z.boolean() }),
-    });
-    const tool = contract.execute(function* (label, ctx) {
-      const number = yield* ctx.elicit("amount", label);
-      if (!number.ok) {
-        return { amount: 0, confirmed: false };
-      }
-      const approved = yield* ctx.elicit("confirm", number.value);
-      if (!approved.ok) {
-        throw new Error("Confirmation declined");
-      }
-      return { amount: number.value, confirmed: approved.value };
-    });
-    defineToolUI(contract, {
+    const tool = defineTool("client/sequence/1")
+      .parameters(z.string())
+      .elicits({ amount, confirm })
+      .result(z.object({ amount: z.number(), confirmed: z.boolean() }))
+      .execute(function* (label, ctx) {
+        const number = yield* ctx.elicit("amount", label);
+        if (!number.ok) {
+          return { amount: 0, confirmed: false };
+        }
+        const approved = yield* ctx.elicit("confirm", number.value);
+        if (!approved.ok) {
+          throw new Error("Confirmation declined");
+        }
+        return { amount: number.value, confirmed: approved.value };
+      });
+    defineToolUI(tool, {
       interactions: {
         // Generators take (input, ctx); the second parameter selects the generator signature.
         *amount(input, _ctx) {

@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { AuthoredToolContract } from "@sweatpan.ts/tools/contract";
 import type { ToolUI, ToolUIConfig } from "./contracts.ts";
 import {
   TOOL_UI,
@@ -10,6 +9,33 @@ import {
   type ToolUIEffect,
   type ToolUIInternals,
 } from "./types.ts";
+
+/** Any tool definition or browser-safe tool contract accepted by `defineToolUI`. */
+export interface ToolUISource<
+  L extends Record<string, EffectDefinition> = Record<string, EffectDefinition>,
+  R = unknown,
+> {
+  readonly id: string;
+  readonly name?: string | undefined;
+  readonly elicits: L;
+  readonly resultSchema?: StandardSchemaV1<unknown, R> | undefined;
+}
+
+type ToolUIResultOf<Tool> = Tool extends {
+  readonly resultSchema?: StandardSchemaV1<unknown, infer Out> | undefined;
+}
+  ? [Out] extends [never]
+    ? Tool extends EffectDefinition<unknown, infer R, unknown, unknown, unknown>
+      ? R
+      : unknown
+    : unknown extends Out
+      ? Tool extends EffectDefinition<unknown, infer R, unknown, unknown, unknown>
+        ? R
+        : unknown
+      : Out
+  : Tool extends EffectDefinition<unknown, infer R, unknown, unknown, unknown>
+    ? R
+    : unknown;
 
 const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
 
@@ -26,20 +52,16 @@ function assertComponent(value: unknown, label: string): asserts value is Compon
   }
 }
 
-/** Declare the browser UI for an authored tool contract in one module-level configuration.
+/** Declare the browser UI for an authored tool or contract in one module-level configuration.
  * `interactions` maps elicit aliases to single-step components (rendered directly, SSR-safe)
  * or multi-step `function*` generators (`yield* ctx.render(Component, props)`); `summary` renders
- * in-flight and settled interactions; `result` renders the validated completed result; `render`
- * frames the tool; `copy` carries display labels. Accepts browser-safe contracts only — never an
- * executable tool definition — and owns no runtime, client or reply authority. */
-export function defineToolUI<
-  S extends StandardSchemaV1,
-  L extends Record<string, EffectDefinition>,
-  R,
->(contract: AuthoredToolContract<S, L, R>, config: ToolUIConfig<L, R>): ToolUI {
-  if ("body" in contract) {
-    throw new Error("defineToolUI expects a browser-safe tool contract, not an executable tool");
-  }
+ * in-flight and settled interactions; `result` renders the completed result (validated when
+ * `resultSchema` is declared); `render` frames the tool; `copy` carries display labels.
+ * Use `@sweatpan.ts/vite` to strip server execution bodies from client bundles automatically. */
+export function defineToolUI<Tool extends ToolUISource<Record<string, EffectDefinition>, any>>(
+  tool: Tool,
+  config: ToolUIConfig<Tool["elicits"], ToolUIResultOf<Tool>>,
+): ToolUI {
   for (const key of Object.keys(config)) {
     if (!CONFIG_KEYS.has(key)) {
       throw new Error(`Unknown tool UI option: ${key}`);
@@ -47,7 +69,7 @@ export function defineToolUI<
   }
   const byKey = new Map<string, EffectDefinition>();
   const seenIds = new Set<string>();
-  for (const [key, definition] of Object.entries(contract.elicits)) {
+  for (const [key, definition] of Object.entries(tool.elicits)) {
     if (seenIds.has(definition.id)) {
       throw new Error(`Duplicate tool UI effect identity: ${definition.id}`);
     }
@@ -106,13 +128,13 @@ export function defineToolUI<
     );
   }
   const internals: ToolUIInternals = Object.freeze({
-    contract,
-    name: contract.name,
+    contract: { id: tool.id, elicits: tool.elicits },
+    name: tool.name,
     copy: config.copy ? Object.freeze({ ...config.copy }) : undefined,
     effects,
-    resultSchema: contract.resultSchema,
+    resultSchema: tool.resultSchema,
     result: config.result as ComponentType<any> | undefined,
     render: config.render as ComponentType<any> | undefined,
   });
-  return Object.freeze({ program: contract.id, [TOOL_UI]: internals });
+  return Object.freeze({ program: tool.id, [TOOL_UI]: internals });
 }

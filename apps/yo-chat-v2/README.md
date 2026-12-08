@@ -146,9 +146,9 @@ this demo's scope.
 
 `/examples/tool-rpc` demonstrates start, pick a card, and view the result without a model.
 `src/cards/CardPicker.tsx` uses Astryx buttons, the local `useStandaloneTool` hook and the shared `cardUI`
-tool UI. Domain schemas live in `cards/contracts.ts`. The authored tool declaration
-currently enters the browser bundle; code splitting is deferred. Database and
-server assembly imports remain in server modules.
+tool UI. All three tools (`src/tools/play-ttt.ts`, `src/tools/pick-card.ts`, `src/tools/book-flight.ts`)
+are single-file `defineTool(...)` modules; `@sweatpan.ts/vite` strips server execution bodies,
+capabilities, sampling opt-ins, and server-only imports in client builds while keeping SSR intact.
 
 This tab retains its execution ID in sessionStorage before starting. A choice retains
 the exact card and resolution grant before sending an answer. Until its outcome is
@@ -211,7 +211,7 @@ input, request cancellation and connection disposal. This is in-process acceptan
 process-crash or deployment evidence.
 
 The picker uses the application-local `useStandaloneTool(pickCard, { endpoint: "/api/cards" })` and
-`defineToolUI(pickCardContract, { interactions: { chooseCard: CardHand }, summary, result })`, the same
+`defineToolUI(pickCard, { interactions: { chooseCard: CardHand }, summary, result })`, the same
 declaration the chat page uses. The hook folds the root execution and its interactions into a `ToolPart`,
 and the picker renders `{tool.part && <ToolView part={tool.part} tools={tools} />}` with no provider.
 The selected card remains visible after acceptance and reload. The local client

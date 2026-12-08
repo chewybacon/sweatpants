@@ -7,7 +7,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineToolContract } from "@sweatpan.ts/tools/contract";
+import { defineTool } from "@sweatpan.ts/tools";
 import type { ChatLoopRequest, ChatRunEvent, ChatSampling } from "@sweatpan.ts/chat";
 import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
@@ -30,25 +30,21 @@ const confirmShare = defineEffect({
   response: z.object({ approved: z.literal(true) }),
 });
 
-/** Browser-safe contract: the browser may approve or decline sharing a topic. */
-const shareContract = defineToolContract({
-  id: "acceptance/decline/share/1",
-  name: "share_topic",
-  description: "Ask the user before sharing a topic.",
-  parameters: z.object({ topic: z.string() }),
-  elicits: { confirm: confirmShare },
-  result: z.object({ shared: z.boolean(), reason: z.string().nullable() }),
-});
-
 /** A declined confirmation is authored control flow, not a delivery failure. */
-const shareTopic = shareContract.execute(function* (input, ctx) {
-  const reply = yield* ctx.elicit("confirm", { topic: input.topic });
-  if (!reply.ok) {
-    const failure = reply.error as { readonly reason?: unknown };
-    return { shared: false, reason: String(failure.reason) };
-  }
-  return { shared: true, reason: null };
-});
+const shareTopic = defineTool("acceptance/decline/share/1")
+  .named("share_topic")
+  .description("Ask the user before sharing a topic.")
+  .parameters(z.object({ topic: z.string() }))
+  .elicits({ confirm: confirmShare })
+  .result(z.object({ shared: z.boolean(), reason: z.string().nullable() }))
+  .execute(function* (input, ctx) {
+    const reply = yield* ctx.elicit("confirm", { topic: input.topic });
+    if (!reply.ok) {
+      const failure = reply.error as { readonly reason?: unknown };
+      return { shared: false, reason: String(failure.reason) };
+    }
+    return { shared: true, reason: null };
+  });
 
 function ConfirmShare({
   topic,
@@ -121,7 +117,7 @@ function ShareResult({ value }: { readonly value: { shared: boolean; reason: str
   return <output>{value.shared ? "Shared" : `Not shared: ${value.reason ?? ""}`}</output>;
 }
 
-const shareUI = defineToolUI(shareContract, {
+const shareUI = defineToolUI(shareTopic, {
   interactions: {
     *confirm(input, ctx) {
       const choice = yield* ctx.render(ConfirmShare, { topic: input.topic });
@@ -134,7 +130,7 @@ const shareUI = defineToolUI(shareContract, {
   result: ShareResult,
 });
 
-const shareStepUI = defineToolUI(shareContract, {
+const shareStepUI = defineToolUI(shareTopic, {
   interactions: { confirm: ShareStep },
   summary: { confirm: ShareSummary },
   result: ShareResult,
@@ -428,7 +424,7 @@ forEachRuntime((runtime) => {
       </StrictMode>,
     );
     await ui.findByText("Let me ask first.");
-    await ui.findByText(`No UI registered for ${shareContract.id}`);
+    await ui.findByText(`No UI registered for ${shareTopic.id}`);
     expect(ui.getByText("Share the weather")).toBeTruthy();
     expect(ui.queryByTestId("session-error")).toBeNull();
     expect(ui.queryByText("Share weather?")).toBeNull();

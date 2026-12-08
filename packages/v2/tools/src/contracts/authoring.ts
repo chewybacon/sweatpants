@@ -76,15 +76,16 @@ export interface ToolContext<
 }
 
 /**
- * A callable tool: declared input schema, capabilities and elicitations, plus a durable
- * generator body. Input is normalized once at admission. Result inference is compile-time
- * only, not runtime validation. Declaration alone grants no authority and exposes nothing.
+ * A callable tool: declared input schema, capabilities and elicitations, optional result
+ * schema, plus a durable generator body. Input is normalized once at admission. Declaration
+ * alone grants no authority and exposes nothing.
  */
 export interface ToolDefinition<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
   R,
+  ResultOut = R,
 > extends EffectDefinition<
   StandardSchemaV1.InferOutput<S>,
   R,
@@ -102,6 +103,8 @@ export interface ToolDefinition<
   readonly capabilities: D;
   /** External interactions, represented by the same effect primitive. */
   readonly elicits: L;
+  /** Optional browser-side result validator declared via `.result(schema)`. */
+  readonly resultSchema?: StandardSchemaV1<unknown, ResultOut> | undefined;
   /** Durable generator body; yield* only `ctx` operations (use `ctx.await` or a capability for native async work). */
   readonly body: <Y>(
     input: StandardSchemaV1.InferOutput<S>,
@@ -109,7 +112,38 @@ export interface ToolDefinition<
   ) => Operation<R, CapabilityRequest | ScopeInstruction>;
 }
 
-/** Immutable builder retaining schema, capability and elicitation inference. */
+/** Immutable builder after `.result(schema)` has been declared. */
+export interface ToolBuilderWithResult<
+  S extends StandardSchemaV1,
+  D extends Record<string, EffectDefinition>,
+  L extends Record<string, EffectDefinition>,
+  ResultIn,
+  ResultOut,
+> {
+  /** Add declared capabilities without granting execution authority. Duplicate keys throw. */
+  capabilities<const Next extends Record<string, EffectDefinition>>(
+    definitions: Next,
+  ): ToolBuilderWithResult<S, D & Next, L, ResultIn, ResultOut>;
+  /** Add declared external interactions. Duplicate keys throw. */
+  elicits<const Next extends Record<string, EffectDefinition>>(
+    definitions: Next,
+  ): ToolBuilderWithResult<S, D, L & Next, ResultIn, ResultOut>;
+  /** Opt this tool into durable LLM sampling (`ctx.sample`). The host/agent installs the sampler. */
+  samples(): {
+    execute(
+      body: <Y>(
+        input: StandardSchemaV1.InferOutput<S>,
+        ctx: ToolContext<D, L, Y> & ToolSampler,
+      ) => Operation<ResultIn, CapabilityRequest | ScopeInstruction>,
+    ): ToolDefinition<S, D & { sample: ToolSampleEffect }, L, ResultIn, ResultOut>;
+  };
+  /** Finish the declaration with a body returning a value accepted by the declared result schema. */
+  execute(
+    body: ToolDefinition<S, D, L, ResultIn, ResultOut>["body"],
+  ): ToolDefinition<S, D, L, ResultIn, ResultOut>;
+}
+
+/** Immutable builder retaining schema, capability, elicitation and optional result inference. */
 export interface ToolBuilder<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition> = {},
@@ -123,6 +157,16 @@ export interface ToolBuilder<
   elicits<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
   ): ToolBuilder<S, D, L & Next>;
+  /** Declare a Standard Schema used to validate completed results in browser UIs. */
+  result<Out extends StandardSchemaV1>(
+    schema: Out,
+  ): ToolBuilderWithResult<
+    S,
+    D,
+    L,
+    StandardSchemaV1.InferInput<Out>,
+    StandardSchemaV1.InferOutput<Out>
+  >;
   /** Opt this tool into durable LLM sampling (`ctx.sample`). The host/agent installs the sampler. */
   samples(): {
     execute<R>(

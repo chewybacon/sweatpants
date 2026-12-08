@@ -33,6 +33,7 @@ export type {
 } from "./contracts/host.ts";
 export type {
   ToolBuilder,
+  ToolBuilderWithResult,
   ToolContext,
   ToolDefinition,
   ToolRecord,

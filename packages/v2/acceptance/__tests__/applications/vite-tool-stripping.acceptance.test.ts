@@ -1,0 +1,289 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build as viteBuild, type Rollup } from "vite";
+import { expect, it, onTestFinished } from "vitest";
+import { z } from "zod";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
+import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
+import { sweatpants } from "@sweatpan.ts/vite";
+import { stripToolModule, SweatpantsTransformError } from "@sweatpan.ts/vite/internal";
+import { forEachRuntime } from "../runtime/assembly.ts";
+
+const acceptanceRoot = fileURLToPath(new URL("../../", import.meta.url));
+const fixtureBase = fileURLToPath(new URL("../../.vite-test-tmp-", import.meta.url));
+
+function makeFixtureDir(prefix: string): string {
+  const dir = mkdtempSync(`${fixtureBase}${prefix}`);
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+it("strips server-only imports, local helpers, capabilities, sampling, and bodies in client Vite builds while preserving them in SSR builds", async () => {
+  const dir = makeFixtureDir("vite-strip-");
+  const serverHelperPath = join(dir, "server-secret.ts");
+  const toolPath = join(dir, "secret-tool.ts");
+  const clientEntryPath = join(dir, "client-entry.ts");
+
+  writeFileSync(
+    serverHelperPath,
+    [
+      'import { randomInt } from "node:crypto";',
+      'export const SERVER_BANNER = "SUPER_SECRET_SERVER_LOGIC";',
+      "export function rollSecret(max: number): number {",
+      "  return randomInt(max);",
+      "}",
+    ].join("\n"),
+  );
+
+  writeFileSync(
+    toolPath,
+    [
+      'import { z } from "zod";',
+      'import { defineEffect, defineTool, reject } from "@sweatpan.ts/agent";',
+      'import { rollSecret, SERVER_BANNER } from "./server-secret.ts";',
+      "",
+      "const formatSecret = (n: number) => `${SERVER_BANNER}:${rollSecret(n)}`;",
+      "",
+      "const fetchAudit = defineEffect({",
+      '  key: "fixture/vite/audit/1",',
+      "  context: z.string(),",
+      "  response: z.string(),",
+      "});",
+      "",
+      "export const approveAction = defineEffect({",
+      '  key: "fixture/vite/approve/1",',
+      "  context: z.object({ label: z.string() }),",
+      "  response: z.object({ ok: z.boolean() }),",
+      '  resolve: (_ctx, reply) => (reply.ok ? "approved" : reject("User declined")),',
+      "});",
+      "",
+      "export const resultSchema = z.object({ summary: z.string() });",
+      "",
+      "function* runSecretTool(input: { max: number }, ctx: any) {",
+      "  const secret = formatSecret(input.max);",
+      "  const audit = yield* ctx.call.audit(secret);",
+      '  const approved = yield* ctx.ask.approve({ label: "Confirm" });',
+      '  const note = yield* ctx.sample({ prompt: "Summarize" });',
+      "  return { summary: `${audit}:${approved}:${note}` };",
+      "}",
+      "",
+      'export const secretTool = defineTool("fixture/vite/secret/1")',
+      '  .named("secret_tool")',
+      '  .description("Server tool with Node-only helper")',
+      "  .parameters(z.object({ max: z.number().int().min(1) }))",
+      "  .capabilities({ audit: fetchAudit })",
+      "  .elicits({ approve: approveAction })",
+      "  .result(resultSchema)",
+      "  .samples()",
+      "  .execute(runSecretTool);",
+    ].join("\n"),
+  );
+
+  writeFileSync(
+    clientEntryPath,
+    [
+      'import { defineToolUI } from "@sweatpan.tsx/chat";',
+      'import { secretTool } from "./secret-tool.ts";',
+      "export const ui = defineToolUI(secretTool, {});",
+      "export const contract = secretTool;",
+    ].join("\n"),
+  );
+
+  // 1. Client build: must succeed (even though server-secret.ts imports node:crypto!)
+  // and emit zero server bodies, capabilities, or Node/agent modules.
+  const clientOutDir = join(dir, "dist-client");
+  const clientResult = (await viteBuild({
+    root: acceptanceRoot,
+    logLevel: "silent",
+    plugins: [sweatpants()],
+    resolve: { conditions: ["development"] },
+    build: {
+      outDir: clientOutDir,
+      minify: false,
+      lib: {
+        entry: clientEntryPath,
+        formats: ["es"],
+        fileName: "client",
+      },
+      rollupOptions: {
+        external: ["react", "react/jsx-runtime"],
+      },
+    },
+  })) as Rollup.RollupOutput[];
+
+  const clientChunks = clientResult.flatMap((out) =>
+    out.output.filter((item): item is Rollup.OutputChunk => item.type === "chunk"),
+  );
+  const clientModuleIds = clientChunks.flatMap((chunk) => Object.keys(chunk.modules));
+  const clientCode = clientChunks.map((chunk) => chunk.code).join("\n");
+
+  expect(clientModuleIds.some((id) => id.includes("server-secret.ts"))).toBe(false);
+  expect(clientModuleIds.some((id) => id.includes("packages/v2/agent/"))).toBe(false);
+  expect(clientCode).not.toContain("SUPER_SECRET_SERVER_LOGIC");
+  expect(clientCode).not.toContain("node:crypto");
+  expect(clientCode).not.toContain("runSecretTool");
+  expect(clientCode).not.toContain("fetchAudit");
+  expect(clientCode).not.toContain("ctx.sample");
+  expect(clientCode).not.toContain("formatSecret");
+
+  // Load the real emitted client bundle and verify contract metadata & resultSchema work.
+  const clientModule = (await import(pathToFileURL(join(clientOutDir, "client.js")).href)) as {
+    contract: {
+      id: string;
+      name?: string;
+      description?: string;
+      elicits: Record<string, { id: string }>;
+      resultSchema?: { "~standard": { validate(value: unknown): unknown } };
+      body?: unknown;
+    };
+    ui: { program: string };
+  };
+  expect(clientModule.contract.id).toBe("fixture/vite/secret/1");
+  expect(clientModule.contract.name).toBe("secret_tool");
+  expect(clientModule.contract.description).toBe("Server tool with Node-only helper");
+  expect(Object.keys(clientModule.contract.elicits)).toEqual(["approve"]);
+  expect(clientModule.contract.elicits.approve?.id).toBe("fixture/vite/approve/1");
+  expect(clientModule.contract.resultSchema).toBeDefined();
+  expect("body" in clientModule.contract).toBe(false);
+  expect(clientModule.ui.program).toBe("fixture/vite/secret/1");
+
+  // 2. SSR build: must retain the full executable tool, capabilities, and server helper.
+  const serverOutDir = join(dir, "dist-server");
+  await viteBuild({
+    root: acceptanceRoot,
+    logLevel: "silent",
+    plugins: [sweatpants()],
+    resolve: { conditions: ["development"] },
+    build: {
+      ssr: toolPath,
+      outDir: serverOutDir,
+      minify: false,
+      rollupOptions: {
+        output: { format: "es", entryFileNames: "server.mjs" },
+      },
+    },
+  });
+
+  const serverModule = (await import(pathToFileURL(join(serverOutDir, "server.mjs")).href)) as {
+    secretTool: {
+      id: string;
+      body: unknown;
+      capabilities: Record<string, { id: string }>;
+      elicits: Record<string, { id: string }>;
+      resultSchema?: unknown;
+    };
+  };
+  expect(serverModule.secretTool.id).toBe("fixture/vite/secret/1");
+  expect(typeof serverModule.secretTool.body).toBe("function");
+  expect(Object.keys(serverModule.secretTool.capabilities).sort()).toEqual(["audit", "sample"]);
+  expect(Object.keys(serverModule.secretTool.elicits)).toEqual(["approve"]);
+  expect(serverModule.secretTool.resultSchema).toBeDefined();
+});
+
+it("fails fast on side-effect imports and incomplete defineTool chains in client builds", async () => {
+  const dir = makeFixtureDir("vite-strip-errors-");
+
+  const sideEffectTool = join(dir, "side-effect-tool.ts");
+  writeFileSync(join(dir, "init-db.ts"), "globalThis.__bad = true;\n");
+  writeFileSync(
+    sideEffectTool,
+    [
+      'import { z } from "zod";',
+      'import { defineTool } from "@sweatpan.ts/tools";',
+      'import "./init-db.ts";',
+      'export const tool = defineTool("fixture/bad/1").parameters(z.object({})).execute(function* () { return 1; });',
+    ].join("\n"),
+  );
+
+  await expect(
+    viteBuild({
+      root: acceptanceRoot,
+      logLevel: "silent",
+      plugins: [sweatpants()],
+      resolve: { conditions: ["development"] },
+      build: {
+        write: false,
+        lib: { entry: sideEffectTool, formats: ["es"] },
+      },
+    }),
+  ).rejects.toThrow(/side-effect import/);
+
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { defineTool } from "@sweatpan.ts/tools";',
+        'export const partial = defineTool("fixture/partial/1").parameters(z.object({}));',
+      ].join("\n"),
+      "partial.ts",
+    ),
+  ).toThrow(SweatpantsTransformError);
+
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { defineTool } from "@sweatpan.ts/tools";',
+        'export const weird = defineTool("fixture/weird/1").parameters(z.object({})).unknownStep().execute(function* () {});',
+      ].join("\n"),
+      "weird.ts",
+    ),
+  ).toThrow(/unsupported defineTool builder method/);
+});
+
+it("merges multiple .elicits() calls and supports aliased/namespace defineTool imports", () => {
+  const transformed = stripToolModule(
+    [
+      'import { z } from "zod";',
+      'import * as Tools from "@sweatpan.ts/tools";',
+      'import { defineEffect } from "@sweatpan.ts/agent";',
+      'const first = defineEffect({ key: "a/1", context: z.string(), response: z.string() });',
+      'const second = defineEffect({ key: "b/1", context: z.string(), response: z.string() });',
+      'export const merged = Tools.defineTool("fixture/merged/1")',
+      "  .parameters(z.object({}))",
+      "  .elicits({ first })",
+      "  .elicits({ second })",
+      "  .execute(function* () { return 42; });",
+    ].join("\n"),
+    "merged.ts",
+  );
+  expect(transformed).not.toBeNull();
+  expect(transformed!.code).toContain('from "@sweatpan.ts/tools/contract"');
+  expect(transformed!.code).toContain('from "@sweatpan.ts/core"');
+  expect(transformed!.code).not.toContain("@sweatpan.ts/agent");
+  expect(transformed!.code).not.toContain('from "@sweatpan.ts/tools"');
+  expect(transformed!.code).toContain("...( { first } )".replace(/\s+/g, "").slice(0, 3));
+  expect(transformed!.code).toContain("...({ first }), ...({ second })");
+});
+
+forEachRuntime((runtime) => {
+  it(`${runtime.name}: defineTool(...).result(schema) preserves body typing, host execution, and rejects duplicate .result()`, async () => {
+    const schema = z.object({ total: z.number() });
+    const base = defineTool("fixture/result-schema/1")
+      .parameters(z.object({ a: z.number(), b: z.number() }))
+      .result(schema);
+
+    expect(() => (base as unknown as { result(s: unknown): unknown }).result(schema)).toThrow(
+      /Duplicate tool result schema/,
+    );
+
+    const add = base.execute(function* ({ a, b }) {
+      return { total: a + b };
+    });
+    expect(add.resultSchema).toBe(schema);
+
+    const dbDir = mkdtempSync(join(tmpdir(), "vite-result-db-"));
+    onTestFinished(() => rmSync(dbDir, { recursive: true, force: true }));
+    const dbPath = join(dbDir, "tools.sqlite");
+    const host = createToolHost(runtime, {
+      name: "result-schema-test",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(dbPath)),
+    });
+    const step = await runtime.start(() => host.operations.invoke(add, "add-1", { a: 2, b: 3 }))
+      .result;
+    expect(step).toEqual({ done: true, state: "completed", value: { total: 5 } });
+  });
+});

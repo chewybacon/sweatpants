@@ -14,15 +14,15 @@ import {
   type ToolPart,
   type ToolUIError,
 } from "@sweatpan.tsx/chat";
-import { pickCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
+import {
+  chooseCard,
+  drawCards,
+  pickCard,
+  type PlayingCard,
+} from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
 import { CardPicker } from "../../../../../apps/yo-chat-v2/src/cards/CardPicker.tsx";
 import { cardUI } from "../../../../../apps/yo-chat-v2/src/cards/card-ui.tsx";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";
-import {
-  pickCardContract,
-  type PlayingCard,
-} from "../../../../../apps/yo-chat-v2/src/cards/contracts.ts";
-import { drawCards, chooseCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { createToolHost } from "@sweatpan.ts/tools";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -232,7 +232,7 @@ function cardPart(interactions: readonly ToolInteractionView[]): ToolPart {
   return {
     type: "tool",
     id: "call-card",
-    name: pickCardContract.name!,
+    name: pickCard.name!,
     program: pickCard.id,
     invocation: { kind: "model", callId: "call-card" },
     state: "running",
@@ -280,7 +280,7 @@ forEachRuntime((runtime) => {
       expectTypeOf(input.cards).toEqualTypeOf<PlayingCard[]>();
       return input.cards[0]!;
     };
-    void defineToolUI(pickCardContract, { interactions: { chooseCard: checkChoose } });
+    void defineToolUI(pickCard, { interactions: { chooseCard: checkChoose } });
     const tools = [cardUI];
     const question = client.interactions.getSnapshot()[0]!;
     // The application chooses where a part renders; the session owns delivery.
@@ -375,7 +375,7 @@ forEachRuntime((runtime) => {
         </div>
       );
     }
-    const wizard = defineToolUI(pickCardContract, {
+    const wizard = defineToolUI(pickCard, {
       interactions: {
         *chooseCard(input, ctx) {
           yield* ctx.ensure(() => {
@@ -427,7 +427,7 @@ forEachRuntime((runtime) => {
 
   it(`${runtime.name}: generator errors reach onError and the alert fallback`, async () => {
     const reported: ToolUIError[] = [];
-    const broken = defineToolUI(pickCardContract, {
+    const broken = defineToolUI(pickCard, {
       interactions: {
         *chooseCard(_input, _ctx) {
           throw new Error("Wizard exploded");

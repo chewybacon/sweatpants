@@ -4,7 +4,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { playTttContract, type TttBoard, type TttSeat } from "./contracts.ts";
+import { playTtt, type TttBoard, type TttSeat } from "../tools/play-ttt.ts";
 
 const styles = stylex.create({ square: { aspectRatio: "1 / 1", minWidth: 0 } });
 
@@ -59,7 +59,7 @@ function ActiveBoard({
   );
 }
 
-export const tttUI = defineToolUI(playTttContract, {
+export const tttUI = defineToolUI(playTtt, {
   copy: {
     label: "Tic-tac-toe",
     working: "Starting a game…",

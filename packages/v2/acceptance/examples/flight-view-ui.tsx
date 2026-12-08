@@ -10,10 +10,7 @@ import type {
   FlightCommand,
   FlightReceipt,
 } from "./flight-view-contract.ts";
-import {
-  chooseFlightContract as chooseFlight,
-  saveItineraryContract as saveItinerary,
-} from "./flight-tool-contracts.ts";
+import { chooseFlight, saveItinerary } from "./flight-chat.ts";
 import { flightPartLabel } from "./flight-view-presentation.ts";
 
 export const { ChatProvider, useChat } = createChatContext<

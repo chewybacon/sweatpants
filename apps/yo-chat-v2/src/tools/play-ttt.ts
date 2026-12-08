@@ -1,13 +1,19 @@
-import {
-  pickMove,
-  playTttContract,
-  tttBoard,
-  tttSeat,
-  type TttBoard,
-  type TttSeat,
-} from "../ttt/contracts.ts";
+import { z } from "zod";
+import { defineEffect } from "@sweatpan.ts/core";
+import { defineTool } from "@sweatpan.ts/tools";
 
-export { pickMove, tttBoard, tttSeat, type TttBoard, type TttSeat };
+export const tttSeat = z.enum(["X", "O"]);
+export const tttBoard = z.array(tttSeat.nullable()).length(9);
+export const tttResult = z.object({ board: tttBoard, winner: tttSeat.nullable() });
+
+export type TttSeat = z.infer<typeof tttSeat>;
+export type TttBoard = z.infer<typeof tttBoard>;
+
+export const pickMove = defineEffect({
+  key: "yo-chat/ttt/pick-move/1",
+  context: z.object({ board: tttBoard, seat: tttSeat }),
+  response: z.object({ position: z.number().int().min(0).max(8) }),
+});
 
 const lines = [
   [0, 1, 2],
@@ -20,22 +26,30 @@ const lines = [
   [2, 4, 6],
 ] as const;
 
-/** Both seats use the same UI elicitation; occupied choices leave the turn unchanged. */
-export const playTtt = playTttContract.execute(function* (_input, ctx) {
-  const board: TttBoard = Array.from({ length: 9 }, () => null);
-  let seat: TttSeat = "X";
-  while (true) {
-    const move = yield* ctx.ask.pickMove({ board: [...board], seat });
-    if (board[move.position] !== null) {
-      continue;
+/** Single-file tool definition: `@sweatpan.ts/vite` strips `.execute(...)` and `lines` in browser bundles. */
+export const playTtt = defineTool("yo-chat/ttt/play/1")
+  .named("play_ttt")
+  .description(
+    "Play a two-player game of tic-tac-toe. Both X and O choose moves on an interactive board.",
+  )
+  .parameters(z.object({}))
+  .elicits({ pickMove })
+  .result(tttResult)
+  .execute(function* (_input, ctx) {
+    const board: TttBoard = Array.from({ length: 9 }, () => null);
+    let seat: TttSeat = "X";
+    while (true) {
+      const move = yield* ctx.ask.pickMove({ board: [...board], seat });
+      if (board[move.position] !== null) {
+        continue;
+      }
+      board[move.position] = seat;
+      if (lines.some((line) => line.every((position) => board[position] === seat))) {
+        return { board, winner: seat };
+      }
+      if (board.every((square) => square !== null)) {
+        return { board, winner: null };
+      }
+      seat = seat === "X" ? "O" : "X";
     }
-    board[move.position] = seat;
-    if (lines.some((line) => line.every((position) => board[position] === seat))) {
-      return { board, winner: seat };
-    }
-    if (board.every((square) => square !== null)) {
-      return { board, winner: null };
-    }
-    seat = seat === "X" ? "O" : "X";
-  }
-});
+  });

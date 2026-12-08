@@ -4,7 +4,7 @@ import { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolBuilder, ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolBuilder, ToolBuilderWithResult, ToolDefinition } from "./contracts/authoring.ts";
 
 const authoredTools = new WeakSet<object>();
 
@@ -67,6 +67,7 @@ function builder<
   elicits: L,
   modelName?: string,
   description?: string,
+  resultSchema?: StandardSchemaV1,
 ): ToolBuilder<S, D, L> {
   return Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
@@ -82,6 +83,7 @@ function builder<
         elicits,
         modelName,
         description,
+        resultSchema,
       );
     },
     elicits<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
@@ -93,7 +95,35 @@ function builder<
       const merged = Object.freeze({ ...elicits, ...definitions });
       // Requests carry effect IDs, so each must name exactly one alias.
       assertUniqueElicitIds(merged);
-      return builder(id, schema, capabilities, merged, modelName, description);
+      return builder(id, schema, capabilities, merged, modelName, description, resultSchema);
+    },
+    result<Out extends StandardSchemaV1>(
+      nextSchema: Out,
+    ): ToolBuilderWithResult<
+      S,
+      D,
+      L,
+      StandardSchemaV1.InferInput<Out>,
+      StandardSchemaV1.InferOutput<Out>
+    > {
+      if (resultSchema !== undefined) {
+        throw new Error("Duplicate tool result schema");
+      }
+      return builder(
+        id,
+        schema,
+        capabilities,
+        elicits,
+        modelName,
+        description,
+        nextSchema,
+      ) as unknown as ToolBuilderWithResult<
+        S,
+        D,
+        L,
+        StandardSchemaV1.InferInput<Out>,
+        StandardSchemaV1.InferOutput<Out>
+      >;
     },
     samples(): ReturnType<ToolBuilder<S, D, L>["samples"]> {
       if (Object.hasOwn(capabilities, "sample")) {
@@ -106,6 +136,7 @@ function builder<
         elicits,
         modelName,
         description,
+        resultSchema,
       );
       return {
         execute(body) {
@@ -148,6 +179,7 @@ function builder<
         call: effect.call,
         capabilities,
         elicits,
+        resultSchema: resultSchema as StandardSchemaV1<unknown, R> | undefined,
         body,
       });
       authoredTools.add(tool);
