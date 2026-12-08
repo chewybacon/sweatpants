@@ -88,10 +88,24 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
                     .filter((part) => part.type === "text")
                     .map((part) => part.text)
                     .join("");
-                  return {
-                    ok: true as const,
-                    value: schema ? z.json().parse(JSON.parse(text)) : text,
-                  };
+                  if (!schema) {
+                    return { ok: true as const, value: text };
+                  }
+                  const stripped = text
+                    .trim()
+                    .replace(/^\`\`\`(?:json)?\s*/i, "")
+                    .replace(/\s*\`\`\`$/, "");
+                  try {
+                    return { ok: true as const, value: z.json().parse(JSON.parse(stripped)) };
+                  } catch (error) {
+                    return {
+                      ok: false as const,
+                      error: {
+                        code: "invalid-json",
+                        message: error instanceof Error ? error.message : String(error),
+                      },
+                    };
+                  }
                 });
                 for (const installer of installers) {
                   yield* installer({ effects });

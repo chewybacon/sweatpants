@@ -154,7 +154,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
         if (!state) {
           yield* host.resolve(exposure.tool, execution, {
             mode: "create-only",
-            input: { value: args },
+            input: args,
           });
         } else {
           // Acceptance validates each exact pending target, grant and authored reply schema.
@@ -181,7 +181,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       // Object results also travel as structured content for clients of either era.
       const structured = value !== null && typeof value === "object" && !Array.isArray(value);
       return {
-        content: [{ type: "text", text: JSON.stringify(value) }],
+        content: [{ type: "text", text: JSON.stringify(value) ?? "null" }],
         structuredContent: structured ? value : undefined,
         _meta: meta,
       };

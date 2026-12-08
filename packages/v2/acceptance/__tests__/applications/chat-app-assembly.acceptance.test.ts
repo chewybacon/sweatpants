@@ -3,6 +3,8 @@ import { DEFAULT_CHAT_ERROR_MESSAGE } from "@sweatpan.ts/agent/internal";
 import { z } from "zod";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import { singleSampleStream, type ChatCommand, type ChatRunEvent } from "@sweatpan.ts/chat";
+import type { ModelResponse } from "@sweatpan.ts/providers";
+import { toolSample } from "@sweatpan.ts/tools/internal";
 import { chatCommand, chatQuestionView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
 import { defaultHttpChatEnvironment } from "@sweatpan.ts/chat-client";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
@@ -275,6 +277,123 @@ forEachRuntime((runtime) => {
       { type: "text", text: "Grandchild approved!" },
     ]);
     expect(samples).toBe(2);
+  });
+
+  it(`${runtime.name}: createChatApp structured .samples() strips markdown JSON fences and returns invalid JSON as data`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), "chat-app-sample-json-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const scoreTool = defineTool("fixture/score-tool/1")
+      .named("score_tool")
+      .parameters(z.object({ bad: z.boolean() }))
+      .samples()
+      .execute(function* (input, ctx) {
+        if (input.bad) {
+          const raw = yield* toolSample.call({
+            prompt: "bad json",
+            schema: { type: "object" },
+          });
+          return raw.ok ? { parsed: true } : { parsed: false, error: raw.error };
+        }
+        const parsed = yield* ctx.sample({
+          prompt: "good fenced json",
+          schema: z.object({ score: z.number() }),
+        });
+        return { parsed: true, score: parsed.score };
+      });
+    const app = createChatApp(runtime, {
+      id: "acceptance/sample-json/1",
+      system: "Score.",
+      tools: [scoreTool],
+      *openStore() {
+        const db = new DatabaseSync(join(directory, "chat.sqlite"));
+        yield* runtime.composition.ensure(function* () {
+          db.close();
+        });
+        return createSqliteConversationStore({
+          connection: createNodeSqliteConnection(db),
+          serializer: v8Serializer,
+        });
+      },
+      *sampling() {
+        return {
+          stream(request) {
+            return singleSampleStream(function* () {
+              const nested = request.tools.length === 0;
+              const lastTool = [...request.history].reverse().find((m) => m.role === "tool");
+              const lastUser = [...request.history].reverse().find((m) => m.role === "user");
+              const content: ModelResponse["message"]["content"] = nested
+                ? [
+                    {
+                      type: "text",
+                      text: String(lastUser?.content).includes("bad json")
+                        ? "not valid json at all"
+                        : '```json\n{"score": 99}\n```',
+                    },
+                  ]
+                : lastTool
+                  ? [{ type: "text", text: String(lastTool.content) }]
+                  : [
+                      {
+                        type: "tool-call",
+                        toolCall: {
+                          id: `call-${request.history.length}`,
+                          name: "score_tool",
+                          input: { bad: String(lastUser?.content) === "bad" },
+                          thoughtSignature: null,
+                        },
+                      },
+                    ];
+              return {
+                ok: true as const,
+                value: {
+                  model: { id: "scripted", api: "scripted", provider: "scripted" },
+                  response: {
+                    message: { role: "assistant" as const, content },
+                    source: null,
+                    usage: null,
+                    stopReason: null,
+                    responseId: `resp-${crypto.randomUUID()}`,
+                    errorMessage: null,
+                  },
+                },
+              };
+            });
+          },
+        };
+      },
+    });
+    const okView = await runtime.start(() =>
+      app
+        .createRun("t1", {
+          type: "message",
+          command: crypto.randomUUID(),
+          after: null,
+          prompt: "good",
+        })
+        .run(),
+    ).result;
+    expect(okView.turns[0]?.status).toBe("completed");
+    expect(okView.turns[0]?.messages.at(-1)?.parts).toEqual([
+      { type: "text", text: JSON.stringify({ parsed: true, score: 99 }) },
+    ]);
+
+    const badView = await runtime.start(() =>
+      app
+        .createRun("t2", {
+          type: "message",
+          command: crypto.randomUUID(),
+          after: null,
+          prompt: "bad",
+        })
+        .run(),
+    ).result;
+    expect(badView.turns[0]?.status).toBe("completed");
+    const badText = badView.turns[0]?.messages.at(-1)?.parts[0];
+    expect(badText).toMatchObject({ type: "text" });
+    expect(JSON.parse((badText as { text: string }).text)).toMatchObject({
+      parsed: false,
+      error: { code: "invalid-json" },
+    });
   });
 });
 

@@ -22,7 +22,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       runtime.start(function* () {
         yield* host.operations.resolve(playTtt, "game", {
           mode: "resume-only",
-          input: { value: {} },
+          input: {},
         });
       }).result,
     ).rejects.toMatchObject({ code: "MISSING" });
@@ -34,14 +34,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     ).rejects.toMatchObject({ code: "MISSING" });
     // Normal resolution creates and allows idempotent resume.
     await runtime.start(function* () {
-      yield* host.operations.resolve(playTtt, "game", { input: { value: {} } });
+      yield* host.operations.resolve(playTtt, "game", { input: {} });
       yield* host.operations.resolve(playTtt, "game");
     }).result;
     await expect(
       runtime.start(function* () {
         yield* host.operations.resolve(playTtt, "game", {
           mode: "create-only",
-          input: { value: {} },
+          input: {},
         });
       }).result,
     ).rejects.toMatchObject({ code: "EXISTS" });

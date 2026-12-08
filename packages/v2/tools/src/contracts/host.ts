@@ -139,10 +139,7 @@ export type InvocationAdmissionMode = RootAdmissionRequest["mode"];
 
 export type InvocationResolutionCode = RootAdmissionCode;
 
-export interface InvocationResolveOptions<I> {
-  readonly input?: { readonly value: I };
-  readonly mode?: InvocationAdmissionMode;
-}
+export type InvocationResolveOptions<I> = InvocationDriveOptions<I>;
 
 /** One command-scoped store binding for a root execution. */
 export interface ToolStore<Y> {

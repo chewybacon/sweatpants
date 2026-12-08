@@ -603,5 +603,27 @@ forEachRuntime((runtime) => {
       state: "completed",
       value: { status: "ok", bytes: [4, 5], summary: "gen-summary", score: 7 },
     });
+
+    // 3. Tools returning void/undefined emit valid string MCP TextContent ("null")
+    const ping = defineTool("fixture/void-ping/1")
+      .named("void_ping")
+      .parameters(z.object({}))
+      .execute(function* () {});
+    const voidApp = createMcpApp(
+      { runtime, host },
+      {
+        name: "void-mcp",
+        version: "1",
+        secret: "mcp-void-acceptance-request-state-key",
+        tools: [ping],
+      },
+    );
+    onTestFinished(() => voidApp.close());
+    const voidClient = connect(() => voidApp, { autoFulfill: true });
+    await voidClient.client.connect(voidClient.transport);
+    onTestFinished(() => voidClient.client.close());
+    const voidResult = await voidClient.client.callTool({ name: "void_ping", arguments: {} });
+    expect(voidResult.isError).toBeFalsy();
+    expect(voidResult.content).toEqual([{ type: "text", text: "null" }]);
   });
 });
