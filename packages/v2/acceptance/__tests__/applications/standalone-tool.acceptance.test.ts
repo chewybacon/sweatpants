@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { createToolHost } from "@sweatpan.ts/tools";
+import {
+  InvocationError,
+  createToolHost,
+  defineTool,
+  type InvocationErrorCode,
+  type InvocationErrorKind,
+} from "@sweatpan.ts/tools";
 import { defineToolContract, projectToolContract } from "@sweatpan.ts/tools/internal";
 import { definePlugin } from "@sweatpan.tsx/chat";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
@@ -13,7 +19,246 @@ import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/sta
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
+const pickOption = defineEffect({
+  key: "standalone/child/pick/1",
+  context: z.object({ options: z.array(z.string()) }),
+  response: z.string(),
+});
+const chooseChild = defineTool("standalone/child/1")
+  .parameters(z.object({ topic: z.string() }))
+  .elicits({ pick: pickOption })
+  .execute(function* ({ topic }, ctx) {
+    const picked = yield* ctx.elicit("pick", { options: [`${topic}-a`, `${topic}-b`] });
+    if (!picked.ok) {
+      throw new Error("Pick declined");
+    }
+    return picked.value;
+  });
+const chooseParent = defineTool("standalone/parent/1")
+  .parameters(z.object({ topic: z.string() }))
+  .capabilities({ choose: chooseChild })
+  .execute(function* (input, ctx) {
+    const picked = yield* ctx.call.choose(input);
+    return { picked };
+  });
+const confirmRoot = defineTool("standalone/confirm/1")
+  .parameters(z.object({ label: z.string() }))
+  .elicits({
+    confirm: defineEffect({
+      key: "standalone/confirm/answer/1",
+      context: z.string(),
+      response: z.boolean(),
+    }),
+  })
+  .execute(function* ({ label }, ctx) {
+    const confirmed = yield* ctx.elicit("confirm", label);
+    return { confirmed: confirmed.ok && confirmed.value };
+  });
+
+function httpContext(method: string, execution: string, body?: unknown) {
+  return {
+    params: { execution },
+    request: new Request(`http://localhost/tools/${execution}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  };
+}
+
+it("InvocationError kinds classify every code once for transport mapping", () => {
+  const expected: Record<InvocationErrorCode, InvocationErrorKind> = {
+    MISSING: "not-found",
+    EXISTS: "conflict",
+    PROGRAM_MISMATCH: "conflict",
+    INPUT_CONFLICT: "conflict",
+    REPLY_CONFLICT: "conflict",
+    INPUT_REQUIRED: "invalid",
+    INPUT_INVALID: "invalid",
+    REPLY_INVALID: "invalid",
+    GRANT_UNKNOWN: "stale",
+    GRANT_REVOKED: "stale",
+    TARGET_OUTSIDE_TREE: "forbidden",
+    CONCURRENT_STEP: "usage",
+    DRIVER_CLOSED: "usage",
+  };
+  for (const [code, kind] of Object.entries(expected) as [
+    InvocationErrorCode,
+    InvocationErrorKind,
+  ][]) {
+    const error = new InvocationError(code, { target: { execution: "e", program: "p" } });
+    expect(error).toMatchObject({ code, kind, target: { execution: "e", program: "p" } });
+  }
+  expectTypeOf<InvocationError["kind"]>().toEqualTypeOf<InvocationErrorKind>();
+});
+
 forEachRuntime((runtime) => {
+  it(`${runtime.name}: standalone HTTP surfaces composed child waits and accepts targeted child replies`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), "standalone-child-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const path = join(directory, "tools.sqlite");
+    let configurations = 0;
+    const host = createToolHost(runtime, {
+      name: "standalone-child",
+      storage: sqliteToolStorage(runtime, () => new DatabaseSync(path)),
+      *configure() {
+        configurations++;
+      },
+    });
+    const handlers = createStandaloneHandlers(runtime, host, chooseParent);
+    const execution = "parent-1";
+
+    const started = await handlers.POST(httpContext("POST", execution, { input: { topic: "x" } }));
+    expect(started.status).toBe(200);
+    const waiting = await started.json();
+    expect(waiting).toMatchObject({
+      version: "tool-http/2",
+      execution,
+      program: chooseParent.id,
+      status: "waiting",
+      questions: [],
+      waiting: [
+        {
+          target: { program: chooseChild.id },
+          effect: pickOption.id,
+          input: { options: ["x-a", "x-b"] },
+        },
+      ],
+    });
+    expect(waiting.waiting).toHaveLength(1);
+    const [wait] = waiting.waiting;
+    expect(wait.target.execution).not.toBe(execution);
+    const before = configurations;
+    expect(await (await handlers.GET(httpContext("GET", execution))).json()).toEqual(waiting);
+    expect(configurations).toBe(before);
+
+    // A child reply validates against the child's declaration and names the child target.
+    const invalid = await handlers.PUT(
+      httpContext("PUT", execution, {
+        target: wait.target,
+        grant: wait.grant,
+        outcome: { ok: true, value: 42 },
+      }),
+    );
+    expect(invalid.status).toBe(422);
+    expect(await invalid.json()).toMatchObject({ error: "REPLY_INVALID", target: wait.target });
+
+    // Another invocation cannot answer this tree's child wait.
+    await handlers.POST(httpContext("POST", "parent-2", { input: { topic: "y" } }));
+    const outside = await handlers.PUT(
+      httpContext("PUT", "parent-2", {
+        target: wait.target,
+        grant: wait.grant,
+        outcome: { ok: true, value: "x-b" },
+      }),
+    );
+    expect(outside.status).toBe(403);
+    expect(await outside.json()).toMatchObject({
+      error: "TARGET_OUTSIDE_TREE",
+      target: wait.target,
+    });
+    expect(await (await handlers.GET(httpContext("GET", execution))).json()).toEqual(waiting);
+
+    const answered = await handlers.PUT(
+      httpContext("PUT", execution, {
+        target: wait.target,
+        grant: wait.grant,
+        outcome: { ok: true, value: "x-b" },
+      }),
+    );
+    expect(answered.status).toBe(200);
+    const receipt = await answered.json();
+    expect(receipt).toMatchObject({
+      duplicate: false,
+      view: { status: "completed", value: { picked: "x-b" } },
+    });
+    expect(await (await handlers.GET(httpContext("GET", execution))).json()).toEqual(receipt.view);
+
+    const conflict = await handlers.PUT(
+      httpContext("PUT", execution, {
+        target: wait.target,
+        grant: wait.grant,
+        outcome: { ok: true, value: "x-a" },
+      }),
+    );
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ error: "REPLY_CONFLICT", target: wait.target });
+  });
+
+  it(`${runtime.name}: standalone HTTP maps invocation error kinds to statuses instead of 500`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), "standalone-errors-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const path = join(directory, "tools.sqlite");
+    const storage = sqliteToolStorage(runtime, () => new DatabaseSync(path));
+    const host = createToolHost(runtime, { name: "standalone-errors", storage });
+    const handlers = createStandaloneHandlers(runtime, host, confirmRoot);
+    const target = (execution: string) => ({ execution, program: confirmRoot.id });
+
+    const rejected = await handlers.POST(httpContext("POST", "bad-input", { input: { label: 7 } }));
+    expect(rejected.status).toBe(422);
+    expect(await rejected.json()).toMatchObject({
+      error: "INPUT_INVALID",
+      target: target("bad-input"),
+    });
+    expect((await handlers.GET(httpContext("GET", "bad-input"))).status).toBe(404);
+
+    const first = await (
+      await handlers.POST(httpContext("POST", "first", { input: { label: "ship" } }))
+    ).json();
+    expect(first).toMatchObject({
+      status: "waiting",
+      waiting: [{ target: target("first"), input: "ship" }],
+    });
+    const second = await (
+      await handlers.POST(httpContext("POST", "second", { input: { label: "hold" } }))
+    ).json();
+
+    // A grant from another execution is unknown authority for this one.
+    const unknown = await handlers.PUT(
+      httpContext("PUT", "first", {
+        grant: second.waiting[0].grant,
+        outcome: { ok: true, value: true },
+      }),
+    );
+    expect(unknown.status).toBe(409);
+    expect(await unknown.json()).toMatchObject({
+      error: "GRANT_UNKNOWN",
+      message: expect.stringContaining("interaction grant"),
+      target: target("first"),
+    });
+
+    // Withdrawn authority is stale: the client should re-read, not see a server failure.
+    await runtime.start(function* () {
+      const store = yield* storage.acquire("second", confirmRoot.id);
+      yield* store.open().interactions.invalidate(second.waiting[0].grant, "withdrawn");
+    }).result;
+    const revoked = await handlers.PUT(
+      httpContext("PUT", "second", {
+        grant: second.waiting[0].grant,
+        outcome: { ok: true, value: true },
+      }),
+    );
+    expect(revoked.status).toBe(409);
+    expect(await revoked.json()).toMatchObject({
+      error: "GRANT_REVOKED",
+      target: target("second"),
+    });
+
+    // Local programming errors keep the Start error boundary (500), not a wire status.
+    const failing = createToolHost(runtime, {
+      name: "standalone-usage",
+      storage: {
+        matches: storage.matches,
+        *acquire() {
+          throw new InvocationError("DRIVER_CLOSED");
+        },
+      },
+    });
+    await expect(
+      createStandaloneHandlers(runtime, failing, confirmRoot).GET(httpContext("GET", "first")),
+    ).rejects.toMatchObject({ code: "DRIVER_CLOSED", kind: "usage" });
+  });
+
   it(`${runtime.name}: standalone example client retains exact answers across sequential transformed interactions`, async () => {
     const amount = defineEffect({
       key: "client/amount/1",

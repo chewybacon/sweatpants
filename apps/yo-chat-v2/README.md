@@ -179,10 +179,13 @@ Use one caller-generated UUID for an invocation at `/api/cards/<execution>`:
 
 - `POST`: submit `{ "input": {} }` to admit and advance to the card question. Reusing the ID resumes the same invocation.
 - `GET`: read the retained view without advancing. An unadmitted ID returns 404.
-- `PUT`: submit `{ "grant": { "requestId": "…", "resolutionId": "…" }, "outcome": { "ok": true, "value": { "rank": "Q", "suit": "hearts", "display": "Q♥" } } }` using `question.grant` and an offered card object from the waiting view. It returns an acceptance receipt, duplicate flag and completed view.
+- `PUT`: submit `{ "grant": { "requestId": "…", "resolutionId": "…" }, "outcome": { "ok": true, "value": { "rank": "Q", "suit": "hearts", "display": "Q♥" } } }` using a `grant` from the waiting view's `waiting` list and an offered card object. Add that wait's `target` to answer an owned child wait. It returns an acceptance receipt, duplicate flag and completed view.
 
 Identical answer retries recover the receipt. Wrong grants and conflicting answers reject;
-they do not select a new card. Malformed command envelopes return 400 and foreign-origin writes return 403. Domain validation and journal/runtime failures propagate through Start’s error boundary. A failed or lost
+they do not select a new card. Malformed command envelopes return 400 and foreign-origin writes return 403.
+Invocation failures return `{ error, message, target }` with a status chosen from `InvocationError.kind`:
+404 not found, 409 conflicting, unknown or revoked grants, 422 invalid input or answers and 403 targets
+outside the invocation tree. Other journal/runtime failures propagate through Start’s error boundary. A failed or lost
 response does not prove that nothing was committed: reread or retry the identical command.
 Acceptance and advancement are separate durable steps; POST or an identical PUT can finish
 advancement after interruption. GET never does that work automatically.
@@ -212,7 +215,8 @@ composes `createChatClient` observation with explicit HTTP, identity, retention 
 policy; the component owns presentation.
 The authored declaration currently enters the browser bundle. Contract projection is
 not code splitting. This example's JSON adapter requires JSON-compatible inputs,
-answers and results, and exposes only the direct root question, not a chat tree.
+answers and results. The view lists child waits with their targets, but this client presents
+only the direct root question, not a chat tree.
 
 This increment uses the `yo-chat:pick-card:v3` sessionStorage key and raw execution
 IDs in SQLite. The previous card-specific demo used a different
@@ -221,14 +225,15 @@ key and journal prefix; those local demo interactions are not migrated.
 ### Composition boundaries in the standalone example
 
 - `standalone/server.ts` takes a configured host and a tool. It publishes the host's
-  detached `read` snapshot, including its declared question records; it opens no
-  journal and scans no history itself.
+  detached `read` snapshot, including the root's declared question records, plus
+  pending waits from `interactions` across the owned tree; it opens no journal and
+  scans no history itself.
 - `standalone/client.ts` uses `createChatClient` for observation and command forwarding.
   It explicitly reads after confirmed commands. Saved execution IDs, exact pending
   answers, abort signals and retry controls are this example's policy.
-- `standalone/protocol.ts` and `contracts.ts` define local JSON validation. The existing
-  wire/storage version strings are retained for local saved interactions; they are
-  not framework exports or a supported general-purpose tool protocol.
+- `standalone/protocol.ts` and `contracts.ts` define local JSON validation for the
+  `tool-http/2` wire view. The local storage version string is retained for saved
+  interactions; neither is a framework export or a supported general-purpose tool protocol.
 - `standalone/use-standalone-tool.ts` owns one local client per mount. Shared React UI
   registration (`definePlugin`, `ToolUIProvider`, `ToolOutlet`, `ToolQuestion`, `ToolResult`) remains independent of
   that ownership choice and also works in the conversation example.

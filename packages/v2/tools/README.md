@@ -111,7 +111,7 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 - `respond(tool, execution, { target?, grant, outcome })` validates against the declared elicit schema and commits acceptance without advancing; omit `target` for root waits.
 - `read(tool, execution)` returns a detached `ToolHostSnapshot` (or `undefined` if never created) without acquiring a Guest or running `configure`.
 - `interactions(tool, execution)` discovers pending waits across the root and owned child tree.
-- `installAdmissionMode(host, "create-only" | "resume-only")` sets scoped creation policy; operational failures throw `InvocationError` with a stable `.code`.
+- `installAdmissionMode(host, "create-only" | "resume-only")` sets scoped creation policy; operational failures throw `InvocationError` with a stable `.code` and a transport-neutral `.kind` (`not-found`, `conflict`, `stale`, `invalid`, `forbidden`, or `usage` for local programming errors that should not reach a wire response).
 
 ### Key guarantees
 

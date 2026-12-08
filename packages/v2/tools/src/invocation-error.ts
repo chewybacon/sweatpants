@@ -32,9 +32,39 @@ const messages: Record<InvocationErrorCode, string> = {
     "Use the driver inside its live owner scope, or acquire a new driver with drive().",
 };
 
+/** Transport-neutral failure class. Adapters map kinds to their own wire statuses.
+ * `usage` marks local programming errors that should never become a wire response. */
+export type InvocationErrorKind =
+  | "not-found"
+  | "conflict"
+  | "stale"
+  | "invalid"
+  | "forbidden"
+  | "usage";
+
+const kinds: Record<InvocationErrorCode, InvocationErrorKind> = {
+  MISSING: "not-found",
+  EXISTS: "conflict",
+  PROGRAM_MISMATCH: "conflict",
+  INPUT_CONFLICT: "conflict",
+  REPLY_CONFLICT: "conflict",
+  INPUT_REQUIRED: "invalid",
+  INPUT_INVALID: "invalid",
+  REPLY_INVALID: "invalid",
+  GRANT_UNKNOWN: "stale",
+  // Re-read, then answer the current wait.
+  GRANT_REVOKED: "stale",
+  TARGET_OUTSIDE_TREE: "forbidden",
+  CONCURRENT_STEP: "usage",
+  DRIVER_CLOSED: "usage",
+};
+
 /** Stable local invocation failure. Execution and settlement errors pass through unchanged. */
 export class InvocationError extends Error {
   readonly code: InvocationErrorCode;
+
+  /** Derived from `code`; classify once here, map per transport. */
+  readonly kind: InvocationErrorKind;
 
   readonly target?: InvocationTarget;
 
@@ -52,5 +82,6 @@ export class InvocationError extends Error {
     }
     this.name = "InvocationError";
     this.code = code;
+    this.kind = kinds[code];
   }
 }

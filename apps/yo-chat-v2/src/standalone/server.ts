@@ -1,12 +1,30 @@
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { Api } from "@standard-durability/core";
-import type { InvocationProgram, ToolHostMethods, ToolInput, ToolResult } from "@sweatpan.ts/tools";
-import type { StandaloneHttpContext, StandaloneView } from "./contracts.ts";
+import {
+  InvocationError,
+  type InvocationErrorKind,
+  type InvocationProgram,
+  type ToolHostMethods,
+  type ToolInput,
+  type ToolResult,
+} from "@sweatpan.ts/tools";
+import type { StandaloneHttpContext, StandaloneView, StandaloneWait } from "./contracts.ts";
 import { parseStandaloneAnswer } from "./protocol.ts";
+
+/** This example's HTTP statuses for wire-facing invocation failures. `usage` errors are
+ * local programming errors and stay on the 500 path. */
+const statuses = {
+  "not-found": 404,
+  conflict: 409,
+  stale: 409,
+  invalid: 422,
+  forbidden: 403,
+} as const satisfies Record<Exclude<InvocationErrorKind, "usage">, number>;
 
 /** Standalone example policy over a configured tool host. The outer route owns
  * authentication. Scoped native interruption is not durable cancellation.
- * POST admits {input}; PUT accepts {grant,outcome} then advances; GET never advances. */
+ * POST admits {input}; PUT accepts {target?,grant,outcome} then advances; GET never advances.
+ * Waiting views list registered waits across the owned tree, each with its reply target. */
 export function createStandaloneHandlers<T extends InvocationProgram, Y>(
   runtime: Runtime<Y>,
   host: Api<ToolHostMethods<Y>, Y>,
@@ -43,51 +61,60 @@ export function createStandaloneHandlers<T extends InvocationProgram, Y>(
         return Response.json({ error: "invalid-command" }, { status: 400 });
       }
     }
-    const value = await runtime.start(() =>
-      runtime.withSignal(request.signal, function* () {
-        let accepted: { receipt: string; duplicate: boolean } | undefined;
-        if (method === "POST") {
-          yield* tools.invoke(tool, execution, input!);
-        }
-        if (method === "PUT") {
-          const result = yield* tools.respond(tool, execution, {
-            grant: answer!.grant,
-            outcome: answer!.outcome,
-          });
-          accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
-          yield* tools.run(tool, execution);
-        }
-        const snapshot = yield* tools.read(tool, execution);
-        if (!snapshot) {
-          return undefined;
-        }
-        const base = {
-          version: "tool-http/1" as const,
-          execution,
-          program: snapshot.program,
-          questions: snapshot.interactionHistory,
-        };
-        let view: StandaloneView<ToolResult<T>>;
-        if (snapshot.status === "completed") {
-          view = { ...base, status: "completed", value: snapshot.value };
-        } else if (snapshot.status === "cancelled") {
-          view = { ...base, status: "cancelled", reason: snapshot.reason };
-        } else if (snapshot.pending && snapshot.interaction?.state === "waiting") {
-          view = {
-            ...base,
-            status: "waiting",
-            question: {
-              effect: snapshot.pending.request.effect,
-              input: snapshot.pending.request.input,
-              grant: snapshot.interaction.grant,
-            },
+    let value: unknown;
+    try {
+      value = await runtime.start(() =>
+        runtime.withSignal(request.signal, function* () {
+          let accepted: { receipt: string; duplicate: boolean } | undefined;
+          if (method === "POST") {
+            yield* tools.invoke(tool, execution, input!);
+          }
+          if (method === "PUT") {
+            const result = yield* tools.respond(tool, execution, answer!);
+            accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
+            yield* tools.run(tool, execution);
+          }
+          const snapshot = yield* tools.read(tool, execution);
+          if (!snapshot) {
+            return undefined;
+          }
+          const base = {
+            version: "tool-http/2" as const,
+            execution,
+            program: snapshot.program,
+            questions: snapshot.interactionHistory,
           };
-        } else {
-          view = { ...base, status: "running" };
-        }
-        return accepted ? { ...accepted, view } : view;
-      }),
-    ).result;
+          let view: StandaloneView<ToolResult<T>>;
+          if (snapshot.status === "completed") {
+            view = { ...base, status: "completed", value: snapshot.value };
+          } else if (snapshot.status === "cancelled") {
+            view = { ...base, status: "cancelled", reason: snapshot.reason };
+          } else {
+            const interactions = yield* tools.interactions(tool, execution);
+            const waiting = interactions.map(
+              (interaction): StandaloneWait => ({
+                target: interaction.target,
+                effect: interaction.request.effect,
+                input: interaction.request.input,
+                grant: interaction.grant,
+              }),
+            );
+            view = waiting.length
+              ? { ...base, status: "waiting", waiting }
+              : { ...base, status: "running" };
+          }
+          return accepted ? { ...accepted, view } : view;
+        }),
+      ).result;
+    } catch (error) {
+      if (error instanceof InvocationError && error.kind !== "usage") {
+        return Response.json(
+          { error: error.code, message: error.message, target: error.target },
+          { status: statuses[error.kind] },
+        );
+      }
+      throw error;
+    }
     return value === undefined
       ? Response.json({ error: "not-found" }, { status: 404 })
       : Response.json(value, { headers: { "Cache-Control": "no-store" } });

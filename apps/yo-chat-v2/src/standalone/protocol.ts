@@ -1,5 +1,5 @@
 import type { ToolInteractionRecord } from "@sweatpan.ts/tools";
-import type { StandaloneAnswer, StandaloneView } from "./contracts.ts";
+import type { StandaloneAnswer, StandaloneView, StandaloneWait } from "./contracts.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -17,26 +17,34 @@ function grant(value: unknown) {
   const data = object(value);
   return { requestId: string(data.requestId), resolutionId: string(data.resolutionId) };
 }
+function target(value: unknown) {
+  const data = object(value);
+  return { execution: string(data.execution), program: string(data.program) };
+}
 /** Decode the transport envelope only. Original effect schemas validate domain answers. */
 export function parseStandaloneAnswer(value: unknown): StandaloneAnswer {
   const data = object(value);
-  const outcome = object(data.outcome);
-  if (outcome.ok === true && Object.hasOwn(outcome, "value")) {
-    return { grant: grant(data.grant), outcome: { ok: true, value: outcome.value } };
+  const answer = { grant: grant(data.grant), outcome: answerOutcome(data.outcome) };
+  return data.target === undefined ? answer : { ...answer, target: target(data.target) };
+}
+function answerOutcome(value: unknown): StandaloneAnswer["outcome"] {
+  const data = object(value);
+  if (data.ok === true && Object.hasOwn(data, "value")) {
+    return { ok: true, value: data.value };
   }
-  if (outcome.ok === false && Object.hasOwn(outcome, "error")) {
-    return { grant: grant(data.grant), outcome: { ok: false, error: outcome.error } };
+  if (data.ok === false && Object.hasOwn(data, "error")) {
+    return { ok: false, error: data.error };
   }
   throw new Error("Invalid tool HTTP outcome");
 }
 /** Decode detached JSON state; result payloads remain unknown until the consumer's contract. */
 export function parseStandaloneView(value: unknown): StandaloneView {
   const data = object(value);
-  if (data.version !== "tool-http/1") {
+  if (data.version !== "tool-http/2") {
     throw new Error("Unsupported tool HTTP version");
   }
   const base = {
-    version: "tool-http/1" as const,
+    version: "tool-http/2" as const,
     execution: string(data.execution),
     program: string(data.program),
     questions: questions(data.questions),
@@ -45,19 +53,10 @@ export function parseStandaloneView(value: unknown): StandaloneView {
     case "running":
       return { ...base, status: "running" };
     case "waiting": {
-      const question = object(data.question);
-      if (!Object.hasOwn(question, "input")) {
-        throw new Error("Missing tool question input");
+      if (!Array.isArray(data.waiting) || !data.waiting.length) {
+        throw new Error("Missing tool waits");
       }
-      return {
-        ...base,
-        status: "waiting",
-        question: {
-          effect: string(question.effect),
-          input: question.input,
-          grant: grant(question.grant),
-        },
-      };
+      return { ...base, status: "waiting", waiting: data.waiting.map(wait) };
     }
     case "completed": {
       if (!Object.hasOwn(data, "value")) {
@@ -74,6 +73,19 @@ export function parseStandaloneView(value: unknown): StandaloneView {
     default:
       throw new Error("Invalid tool HTTP state");
   }
+}
+
+function wait(value: unknown): StandaloneWait {
+  const data = object(value);
+  if (!Object.hasOwn(data, "input")) {
+    throw new Error("Missing tool question input");
+  }
+  return {
+    target: target(data.target),
+    effect: string(data.effect),
+    input: data.input,
+    grant: grant(data.grant),
+  };
 }
 
 function questions(value: unknown): readonly ToolInteractionRecord[] {

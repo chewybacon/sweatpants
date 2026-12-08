@@ -116,6 +116,11 @@ forEachRuntime((runtime) => {
       expect(starts).toHaveLength(1);
       expect(answers).toHaveLength(lost === "none" ? 1 : 2);
       expect(answers.every((answer) => answer.execution === starts[0])).toBe(true);
+      // tool-http/2 answers carry the exact root wait target alongside its grant.
+      expect(answers[0]!.body).toMatchObject({
+        target: { execution: starts[0], program: pickCard.id },
+        outcome: { ok: true, value: { display: "Q♥" } },
+      });
       if (lost !== "none") {
         expect(answers[1]).toEqual(answers[0]);
       }
