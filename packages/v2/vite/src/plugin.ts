@@ -8,6 +8,9 @@ const SCRIPT_RE = /\.[cm]?[jt]sx?(?:\?.*)?$/;
  * Vite plugin that strips server execution bodies, capabilities, sampling
  * declarations, and server-only helpers/imports from single-file `defineTool(...)`
  * modules in browser builds, while leaving SSR and server builds untouched.
+ *
+ * Also strips published packages under `node_modules` that ship single-file
+ * `defineTool(...)` modules; files without `defineTool` bail out before parsing.
  */
 export function sweatpants(options?: SweatpantsViteOptions): Plugin {
   return {
@@ -17,7 +20,7 @@ export function sweatpants(options?: SweatpantsViteOptions): Plugin {
       if (this.environment.config.consumer !== "client") {
         return null;
       }
-      if (id.startsWith("\0") || id.includes("/node_modules/") || !SCRIPT_RE.test(id)) {
+      if (id.startsWith("\0") || !SCRIPT_RE.test(id) || !code.includes("defineTool")) {
         return null;
       }
       try {

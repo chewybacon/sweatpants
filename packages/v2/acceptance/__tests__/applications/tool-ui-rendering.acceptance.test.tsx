@@ -424,6 +424,19 @@ it("renders synchronous results on the first render and passes null result slots
   } finally {
     tree.unmount();
   }
+
+  // Invalid completed results surface the invalid-result fallback even when no `result` renderer is registered.
+  const noResultStrict = defineToolUI(contract, {});
+  const invalidNoRenderer = render(
+    <ToolView part={completed({ label: 123 })} tools={[noResultStrict]} />,
+  );
+  try {
+    expect(invalidNoRenderer.getByRole("alert").textContent).toBe(
+      "Invalid result for acceptance/tool-ui/1",
+    );
+  } finally {
+    invalidNoRenderer.unmount();
+  }
 });
 
 it("renders summaries for in-flight replies whose response schema validates asynchronously", async () => {

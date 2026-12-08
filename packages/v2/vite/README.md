@@ -22,6 +22,9 @@ export default defineConfig({
 
 ## Safety Invariants
 
-- **Static `defineTool(...)` chains:** Every `defineTool(...)` call in a client-imported module must form a static chain ending in `.execute(...)`. Incomplete or dynamic chains fail the client build rather than risking leaked server code.
+- **Static `defineTool(...)` chains:** Every `defineTool(...)` import in a client-imported module must be called directly in a static chain ending in `.execute(...)`. Incomplete chains, dynamic aliases (`const dt = defineTool`), or parse errors in tool modules fail the client build rather than shipping server code.
+- **Fail-closed post-condition:** After stripping, if any runtime import from `@sweatpan.ts/tools`, `@sweatpan.ts/agent`, `node:*`, or server runtime packages remains referenced (for example an exported `implementTool(...)` in the same file), the client build fails with a clear error.
 - **No bare side-effect imports:** Client-imported tool modules may not contain bare side-effect imports (`import "./server-init.ts"`).
+- **Published tool packages supported:** Stripping also runs on single-file `defineTool(...)` modules inside `node_modules` (non-tool modules bail out before parsing).
+- **Client-stable fields:** After stripping, client bundles retain `id`, `name`, `description`, `context`, `elicits`, and `resultSchema`; `body` is removed and `capabilities` is empty.
 - **Browser-safe rewrites:** `defineEffect` and `reject` imported from `@sweatpan.ts/agent` or `@sweatpan.ts/tools` are rewritten to `@sweatpan.ts/core`; `defineTool(...)` chains are rewritten to `defineToolContract(...)` from `@sweatpan.ts/tools/contract`, keeping server execution packages out of client bundles.

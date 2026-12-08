@@ -125,11 +125,11 @@ function ToolNode({
         }),
   );
   let result: ReactNode = null;
-  if (completed && internals?.result) {
-    if (validation.status === "valid") {
-      result = createElement(internals.result, { value: validation.value, part: completed });
-    } else if (validation.status === "invalid") {
+  if (completed && internals) {
+    if (validation.status === "invalid") {
       result = fallback({ kind: "invalid-result", part: completed });
+    } else if (internals.result && validation.status === "valid") {
+      result = createElement(internals.result, { value: validation.value, part: completed });
     }
   }
   const props: ToolUIRenderProps = {

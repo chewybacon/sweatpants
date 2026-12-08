@@ -31,8 +31,11 @@ interface ToolMetadataBuilder {
 
 /**
  * Declare a callable tool and infer its result from an evaluator-owned body.
- * This creates no runtime or grant. Definitions retain schemas and executable
- * bodies; importing one is not a browser-safe contract splitting mechanism.
+ * This creates no runtime or grant. Definitions retain schemas, elicitations,
+ * optional result validation, and executable bodies. In Vite apps, `@sweatpan.ts/vite`
+ * strips server bodies, capabilities, and sampling from client builds automatically so
+ * browser UIs can import the same tool definition (relying only on `id`, `name`,
+ * `description`, `context`, `elicits`, and `resultSchema`).
  */
 export function defineTool(id: string): ToolMetadataBuilder {
   return metadataBuilder(id);

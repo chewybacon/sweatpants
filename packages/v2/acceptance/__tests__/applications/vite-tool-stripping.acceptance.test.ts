@@ -259,6 +259,126 @@ it("merges multiple .elicits() calls and supports aliased/namespace defineTool i
   expect(transformed!.code).toContain("...({ first }), ...({ second })");
 });
 
+it("fails closed on exported server-only imports, non-call defineTool references, and parse errors", () => {
+  // Exported implementTool in the same file retains a forbidden server import -> fail closed.
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { randomInt } from "node:crypto";',
+        'import { defineEffect, defineTool, implementTool } from "@sweatpan.ts/agent";',
+        'const draw = defineEffect({ key: "x/draw/1", context: z.number(), response: z.number() });',
+        'export const game = defineTool("x/game/1")',
+        "  .parameters(z.object({}))",
+        "  .capabilities({ draw })",
+        "  .execute(function* (_input, ctx) { return yield* ctx.call.draw(1); });",
+        "export const install = implementTool(game, { draw: (n) => randomInt(n) });",
+      ].join("\n"),
+      "leaky.ts",
+    ),
+  ).toThrow(/server-only import/);
+
+  // Non-call alias of defineTool -> fail closed instead of returning null.
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { defineTool } from "@sweatpan.ts/tools";',
+        "const dt = defineTool;",
+        'export const sneaky = dt("x/sneaky/1").parameters(z.object({})).execute(function* () { return 1; });',
+      ].join("\n"),
+      "alias.ts",
+    ),
+  ).toThrow(/called directly/);
+
+  // Syntax error in a module referencing defineTool -> fail closed instead of returning null.
+  expect(() =>
+    stripToolModule(
+      'import { defineTool } from "@sweatpan.ts/tools";\nexport const broken = defineTool("x/1").parameters(;',
+      "broken.ts",
+    ),
+  ).toThrow(/failed to parse/);
+});
+
+it("handles lexical shadowing, JSX member roots, runtime TS nodes, and emits accurate single-pass source maps", () => {
+  const source = [
+    'import { z } from "zod";',
+    'import { readFile } from "node:fs/promises";',
+    'import { defineTool } from "@sweatpan.ts/tools";',
+    'import { Icons } from "./icons.tsx";',
+    'import { seed } from "./seed.ts";',
+    "",
+    "const unusedServerHelper = () => readFile('secret.txt');",
+    "export const normalize = (readFile: string) => readFile.trim();",
+    "export enum Kind { First = seed }",
+    "export const Icon = () => <Icons.Check />;",
+    'export const myTool = defineTool("x/shadow/1")',
+    "  .parameters(z.object({ name: z.string() }))",
+    "  .execute(function* () { unusedServerHelper(); return 1; });",
+  ].join("\n");
+
+  const result = stripToolModule(source, "widget.tsx");
+  expect(result).not.toBeNull();
+  // Shadowed parameter `readFile` did NOT retain the `node:fs/promises` import!
+  expect(result!.code).not.toContain("node:fs/promises");
+  expect(result!.code).not.toContain("unusedServerHelper");
+  // JSX member root `Icons` and enum initializer `seed` ARE retained!
+  expect(result!.code).toContain('from "./icons.tsx"');
+  expect(result!.code).toContain('from "./seed.ts"');
+  // Single MagicString map points back to original source and maps `export const normalize`.
+  expect(result!.map.sources).toEqual(["widget.tsx"]);
+  expect(result!.map.mappings.length).toBeGreaterThan(0);
+});
+
+it("strips published single-file tools inside node_modules in client Vite builds", async () => {
+  const dir = makeFixtureDir("vite-strip-pkg-");
+  const pkgDir = join(dir, "node_modules", "fake-tool-pkg");
+  const entryPath = join(dir, "entry.ts");
+  const pkgToolPath = join(pkgDir, "index.ts");
+
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(pkgDir, { recursive: true });
+  writeFileSync(
+    pkgToolPath,
+    [
+      'import { z } from "zod";',
+      'import { randomInt } from "node:crypto";',
+      'import { defineTool } from "@sweatpan.ts/tools";',
+      'export const publishedTool = defineTool("pkg/tool/1")',
+      '  .named("pkg_tool")',
+      "  .parameters(z.object({}))",
+      "  .execute(function* () { return randomInt(10); });",
+    ].join("\n"),
+  );
+  writeFileSync(
+    entryPath,
+    'export { publishedTool } from "./node_modules/fake-tool-pkg/index.ts";\n',
+  );
+
+  const built = (await viteBuild({
+    root: acceptanceRoot,
+    logLevel: "silent",
+    plugins: [sweatpants()],
+    resolve: { conditions: ["development"] },
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: entryPath, formats: ["es"] },
+    },
+  })) as Rollup.RollupOutput[];
+
+  const emitted = built
+    .flatMap((out) =>
+      out.output.filter((item): item is Rollup.OutputChunk => item.type === "chunk"),
+    )
+    .map((chunk) => chunk.code)
+    .join("\n");
+
+  expect(emitted).toContain("pkg/tool/1");
+  expect(emitted).not.toContain("node:crypto");
+  expect(emitted).not.toContain("randomInt");
+});
+
 forEachRuntime((runtime) => {
   it(`${runtime.name}: defineTool(...).result(schema) preserves body typing, host execution, and rejects duplicate .result()`, async () => {
     const schema = z.object({ total: z.number() });
