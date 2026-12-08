@@ -10,6 +10,7 @@ import {
   type ChatToolPartView,
   type ChatTurnPartView,
 } from "@sweatpan.ts/chat/wire";
+import type { Outcome } from "@standard-durability/core";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type {
   AssistantPart,
@@ -26,8 +27,43 @@ import type {
   ToolPresentationQuestion,
 } from "./contracts.ts";
 import { defaultHttpChatEnvironment } from "./http-environment.ts";
+import { shareEqualValue } from "./structural-sharing.ts";
 
 type Retained = { thread: string; title: string; body?: string; pendingQuestion?: string };
+type QuestionCommand = Extract<ChatCommand, { readonly type: "answer" | "decline" }>;
+
+function isQuestionCommand(command: ChatCommand | undefined): command is QuestionCommand {
+  return command?.type === "answer" || command?.type === "decline";
+}
+
+function submittedOutcome(command: QuestionCommand): ToolPresentationQuestion["submitted"] {
+  return command.type === "answer"
+    ? { ok: true, value: command.value }
+    : { ok: false, error: command.error };
+}
+
+function acceptedOutcome(question: ChatQuestionView): ToolPresentationQuestion["outcome"] {
+  if (question.state === "answered") {
+    return { ok: true, value: question.value };
+  }
+  if (question.state === "declined") {
+    return { ok: false, error: question.error };
+  }
+  return undefined;
+}
+
+function presentationState(question: ChatQuestionView): ToolPresentationQuestion["state"] {
+  switch (question.state) {
+    case "open":
+    case "blocked":
+      return "pending";
+    case "answered":
+    case "declined":
+      return "answered";
+    case "cancelled":
+      return "cancelled";
+  }
+}
 
 /** Create a caller-owned SSE session. Construction performs no I/O. Unconfirmed
  * mutations persist before delivery and require explicit retry, including on reconnect. */
@@ -63,8 +99,22 @@ export function createHttpChatClient(
   let initialized = false;
   let active: AbortController | undefined;
   let sendingAnswer = false;
+  // Completed tool results keyed by part ID; equal values keep their previous identity so
+  // validated result renderers do not blank or revalidate across unchanged snapshots.
+  let sharedResults = new Map<string, unknown>();
+  let nextSharedResults = new Map<string, unknown>();
   const listeners = new Set<() => void>();
-  const pending = () => (saved?.body ? chatCommand.parse(JSON.parse(saved.body)) : undefined);
+  // Parse the retained body once per body so submitted values keep a stable identity.
+  let parsedPending: { readonly body: string; readonly command: ChatCommand } | undefined;
+  const pending = () => {
+    if (!saved?.body) {
+      return undefined;
+    }
+    if (parsedPending?.body !== saved.body) {
+      parsedPending = { body: saved.body, command: chatCommand.parse(JSON.parse(saved.body)) };
+    }
+    return parsedPending.command;
+  };
   let snapshot: HttpChatState = Object.freeze({
     phase: Object.freeze({ kind: "loading" as const }),
     busy: false,
@@ -91,7 +141,7 @@ export function createHttpChatClient(
     command: ChatCommand | undefined,
   ): ToolPresentationQuestion {
     const selected =
-      command?.type === "answer" &&
+      isQuestionCommand(command) &&
       command.root === question.root &&
       command.execution === question.execution &&
       saved?.pendingQuestion === question.id
@@ -103,12 +153,13 @@ export function createHttpChatClient(
       program: question.program,
       effect: question.effect,
       input: question.input,
-      state: question.state === "open" || question.state === "blocked" ? "pending" : question.state,
+      state: presentationState(question),
       delivery: selected ? (sendingAnswer ? "sending" : "unconfirmed") : "idle",
       canRespond: connected && question.state === "open" && !busy && !command,
-      submitted: selected ? { ok: true, value: selected.value } : undefined,
-      outcome: question.state === "answered" ? { ok: true, value: question.value } : undefined,
-      respond: (value) => answer(question, value),
+      submitted: selected ? submittedOutcome(selected) : undefined,
+      outcome: acceptedOutcome(question),
+      respond: (value) => answer(question, { ok: true, value }),
+      decline: (failure) => answer(question, { ok: false, error: failure }),
     });
   }
 
@@ -151,7 +202,9 @@ export function createHttpChatClient(
       phase,
     };
     if (part.state === "completed") {
-      return Object.freeze({ ...base, state: "completed" as const, result: part.result });
+      const result = shareEqualValue(sharedResults.get(id), part.result);
+      nextSharedResults.set(id, result);
+      return Object.freeze({ ...base, state: "completed" as const, result });
     }
     if (part.state === "pending") {
       return Object.freeze({ ...base, state: "pending" as const });
@@ -222,6 +275,7 @@ export function createHttpChatClient(
       }
       const recordedMessages: ChatMessage[] = [];
       const recordedIds = new Set<string>();
+      nextSharedResults = new Map();
       for (const turn of turns) {
         recordedMessages.push(
           Object.freeze({
@@ -243,6 +297,7 @@ export function createHttpChatClient(
           );
         }
       }
+      sharedResults = nextSharedResults;
       if (
         command?.type === "message" &&
         !turns.some((turn) => turn.command === command.command) &&
@@ -359,7 +414,9 @@ export function createHttpChatClient(
           const declaration =
             tool && Object.values(tool.elicits).find((entry) => entry.id === question.effect);
           if (!declaration) {
-            throw new Error(`Unknown question contract: ${question.program}/${question.effect}`);
+            // Unregistered or retired contracts keep their raw wire input so the rest of the
+            // thread still renders and UI layers can show their own fallback.
+            continue;
           }
           const result = await declaration.context["~standard"].validate(question.input);
           if (result.issues) {
@@ -379,7 +436,7 @@ export function createHttpChatClient(
     const controller = new AbortController();
     active = controller;
     const current = () => connected && active === controller && !controller.signal.aborted;
-    sendingAnswer = body !== undefined && pending()?.type === "answer";
+    sendingAnswer = body !== undefined && isQuestionCommand(pending());
     publish({ busy: true, error: undefined, previews: [] });
     try {
       if (body) {
@@ -492,7 +549,7 @@ export function createHttpChatClient(
     return exchange(body);
   }
 
-  async function answer(question: ChatQuestionView, value: unknown) {
+  async function answer(question: ChatQuestionView, outcome: Outcome<unknown, unknown>) {
     if (
       question.state !== "open" ||
       !(view?.turns ?? []).some((turn) =>
@@ -507,14 +564,11 @@ export function createHttpChatClient(
     ) {
       return;
     }
+    const target = { root: question.root, execution: question.execution, grant: question.grant };
     await issue(
-      {
-        type: "answer",
-        root: question.root,
-        execution: question.execution,
-        grant: question.grant,
-        value,
-      },
+      outcome.ok
+        ? { type: "answer", ...target, value: outcome.value }
+        : { type: "decline", ...target, error: outcome.error },
       question.id,
     );
   }

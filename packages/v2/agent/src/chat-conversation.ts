@@ -53,6 +53,15 @@ export function createChatConversation<Y>(
       );
       yield* turn.run();
     },
+    *decline(input) {
+      const journal = yield* open(input.root);
+      const turn = options.bindTurn(journal);
+      yield* turn.answer(
+        { execution: input.execution, grant: input.grant },
+        { ok: false, error: input.error },
+      );
+      yield* turn.run();
+    },
     *continue(root) {
       const journal = yield* open(root);
       yield* options.bindTurn(journal).run();

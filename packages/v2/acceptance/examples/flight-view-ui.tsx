@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { definePlugin, ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
-import { createChatContext } from "@sweatpan.tsx/chat/participant";
+import { createChatContext } from "@sweatpan.tsx/chat/internal";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ToolPresentationQuestion } from "@sweatpan.ts/chat-client";
 import type {

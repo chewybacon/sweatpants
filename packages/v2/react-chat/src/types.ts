@@ -43,6 +43,9 @@ export const PLUGIN_INTERNALS = Symbol("sweatpants.toolPlugin");
 export interface ToolPluginInternals {
   readonly contract: import("@sweatpan.ts/tools/internal").ToolInteractionContract;
   readonly copy?: import("./contracts.ts").ToolPluginCopy;
+  /** Single-step `.elicit({ key: Component })` components, rendered directly by effect ID. */
+  readonly elicitComponents: ReadonlyMap<string, ComponentType<any>>;
+  /** Multi-step `.onElicit({ *key() {} })` generator handlers, run by the provider's runner. */
   readonly elicitHandlers: ReadonlyMap<string, ErasedPluginElicitHandler>;
   readonly renderAnswered: (question: ToolPresentationQuestion) => import("react").ReactNode;
   readonly renderResult?: (

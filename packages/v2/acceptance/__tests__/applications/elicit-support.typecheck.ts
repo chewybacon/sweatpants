@@ -62,7 +62,7 @@ export function inferredHandlerRuntime<Y>(
   return { response, portable };
 }
 
-import { createReactElicitHost } from "@sweatpan.tsx/chat/participant";
+import { createReactElicitHost } from "@sweatpan.tsx/chat/internal";
 import { SeatPicker } from "../../examples/chat-prototype/react-elicit.tsx";
 
 export function reactHandlerTypes<Y>(runtime: Runtime<Y>) {

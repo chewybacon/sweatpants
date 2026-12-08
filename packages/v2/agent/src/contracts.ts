@@ -374,6 +374,14 @@ export interface ChatConversationMethods<Y> {
     readonly grant: ResolutionGrant;
     readonly value: unknown;
   }): Operation<void, Y>;
+  /** Validate and accept an authored domain decline (`{ ok: false, error }`) for the exact
+   * descendant grant before advancing its root. */
+  decline(input: {
+    readonly root: string;
+    readonly execution: string;
+    readonly grant: ResolutionGrant;
+    readonly error: unknown;
+  }): Operation<void, Y>;
   /** Advance an owned root without admitting a new turn. */
   continue(root: string): Operation<void, Y>;
   /** Discover currently open descendant interactions without running Guest work. */

@@ -121,6 +121,8 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
           yield* conversation.operations.submit(command);
         } else if (command?.type === "answer") {
           yield* conversation.operations.answer(command);
+        } else if (command?.type === "decline") {
+          yield* conversation.operations.decline(command);
         } else if (command?.type === "continue") {
           yield* conversation.operations.continue(command.root);
         }

@@ -124,16 +124,22 @@ they never change internally.
 
 `createHttpChatClient({ endpoint, tools, decodeEvent }, environment)` owns a browser SSE connection,
 thread selection and explicit command retries. `tools` contains declarations (or projected
-contracts) for every displayed question's program; unknown contracts and invalid contexts
-fail closed. Inputs are decoded once per arriving view through Standard Schema, including
-asynchronous schemas. The snapshot exposes folded `messages` (with session-bound
+contracts) for displayed questions' programs. Inputs are decoded once per arriving view through
+Standard Schema, including asynchronous schemas; invalid contexts fail closed. A question whose
+`(program, effect)` is not in `tools` (an unregistered or retired tool in persisted history) keeps
+its raw wire input instead of failing the thread, so UI layers can render their own fallback.
+Completed tool results that are structurally unchanged between views keep their previous
+identity, so result renderers do not revalidate or blank on every snapshot. The snapshot exposes folded `messages` (with session-bound
 `ToolPresentationQuestion` entries inside nested `InteractionPart`s), plus `waiting`,
 `running`, and `canSend`. `presentation` plugs directly into `ToolUIProvider`.
 
 Call `connect()` to restore threads and read the selected conversation, and `disconnect()`
 to abort transport observation. Neither reconnect nor `refresh()` retries a mutation.
-`submit(prompt)`, `newThread()`, `switchThread(thread)`, `resume()` and `retry()` are bound actions. A lost
-confirmation retains the exact serialized body and answer question ID; conflicting
+`submit(prompt)`, `newThread()`, `switchThread(thread)`, `resume()` and `retry()` are bound actions.
+Each open question's `respond(value)` sends an `answer` command and `decline(error)` sends a
+`decline` command (`{ ok: false, error }` for the tool's `ctx.elicit`); both persist before
+sending. Accepted declines project as `state: "answered"` with `outcome: { ok: false, error }`.
+A lost confirmation retains the exact serialized body and answer question ID; conflicting
 commands stay disabled until an explicit retry receives both a matching view and
 `RUN_FINISHED`. Server-side idempotency and authorization remain server responsibilities.
 

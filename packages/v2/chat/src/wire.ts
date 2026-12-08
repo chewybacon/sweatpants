@@ -55,6 +55,13 @@ export const chatCommand = z.discriminatedUnion("type", [
     grant,
     value: z.unknown(),
   }),
+  z.object({
+    type: z.literal("decline"),
+    root: z.string(),
+    execution: z.string(),
+    grant,
+    error: z.unknown(),
+  }),
   z.object({ type: z.literal("continue"), root: z.string() }),
 ]) satisfies z.ZodType<ChatCommand>;
 
@@ -71,6 +78,7 @@ const question = {
 export const chatQuestionView = z.discriminatedUnion("state", [
   z.object({ ...question, state: z.literal("open"), grant }),
   z.object({ ...question, state: z.literal("answered"), value: z.unknown() }),
+  z.object({ ...question, state: z.literal("declined"), error: z.unknown() }),
   z.object({ ...question, state: z.literal("blocked") }),
   z.object({ ...question, state: z.literal("cancelled") }),
 ]) satisfies z.ZodType<ChatQuestionView>;

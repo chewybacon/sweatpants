@@ -94,11 +94,13 @@ export function* readChatTurnView<Y>(
           input: decoded.value,
         };
         const outcome = entry.outcome as
-          | { ok: boolean; value?: { ok: boolean; value?: unknown } }
+          | { ok: boolean; value?: { ok: boolean; value?: unknown; error?: unknown } }
           | undefined;
         let question: ChatQuestionView;
         if (outcome?.ok && outcome.value?.ok) {
           question = { ...base, state: "answered", value: outcome.value.value };
+        } else if (outcome?.ok && outcome.value && !outcome.value.ok) {
+          question = { ...base, state: "declined", error: outcome.value.error };
         } else if (
           detail.state.status === "running" &&
           detail.state.pending?.id === entry.id &&

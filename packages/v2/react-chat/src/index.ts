@@ -1,15 +1,8 @@
 export { useChat } from "./use-chat.ts";
-export {
-  ChatSessionProvider,
-  ChatTranscript,
-  decline,
-  definePlugin,
-  ToolPartTree,
-  ToolUIProvider,
-  ToolOutlet,
-  ToolQuestion,
-  ToolResult,
-} from "./tool-ui.ts";
+export { definePlugin } from "./plugin-builder.ts";
+export { decline } from "./plugin-decline.ts";
+export { ChatSessionProvider, ToolUIProvider } from "./tool-ui-provider.ts";
+export { ChatTranscript, ToolOutlet, ToolPartTree, ToolQuestion, ToolResult } from "./tool-ui.ts";
 export type {
   AnsweredPhase,
   AnsweredQuestionProps,

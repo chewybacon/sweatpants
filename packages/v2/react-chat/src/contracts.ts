@@ -100,16 +100,30 @@ export type PluginElicitComponents<L extends Record<string, EffectDefinition>> =
   readonly [K in keyof L]?: PluginElicitComponent<L[K]>;
 };
 
-/** Discriminated history phase for an already-submitted, answered, declined, or cancelled question. */
+/** Discriminated lifecycle phase of one question, derived from its source facts.
+ * Local submissions (`submitting`, `unconfirmed`, `declining`, `decline-unconfirmed`) are never
+ * acceptance; only `accepted` and `declined` reflect an outcome the server accepted. */
 export type AnsweredPhase<R, A, F> =
+  /** Still waiting for an answer; nothing has been submitted locally. */
+  | { readonly phase: "pending" }
+  /** A local answer is in flight. */
   | { readonly phase: "submitting"; readonly value: A }
+  /** A local answer's delivery is uncertain; retry the same command to confirm it. */
   | { readonly phase: "unconfirmed"; readonly value: A; readonly error?: string }
+  /** A local `decline(reason)` is in flight. */
+  | { readonly phase: "declining"; readonly reason: F }
+  /** A local `decline(reason)`'s delivery is uncertain; retry the same command to confirm it. */
+  | { readonly phase: "decline-unconfirmed"; readonly reason: F; readonly error?: string }
+  /** The server accepted an answer; `value` is the schema-transformed domain result. */
   | { readonly phase: "accepted"; readonly value: R }
+  /** The server accepted a domain decline (`{ ok: false, error }`). */
   | { readonly phase: "declined"; readonly error: F }
   | { readonly phase: "cancelled" }
   | { readonly phase: "failed"; readonly error?: string };
 
-/** Props passed to a `.answered(...)` renderer for a submitted, answered, declined, or cancelled question. */
+/** Props passed to a `.answered(...)` renderer for a submitted, answered, declined, or cancelled question.
+ * `error` is carried by the phase: the delivery message for `unconfirmed`, `decline-unconfirmed`,
+ * and `failed`, or the accepted domain failure (`F`) for `declined`. */
 export type AnsweredQuestionProps<E> =
   E extends EffectDefinition<infer C, infer R, unknown, infer A, infer F>
     ? {
@@ -118,10 +132,9 @@ export type AnsweredQuestionProps<E> =
         readonly delivery: ToolPresentationQuestion["delivery"];
         readonly submitted?: Outcome<A, F>;
         readonly outcome?: Outcome<R, F>;
-        readonly error?: string;
         /** Chosen value when phase is `accepted` (R), `submitting` (A), or `unconfirmed` (A); undefined otherwise. */
         readonly chosen?: R | A;
-        /** True while a local answer submission has not yet been confirmed by an accepted outcome. */
+        /** True only while a local answer or decline is in flight (`submitting` / `declining`). */
         readonly confirming: boolean;
       } & AnsweredPhase<R, A, F>
     : never;
@@ -166,7 +179,8 @@ export interface ToolResultRenderProps<R = unknown> {
   readonly part: Extract<ToolPart, { readonly state: "completed" }>;
 }
 
-/** Diagnostic emitted when a plugin's `onElicit` generator throws an unhandled error. */
+/** Diagnostic emitted when a plugin's `onElicit` generator throws, or returns `decline(error)`
+ * for a question whose source does not support declines. */
 export interface PluginHandlerError {
   readonly program: string;
   readonly effect: string;
@@ -208,7 +222,8 @@ export interface ToolUIProviderProps {
   /** One destination per question. Defaults to "inline". History may stay inline
    * while open controls go elsewhere. A destination has one matching outlet. */
   readonly placement?: (question: ToolPresentationQuestion) => string;
-  /** Optional hook invoked when an `onElicit` generator throws. Defaults to `console.error`. */
+  /** Optional hook invoked when an `onElicit` generator throws or declines on a source without
+   * `decline`. Defaults to `console.error`; the question shows an alert either way. */
   readonly onPluginError?: (failure: PluginHandlerError) => void;
   readonly children?: ReactNode;
 }
@@ -253,7 +268,9 @@ export interface UseChatConfig {
 export interface ToolPartTreeProps {
   readonly part: ToolPart;
   readonly nested?: boolean;
-  /** Render the visual container for one tool invocation. Receives pre-rendered ordered children and optional completed result. */
+  /** Render the visual container for one tool invocation. Receives pre-rendered ordered children
+   * and the completed result, which is `null` unless the part completed and its plugin registered
+   * a `.result(...)` renderer. */
   readonly renderTool: (props: {
     readonly part: ToolPart;
     readonly nested: boolean;

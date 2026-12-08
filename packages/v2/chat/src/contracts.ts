@@ -212,6 +212,14 @@ export type ChatCommand =
       readonly grant: ChatResolutionGrant;
       readonly value: unknown;
     }
+  | {
+      /** Answer an open question with an authored domain failure (`{ ok: false, error }`). */
+      readonly type: "decline";
+      readonly root: string;
+      readonly execution: string;
+      readonly grant: ChatResolutionGrant;
+      readonly error: unknown;
+    }
   | { readonly type: "continue"; readonly root: string };
 
 /** One question's wire representation, before client schema decoding. */
@@ -225,6 +233,8 @@ export type ChatQuestionView = {
 } & (
   | { readonly state: "open"; readonly grant: ChatResolutionGrant }
   | { readonly state: "answered"; readonly value: unknown }
+  /** Accepted domain decline: the tool received `{ ok: false, error }`. */
+  | { readonly state: "declined"; readonly error: unknown }
   | { readonly state: "blocked" }
   | { readonly state: "cancelled" }
 );

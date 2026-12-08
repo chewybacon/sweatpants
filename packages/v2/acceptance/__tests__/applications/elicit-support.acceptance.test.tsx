@@ -1,6 +1,6 @@
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { isValidElement, StrictMode } from "react";
-import { createReactElicitHost, ElicitViews } from "@sweatpan.tsx/chat/participant";
+import { createReactElicitHost, ElicitViews } from "@sweatpan.tsx/chat/internal";
 import { SeatPicker } from "../../examples/chat-prototype/react-elicit.tsx";
 import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";

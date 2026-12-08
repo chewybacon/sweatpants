@@ -16,13 +16,13 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./participant": {
+    "./internal": {
       "development": {
-        "types": "./src/participant.ts",
-        "import": "./src/participant.ts"
+        "types": "./src/internal.ts",
+        "import": "./src/internal.ts"
       },
-      "types": "./dist/participant.d.ts",
-      "import": "./dist/participant.js"
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
     }
   },
   "scripts": {
