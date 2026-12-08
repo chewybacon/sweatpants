@@ -4,6 +4,7 @@ import { defineEffect, type CapabilityRequest, type EffectDefinition } from "@sw
 import type { ToolBuilder, ToolDefinition } from "./contracts/authoring.ts";
 import type { ToolContract } from "./contracts/internal.ts";
 import { defineTool } from "./define-tool.ts";
+import { assertUniqueElicitIds } from "./elicit-support.ts";
 
 /** Browser-safe tool contract carrying identity, model name, parameter schema, elicitations,
  * and typed result schema — with zero server execution body or host capabilities.
@@ -43,6 +44,7 @@ export function defineToolContract<
 }): AuthoredToolContract<S, L, R> {
   const rawElicits = declaration.elicits ?? ({} as L);
   const elicits = Object.freeze({ ...rawElicits });
+  assertUniqueElicitIds(elicits);
   const effect = defineEffect(
     { key: declaration.id, context: declaration.parameters },
     function* (): Operation<Outcome<R, never>, never> {

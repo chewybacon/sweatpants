@@ -14,22 +14,17 @@ import {
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type { InvocationProgram, InvocationStep } from "@sweatpan.ts/tools";
-import { advanceInvocationStep, collectInvocationTools } from "@sweatpan.ts/tools/internal";
+import { collectInvocationTools } from "@sweatpan.ts/tools/internal";
 import type { McpApp, McpAppOptions, McpEnvironment, McpElicitation } from "./contracts.ts";
 import { projectForm, readForm, toJsonSchema } from "./forms.ts";
 import type { McpForm, McpPendingInteraction, McpRequestState } from "./types.ts";
-
-interface DeclaredElicit {
-  readonly key: string;
-  readonly form: McpForm;
-}
 
 interface Exposure {
   readonly name: string;
   readonly tool: InvocationProgram;
   readonly inputSchema: StandardSchemaWithJSON;
-  /** Declared elicitations keyed by `(programId, effectId)` across the root and declared children. */
-  readonly elicits: ReadonlyMap<string, ReadonlyMap<string, DeclaredElicit>>;
+  /** Elicitation forms keyed by `(programId, key)` across the root and declared children. */
+  readonly elicits: ReadonlyMap<string, ReadonlyMap<string, McpForm>>;
 }
 
 function defaultMessage({ key, context }: McpElicitation) {
@@ -64,24 +59,20 @@ function argumentsSchema(tool: InvocationProgram): StandardSchemaWithJSON {
 
 function collectExposureElicits(
   root: InvocationProgram,
-): ReadonlyMap<string, ReadonlyMap<string, DeclaredElicit>> {
-  const byProgram = new Map<string, ReadonlyMap<string, DeclaredElicit>>();
+): ReadonlyMap<string, ReadonlyMap<string, McpForm>> {
+  const byProgram = new Map<string, ReadonlyMap<string, McpForm>>();
   for (const program of collectInvocationTools(root).values()) {
-    const entries = new Map<string, DeclaredElicit>();
+    const forms = new Map<string, McpForm>();
     for (const [key, effect] of Object.entries(program.elicits)) {
-      entries.set(effect.id, { key, form: projectForm(`${program.id}.${key}`, effect) });
+      forms.set(key, projectForm(`${program.id}.${key}`, effect));
     }
-    byProgram.set(program.id, entries);
+    byProgram.set(program.id, forms);
   }
   return byProgram;
 }
 
-function resolveDeclaredElicit(
-  exposure: Exposure,
-  program: string,
-  effect: string,
-): DeclaredElicit | undefined {
-  return exposure.elicits.get(program)?.get(effect);
+function resolveForm(exposure: Exposure, program: string, key: string): McpForm | undefined {
+  return exposure.elicits.get(program)?.get(key);
 }
 
 /**
@@ -138,9 +129,9 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
         invalid("requestState has no pending elicitations");
       }
       for (const pending of state.pending) {
-        const elicit = resolveDeclaredElicit(exposure, pending.target.program, pending.effect);
+        const form = resolveForm(exposure, pending.target.program, pending.key);
         const response = inputResponse(ctx.mcpReq.inputResponses, pending.requestKey);
-        if (!elicit || response.kind !== "elicit") {
+        if (!form || response.kind !== "elicit") {
           invalid(`Missing elicitation response for ${pending.requestKey}`);
         }
         replies.push({
@@ -148,7 +139,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
           grant: pending.grant,
           outcome:
             response.action === "accept"
-              ? { ok: true, value: readForm(elicit.form, response.content) }
+              ? { ok: true, value: readForm(form, response.content) }
               : { ok: false, error: { action: response.action } },
         });
       }
@@ -171,7 +162,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
             yield* host.respond(exposure.tool, execution, reply);
           }
         }
-        return { execution, step: yield* advanceInvocationStep(host, exposure.tool, execution) };
+        return { execution, step: yield* host.run(exposure.tool, execution) };
       }),
     ).result;
   }
@@ -196,51 +187,37 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       };
     }
     if (step.state === "waiting") {
-      const resolved = step.interactions.map((interaction) => {
-        const elicit = resolveDeclaredElicit(
-          exposure,
-          interaction.target.program,
-          interaction.request.effect,
-        );
-        if (!elicit) {
-          throw new Error(
-            `Undeclared MCP elicitation: ${interaction.target.program}:${interaction.request.effect}`,
-          );
-        }
-        return { interaction, elicit };
-      });
       const counts = new Map<string, number>();
-      for (const { elicit } of resolved) {
-        counts.set(elicit.key, (counts.get(elicit.key) ?? 0) + 1);
+      for (const { key } of step.interactions) {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
       }
       const seen = new Map<string, number>();
       const pending: McpPendingInteraction[] = [];
       const inputRequests: Record<string, ReturnType<typeof inputRequired.elicit>> = {};
-      for (const { interaction, elicit } of resolved) {
-        const total = counts.get(elicit.key) ?? 0;
-        const index = (seen.get(elicit.key) ?? 0) + 1;
-        seen.set(elicit.key, index);
-        const requestKey = total > 1 ? `${elicit.key}#${index}` : elicit.key;
+      for (const interaction of step.interactions) {
+        const { key, target } = interaction;
+        const form = resolveForm(exposure, target.program, key);
+        if (!form) {
+          throw new Error(`Undeclared MCP elicitation: ${target.program}:${key}`);
+        }
+        const total = counts.get(key) ?? 0;
+        const index = (seen.get(key) ?? 0) + 1;
+        seen.set(key, index);
+        const requestKey = total > 1 ? `${key}#${index}` : key;
         const elicitation: McpElicitation = {
-          tool: interaction.target.program,
-          key: elicit.key,
+          tool: target.program,
+          key,
           context: interaction.request.input,
         };
-        pending.push({
-          requestKey,
-          target: interaction.target,
-          effect: interaction.request.effect,
-          key: elicit.key,
-          grant: interaction.grant,
-        });
+        pending.push({ requestKey, target, key, grant: interaction.grant });
         inputRequests[requestKey] = inputRequired.elicit({
           mode: "form",
           message: message(elicitation),
-          requestedSchema: elicit.form.requestedSchema as never,
+          requestedSchema: form.requestedSchema as never,
           _meta: {
             "sweatpan.ts/elicitation": {
               ...elicitation,
-              execution: interaction.target.execution,
+              execution: target.execution,
             },
           },
         });

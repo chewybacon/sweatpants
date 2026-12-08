@@ -11,7 +11,8 @@ import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
 import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
-import { type ToolInteraction } from "@sweatpan.ts/tools/internal";
+import { defineTool } from "@sweatpan.ts/tools";
+import { defineToolContract, type ToolInteraction } from "@sweatpan.ts/tools/internal";
 import {
   installSelectedElicitHandlers,
   createElicitResponder,
@@ -49,6 +50,26 @@ const supportedFlightChat = defineChatProgram({
   result(completed) {
     return completed;
   },
+});
+
+it("declarations reject one elicit effect under two aliases", () => {
+  const { pickFlight } = chooseFlight.elicits;
+  const declared = defineTool("duplicate-elicits").parameters(z.object({}));
+  // Requests carry effect IDs, so a second alias would make the reply key ambiguous.
+  expect(() => declared.elicits({ pickFlight, duplicate: pickFlight })).toThrow(
+    "Duplicate elicit effect ID",
+  );
+  expect(() => declared.elicits({ pickFlight }).elicits({ duplicate: pickFlight })).toThrow(
+    "Duplicate elicit effect ID",
+  );
+  expect(() =>
+    defineToolContract({
+      id: "duplicate-elicits",
+      parameters: z.object({}),
+      elicits: { pickFlight, duplicate: pickFlight },
+      result: z.null(),
+    }),
+  ).toThrow("Duplicate elicit effect ID");
 });
 
 forEachRuntime(<Y,>(runtime: Runtime<Y>) => {

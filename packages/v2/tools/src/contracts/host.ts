@@ -51,6 +51,8 @@ export interface InvocationReply {
 
 export interface InvocationInteraction {
   readonly target: InvocationTarget;
+  /** Authored elicit alias on `target.program` (the `ctx.ask.<key>` name). */
+  readonly key: string;
   readonly grant: ResolutionGrant;
   readonly request: CapabilityRequest;
 }
@@ -180,11 +182,13 @@ export type ToolHostMethods<Y> = {
     tool: T,
     execution: string,
     input: ToolInput<T>,
-  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
+  ): Operation<InvocationStep<ToolResult<T>>, Y>;
+  /** Advance an admitted invocation once and project the result into a step. Child and
+   * yielded stops discover owned-tree waits through `interactions` after storage closes. */
   run<T extends InvocationProgram>(
     tool: T,
     execution: string,
-  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
+  ): Operation<InvocationStep<ToolResult<T>>, Y>;
   /** Never acquires a Guest or runs `configure`. Returns `undefined` if no invocation exists. */
   read<T extends InvocationProgram>(
     tool: T,

@@ -1038,7 +1038,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const review = defineEffect({ key: "cleanup.review", context, response: z.boolean() });
     const tool = defineTool("cleanup-discovery")
       .parameters(z.string())
-      .elicits({ review, reviewAlias: review })
+      .elicits({ review })
       .execute(function* (input, ctx) {
         yield* ctx.scope.ensure(function* () {
           yield* ctx.elicit("review", input);
@@ -1123,19 +1123,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       cancellation: undefined,
       cancellationRequested: undefined,
     });
-    // Projection creates distinct declaration views for aliases, but retains schema identity.
-    expect(contract.elicits.reviewAlias).not.toBe(contract.elicits.review);
-    expect(contract.elicits.reviewAlias.context).toBe(contract.elicits.review.context);
+    // Discovery retains the catalog declaration and names its authored alias.
+    expect(first[0]!.key).toBe("review");
     expect(first[0]!.declaration).toBe(contract.elicits.review);
     const discoveryBefore = await start(() => readJournal(journal));
     const discoveryIntent = await start(() => store.activations.read());
-    for (const field of ["context", "response"] as const) {
+    // A hand-assembled catalog naming one effect ID under two aliases cannot pick a key,
+    // even when the aliases share schemas.
+    for (const alias of [
+      contract.elicits.review,
+      { ...contract.elicits.review, context: z.string() },
+      { ...contract.elicits.review, response: z.string() },
+    ]) {
       const conflicting: ToolInteractionContract = {
         id: tool.id,
-        elicits: {
-          review: contract.elicits.review,
-          conflicting: { ...contract.elicits.review, [field]: z.string() },
-        },
+        elicits: { review: contract.elicits.review, alias },
       };
       await start(function* () {
         const stream = yield* createToolInteractionStream(
@@ -1147,7 +1149,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           yield* runtime.composition.catchError(
             function* () {
               yield* stream.next();
-              throw new Error("Expected conflicting schemas to fail");
+              throw new Error("Expected ambiguous aliases to fail");
             },
             function* (error) {
               expect(String(error)).toContain("Ambiguous interaction declaration");

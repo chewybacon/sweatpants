@@ -108,6 +108,7 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 | `read` / `interactions` | Yes           | No               | No                 |
 
 - `invoke(tool, execution, input)` delegates through `resolve` then `run`.
+- `run` and `invoke` return the same `InvocationStep` as `driver.operations.next()`: `completed`, `cancelled`, `waiting` (root or owned-child interactions, each with `{ target, key, grant, request }`), or `stopped`. Child waits are discovered through `interactions` after the run's storage closes, so `around({ interactions })` sees them.
 - `respond(tool, execution, { target?, grant, outcome })` validates against the declared elicit schema and commits acceptance without advancing; omit `target` for root waits.
 - `read(tool, execution)` returns a detached `ToolHostSnapshot` (or `undefined` if never created) without acquiring a Guest or running `configure`.
 - `interactions(tool, execution)` discovers pending waits across the root and owned child tree.

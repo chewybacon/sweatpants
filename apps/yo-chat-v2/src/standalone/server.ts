@@ -4,6 +4,7 @@ import {
   InvocationError,
   type InvocationErrorKind,
   type InvocationProgram,
+  type InvocationStep,
   type ToolHostMethods,
   type ToolInput,
   type ToolResult,
@@ -66,13 +67,14 @@ export function createStandaloneHandlers<T extends InvocationProgram, Y>(
       value = await runtime.start(() =>
         runtime.withSignal(request.signal, function* () {
           let accepted: { receipt: string; duplicate: boolean } | undefined;
+          let step: InvocationStep<ToolResult<T>> | undefined;
           if (method === "POST") {
-            yield* tools.invoke(tool, execution, input!);
+            step = yield* tools.invoke(tool, execution, input!);
           }
           if (method === "PUT") {
             const result = yield* tools.respond(tool, execution, answer!);
             accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
-            yield* tools.run(tool, execution);
+            step = yield* tools.run(tool, execution);
           }
           const snapshot = yield* tools.read(tool, execution);
           if (!snapshot) {
@@ -90,7 +92,11 @@ export function createStandaloneHandlers<T extends InvocationProgram, Y>(
           } else if (snapshot.status === "cancelled") {
             view = { ...base, status: "cancelled", reason: snapshot.reason };
           } else {
-            const interactions = yield* tools.interactions(tool, execution);
+            // A waiting step already lists the tree's waits; otherwise (GET) discover them.
+            const interactions =
+              step?.state === "waiting"
+                ? step.interactions
+                : yield* tools.interactions(tool, execution);
             const waiting = interactions.map(
               (interaction): StandaloneWait => ({
                 target: interaction.target,

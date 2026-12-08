@@ -16,10 +16,9 @@ import type { ToolInteraction, ToolInteractionContract } from "./contracts/inter
  * Missing/inconsistent waiting contracts fail the stream; earlier values remain partial.
  * Empty completion means no observed questions, not that all execution has finished.
  *
- * Multiple aliases may share an effect ID only with identical context/response schema
- * references. Conflicting matches reject before emitting that question; the first
- * equivalent declaration is retained. Catalog/objects are trusted assembly and must
- * stay stable during traversal. Visibility, rendering and encoding belong to the caller.
+ * Each effect ID must name exactly one alias per program (declarations enforce this);
+ * an ambiguous catalog rejects before emitting that question. Catalog/objects are
+ * trusted assembly and must stay stable during traversal. Visibility, rendering and encoding belong to the caller.
  */
 export function createToolInteractionStream<Y>(
   owner: PullStreamScope<Y>,
@@ -41,7 +40,7 @@ export function createToolInteractionStream<Y>(
           continue;
         }
         const pending = waitingRequest(state.pending, state.interaction.grant);
-        const { declaration, request } = declaredInteraction(
+        const { key, declaration, request } = declaredInteraction(
           node.program,
           contracts.get(node.program),
           pending.request,
@@ -54,6 +53,7 @@ export function createToolInteractionStream<Y>(
             parent: node.parent,
             revision: state.revision,
             grant: state.interaction.grant,
+            key,
             declaration,
             input: request.input,
             scope: pending.scope,

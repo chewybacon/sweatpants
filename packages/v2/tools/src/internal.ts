@@ -14,7 +14,6 @@ export { resolveToolExecution } from "./execution.ts";
 export { createToolInteractionStream } from "./interaction-stream.ts";
 export { respondToInteraction, InteractionReplyInvalid } from "./interaction-request.ts";
 export { collectInvocationTools } from "./invocation-catalog.ts";
-export { advanceInvocationStep } from "./invocation.ts";
 export { createToolSession } from "./session.ts";
 export type {
   ElicitHandlers,

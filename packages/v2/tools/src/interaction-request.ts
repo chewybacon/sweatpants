@@ -25,7 +25,8 @@ export function waitingRequest(
   return pending;
 }
 
-/** Validate a stored request against trusted program metadata without running schemas. */
+/** Validate a stored request against trusted program metadata without running schemas.
+ * Returns the authored alias (`key`) and declaration for the request's effect ID. */
 export function declaredInteraction<D extends ToolInteractionContract["elicits"][string]>(
   program: string,
   contract: { readonly id: string; readonly elicits: Readonly<Record<string, D>> } | undefined,
@@ -43,20 +44,16 @@ export function declaredInteraction<D extends ToolInteractionContract["elicits"]
   ) {
     throw new Error("Malformed authored interaction request");
   }
-  const matches = Object.values(contract.elicits).filter((effect) => effect.id === raw.effect);
-  const declaration = matches[0];
-  if (!declaration) {
+  // Declarations reject duplicate effect IDs, so one stored effect names exactly one alias.
+  const matches = Object.entries(contract.elicits).filter(([, effect]) => effect.id === raw.effect);
+  if (matches.length === 0) {
     throw new Error(`Undeclared interaction: ${raw.effect}`);
   }
-  if (
-    matches.some(
-      (candidate) =>
-        candidate.context !== declaration.context || candidate.response !== declaration.response,
-    )
-  ) {
+  if (matches.length > 1) {
     throw new Error(`Ambiguous interaction declaration: ${raw.effect}`);
   }
-  return { declaration, request: { effect: raw.effect, input: raw.input } };
+  const [key, declaration] = matches[0]!;
+  return { key, declaration, request: { effect: raw.effect, input: raw.input } };
 }
 
 /** Shared participant-reply ingress: look up the exact grant's stored request, verify

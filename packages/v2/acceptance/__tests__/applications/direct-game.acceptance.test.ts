@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { it, expect, onTestFinished } from "vitest";
 import type { Operation, Outcome } from "@standard-durability/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolHost } from "@sweatpan.ts/tools";
+import { createToolHost, type InvocationStep } from "@sweatpan.ts/tools";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { pickMove, playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -35,12 +35,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     });
     let games = configure();
 
-    const a = await command(() => games.invoke(playTtt, "a", {}));
-    const b = await command(() => games.invoke(playTtt, "b", {}));
-    if (a.state !== "waiting" || b.state !== "waiting") {
-      throw new Error("Expected X to move in both games");
-    }
-    expect(a.pending.request).toEqual({ effect: pickMove.id, input: { board: empty, seat: "X" } });
+    const waiting = async (work: () => Operation<InvocationStep<unknown>, Y>) => {
+      const step = await command(work);
+      if (step.state !== "waiting" || step.interactions.length !== 1) {
+        throw new Error(`Expected one root wait, got ${step.state}`);
+      }
+      return step.interactions[0];
+    };
+    const a = await waiting(() => games.invoke(playTtt, "a", {}));
+    const b = await waiting(() => games.invoke(playTtt, "b", {}));
+    expect(a).toEqual({
+      target: { execution: "a", program: playTtt.id },
+      key: "pickMove",
+      grant: a.grant,
+      request: { effect: pickMove.id, input: { board: empty, seat: "X" } },
+    });
 
     // Neither another game's grant nor a presentation key/read position is answer authority.
     await expect(
@@ -76,11 +85,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         outcome: { ok: true, value: { position: 4 } },
       },
     ]);
-    const resumed = await command(() => games.run(playTtt, "a"));
-    if (resumed.state !== "waiting") {
-      throw new Error("Expected O to move");
-    }
-    expect(resumed.pending.request.input).toEqual({ board: centre, seat: "O" });
+    const resumed = await waiting(() => games.run(playTtt, "a"));
+    expect(resumed.request.input).toEqual({ board: centre, seat: "O" });
 
     // Retrying the accepted command is a duplicate, never a move on the successor board.
     const retried = await command(() =>
@@ -108,12 +114,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       if (started.state !== "waiting") {
         throw new Error("Expected X to move");
       }
-      yield* games.respond(playTtt, "c", { grant: started.grant, outcome: move(4) });
+      const [wait] = started.interactions;
+      yield* games.respond(playTtt, "c", { grant: wait.grant, outcome: move(4) });
       return yield* games.run(playTtt, "c");
     });
     expect(direct).toMatchObject({
       state: "waiting",
-      pending: { request: resumed.pending.request },
+      interactions: [{ key: "pickMove", request: resumed.request }],
     });
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();

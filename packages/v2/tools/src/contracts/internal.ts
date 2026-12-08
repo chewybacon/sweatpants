@@ -153,6 +153,8 @@ export interface ToolInteraction {
   readonly parent: { readonly execution: string; readonly requestId: string } | undefined;
   readonly revision: number;
   readonly grant: ResolutionGrant;
+  /** Authored elicit alias on `program` (the `ctx.ask.<key>` name). */
+  readonly key: string;
   /** Matching declaration retained by reference; use original definitions for answer grants. */
   readonly declaration: ToolInteractionContract["elicits"][string];
   /** Unparsed request input. Program lookup does not establish a static payload type. */

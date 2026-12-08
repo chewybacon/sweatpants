@@ -178,25 +178,32 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           },
         ),
       ).toBe(stop);
-      expect(yield* host.operations.run(parent, "run")).toMatchObject({
+      expect(yield* host.operations.run(parent, "run")).toEqual({
+        done: true,
         state: "completed",
         value: "body",
       });
     }).result;
   });
   it(`${runtime.name}: a yielded run stays stopped even while an interaction is open`, async () => {
-    const host = rig();
+    let budget = false;
+    const host = rig(function* ({ host }) {
+      yield* host.around({
+        *run(args, next) {
+          if (budget) {
+            return { state: "yielded" as const, reason: "budget", detail: "step-limit" };
+          }
+          return yield* next(...args);
+        },
+      });
+    });
     await runtime.start(function* () {
       const driver = yield* host.drive(playTtt, "yielded", {});
       const first = yield* driver.operations.next();
       if (first.done || first.state !== "waiting") {
         throw new Error("Expected initial wait");
       }
-      yield* host.around({
-        *run() {
-          return { state: "yielded" as const, reason: "budget", detail: "step-limit" };
-        },
-      });
+      budget = true;
       const stopped = yield* driver.operations.next();
       expect(stopped).toEqual({
         done: false,

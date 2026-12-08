@@ -12,6 +12,7 @@ import type {
   InvocationInteraction,
   InvocationProgram,
   InvocationResolveOptions,
+  InvocationStep,
   ToolHost,
   ToolHostMethods,
   ToolHostOptions,
@@ -28,7 +29,11 @@ import { createInvocationDriver } from "./invocation.ts";
 import { collectInvocationTools } from "./invocation-catalog.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { installToolRouting } from "./middleware.ts";
-import { InteractionReplyInvalid, respondToInteraction } from "./interaction-request.ts";
+import {
+  declaredInteraction,
+  InteractionReplyInvalid,
+  respondToInteraction,
+} from "./interaction-request.ts";
 import { createToolInteractionStream } from "./interaction-stream.ts";
 import { childHostingResult, type HostedResult } from "@sweatpan.ts/hosting";
 
@@ -191,6 +196,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
           const item = next.value;
           interactions.push({
             target: { execution: item.execution, program: item.program },
+            key: item.key,
             grant: item.grant,
             request: { effect: item.declaration.id, input: item.input },
           });
@@ -234,13 +240,16 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         yield* api.operations.resolve(tool, execution, { input: { value: input } });
         return yield* api.operations.run(tool, execution);
       }),
-    run: <T extends InvocationProgram>(tool: T, execution: string) =>
-      runtime.composition.scoped(function* () {
+    run: function* <T extends InvocationProgram>(tool: T, execution: string) {
+      // Close the run's storage before projecting: child-wait discovery opens its own.
+      const result = yield* runtime.composition.scoped(function* () {
         // Reject conflicting declared child tool IDs before running configure or acquiring a Guest.
         collectInvocationTools(tool);
         const journal = yield* openAdmitted<ToolResult<T>>(tool, execution);
         return yield* runSession(tool, { journal });
-      }),
+      });
+      return yield* projectStep(api.operations, tool, execution, result);
+    },
     read: <T extends InvocationProgram>(tool: T, execution: string) =>
       runtime.composition.scoped(function* () {
         const opened = yield* openJournal<ToolResult<T>>(tool, execution);
@@ -272,6 +281,45 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     ...api,
     drive,
   };
+}
+
+/** Project one hosted result into a step. Child and yielded stops discover waits through
+ * the host's `interactions` dispatch, so `around({ interactions })` observes them. */
+function* projectStep<Y, T extends InvocationProgram>(
+  host: ToolHostMethods<Y>,
+  tool: T,
+  execution: string,
+  result: HostedResult<ToolResult<T>, CapabilityRequest>,
+): Operation<InvocationStep<ToolResult<T>>, Y> {
+  const program = tool.id;
+  if (result.state === "completed") {
+    return { done: true, state: "completed", value: result.value };
+  }
+  if (result.state === "cancelled") {
+    const base = { done: true as const, state: "cancelled" as const, reason: result.reason };
+    return result.failure === undefined ? base : { ...base, failure: result.failure };
+  }
+  if (result.state === "waiting") {
+    const { key, request } = declaredInteraction(program, tool, result.pending.request);
+    return {
+      done: false,
+      state: "waiting",
+      interactions: [{ target: { execution, program }, key, grant: result.grant, request }],
+    };
+  }
+  const interactions =
+    result.state === "child" || result.state === "yielded"
+      ? yield* host.interactions(tool, execution)
+      : [];
+  if (result.state === "child" && result.reason === "waiting" && interactions.length > 0) {
+    return {
+      done: false,
+      state: "waiting",
+      stop: { state: "child", childId: result.childId, reason: "waiting" },
+      interactions: [interactions[0]!, ...interactions.slice(1)],
+    };
+  }
+  return { done: false, state: "stopped", stop: result, interactions };
 }
 
 /** Project declared elicitations from accepted history while the connection is open. */

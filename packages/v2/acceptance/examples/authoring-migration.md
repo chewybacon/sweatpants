@@ -165,7 +165,8 @@ const tools = createToolHost(runtime, {
   configure: installCardDeck,
 }).operations;
 function* play() {
-  const board = yield* tools.invoke(playTtt, "friday", {});
+  // invoke/run return an InvocationStep; waits carry { target, key, grant, request }.
+  const step = yield* tools.invoke(playTtt, "friday", {});
   // A later caller with the same store: no journal access, no history scan.
   const seen = yield* tools.read(playTtt, "friday"); // interaction.grant, interactionHistory[]
   if (seen?.interaction?.state === "waiting") {
@@ -175,7 +176,7 @@ function* play() {
     });
     return yield* tools.run(playTtt, "friday");
   }
-  return board;
+  return step;
 }
 ```
 

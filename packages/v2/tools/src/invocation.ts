@@ -10,58 +10,7 @@ import type {
   ToolInput,
   ToolResult,
 } from "./contracts/host.ts";
-import { declaredInteraction } from "./interaction-request.ts";
 import { InvocationError } from "./invocation-error.ts";
-
-/** Advance an already-admitted invocation once and project its result (including child waits)
- * into an `InvocationStep`. Shared by `host.drive` and stateless protocol adapters. */
-export function* advanceInvocationStep<Y, T extends InvocationProgram>(
-  host: ToolHostMethods<Y>,
-  tool: T,
-  execution: string,
-): Operation<InvocationStep<ToolResult<T>>, Y> {
-  const program = tool.id;
-  const result = yield* host.run(tool, execution);
-  if (result.state === "completed") {
-    return { done: true, state: "completed", value: result.value };
-  }
-  if (result.state === "cancelled") {
-    const base = { done: true as const, state: "cancelled" as const, reason: result.reason };
-    return result.failure === undefined ? base : { ...base, failure: result.failure };
-  }
-  if (result.state === "waiting") {
-    const { request } = declaredInteraction(program, tool, result.pending.request);
-    return {
-      done: false,
-      state: "waiting",
-      interactions: [
-        {
-          target: { execution, program },
-          grant: result.grant,
-          request,
-        },
-      ],
-    };
-  }
-  const interactions =
-    result.state === "child" || result.state === "yielded"
-      ? yield* host.interactions(tool, execution)
-      : [];
-  if (result.state === "child" && result.reason === "waiting" && interactions.length > 0) {
-    return {
-      done: false,
-      state: "waiting",
-      stop: { state: "child", childId: result.childId, reason: "waiting" },
-      interactions: [interactions[0]!, ...interactions.slice(1)],
-    };
-  }
-  return {
-    done: false,
-    state: "stopped",
-    stop: result,
-    interactions,
-  };
-}
 
 /** Lazy scoped driver acquisition: opens nothing until the first `next()`. */
 export function* createInvocationDriver<Y, T extends InvocationProgram>(
@@ -101,7 +50,7 @@ export function* createInvocationDriver<Y, T extends InvocationProgram>(
         if (terminal) {
           return terminal;
         }
-        const step = yield* advanceInvocationStep(host, tool, execution);
+        const step = yield* host.run(tool, execution);
         if (step.done) {
           terminal = step;
         }

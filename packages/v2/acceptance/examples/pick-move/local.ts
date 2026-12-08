@@ -171,13 +171,18 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
             ): Promise<LocalQuestion<Input, Answer> | { state: "completed"; value: R }> {
               const root = JSON.stringify(["program", tool.id, id]);
               return command(root, function* () {
-                let state = yield* programs.invoke(tool, root, input);
-                while (state.state === "waiting") {
-                  if (state.pending.request.effect !== question.id) {
+                let step = yield* programs.invoke(tool, root, input);
+                while (step.state === "waiting") {
+                  const [interaction] = step.interactions;
+                  if (
+                    step.interactions.length !== 1 ||
+                    interaction.target.execution !== root ||
+                    interaction.key !== name
+                  ) {
                     throw new Error("Unhandled elicitation");
                   }
-                  const turn = state.pending.request.input as Input;
-                  const grant = state.grant;
+                  const turn = interaction.request.input as Input;
+                  const grant = interaction.grant;
                   const offer = JSON.stringify(["offer", root, grant.resolutionId]);
                   const store = journal<Reply<typeof dispatch.elicits.reply>>(offer, dispatch.id);
                   const delivery = createToolSession(runtime, dispatch, {
@@ -253,12 +258,12 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                     grant,
                     outcome: { ok: true, value: receipt.value },
                   });
-                  state = yield* programs.run(tool, root);
+                  step = yield* programs.run(tool, root);
                 }
-                if (state.state !== "completed") {
-                  throw new Error(`Program did not complete: ${state.state}`);
+                if (step.state !== "completed") {
+                  throw new Error(`Program did not complete: ${step.state}`);
                 }
-                return { state: "completed" as const, value: state.value };
+                return { state: "completed" as const, value: step.value };
               });
             },
           };

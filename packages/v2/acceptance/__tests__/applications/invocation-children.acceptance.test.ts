@@ -58,7 +58,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         },
       });
       const first = yield* driver.operations.next();
-      expect(calls).toEqual(["child", "discover"]);
+      // `run` projects the child stop by dispatching `interactions`, so both stay observable.
+      expect(calls).toEqual(["discover", "waiting"]);
       if (first.done || !first.stop) {
         throw new Error("Expected child stop");
       }
@@ -66,6 +67,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(first).not.toHaveProperty("blockers");
       const question = first.interactions[0]!;
       expect(question.target.program).toBe(playTtt.id);
+      expect(question.key).toBe("pickMove");
       const other = yield* host.drive(gameParent, "other", {});
       yield* other.operations.next();
       const foreign = yield* runtime.composition.catchError(

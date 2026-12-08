@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertUniqueElicitIds } from "./elicit-support.ts";
 import { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
@@ -89,14 +90,10 @@ function builder<
           throw new Error(`Duplicate tool elicitation: ${key}`);
         }
       }
-      return builder(
-        id,
-        schema,
-        capabilities,
-        Object.freeze({ ...elicits, ...definitions }),
-        modelName,
-        description,
-      );
+      const merged = Object.freeze({ ...elicits, ...definitions });
+      // Requests carry effect IDs, so each must name exactly one alias.
+      assertUniqueElicitIds(merged);
+      return builder(id, schema, capabilities, merged, modelName, description);
     },
     samples(): ReturnType<ToolBuilder<S, D, L>["samples"]> {
       if (Object.hasOwn(capabilities, "sample")) {

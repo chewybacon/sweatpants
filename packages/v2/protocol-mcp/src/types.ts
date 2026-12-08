@@ -7,8 +7,6 @@ export interface McpPendingInteraction {
   readonly requestKey: string;
   /** Exact root or owned descendant execution address. */
   readonly target: InvocationTarget;
-  /** Declared effect ID on `target.program`. */
-  readonly effect: string;
   /** Authored elicit alias on `target.program`. */
   readonly key: string;
   readonly grant: ResolutionGrant;
