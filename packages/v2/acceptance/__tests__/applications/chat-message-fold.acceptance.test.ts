@@ -104,7 +104,7 @@ it("TC-001: multi-sample text/tool/text ordering, completed null result, snapsho
   const client = connect();
   onTestFinished(() => client.disconnect());
   await client.connect();
-  await client.submit("Check status");
+  await client.send("Check status");
 
   const snap = client.getSnapshot();
   // Reading messages twice on the same snapshot is side-effect-free and snapshot-stable (REQ-001)
@@ -334,7 +334,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     );
     onTestFinished(() => client.disconnect());
     await client.connect();
-    await client.submit("Start");
+    await client.send("Start");
 
     const runningTool = client.getSnapshot().messages[1]!.parts[0] as ToolPart;
     expect(runningTool.state).toBe("running");
@@ -353,7 +353,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
     // Answer and verify same single ToolPart transitions to completed with raw object result
     if (interaction.type === "interaction") {
-      await interaction.question.respond({ ok: true });
+      await interaction.interaction.respond({ ok: true });
     }
     const completedTool = client.getSnapshot().messages[1]!.parts[0] as ToolPart;
     expect(completedTool).toMatchObject({
@@ -514,25 +514,25 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await client.connect();
 
     // Part A: repeated pickMove offers + stale callback rejection (REQ-005, REQ-010)
-    await client.submit("Play");
+    await client.send("Play");
     const firstGame = client.getSnapshot().messages[1]!.parts[0] as ToolPart;
     expect(firstGame.parts).toHaveLength(1);
     const firstOffer = firstGame.parts[0]!;
     if (firstOffer.type !== "interaction") {
       throw new Error("Expected interaction");
     }
-    const staleRespond = firstOffer.question.respond;
+    const staleRespond = firstOffer.interaction.respond;
     await staleRespond({ position: 0 });
 
     const secondGame = client.getSnapshot().messages[1]!.parts[0] as ToolPart;
     expect(secondGame.parts).toHaveLength(2);
     expect(secondGame.parts[0]).toMatchObject({
       type: "interaction",
-      question: { state: "answered", outcome: { ok: true, value: { position: 0 } } },
+      interaction: { state: "replied", outcome: { ok: true, value: { position: 0 } } },
     });
     expect(secondGame.parts[1]).toMatchObject({
       type: "interaction",
-      question: { state: "pending", canRespond: true },
+      interaction: { state: "waiting", canRespond: true },
     });
 
     // Invoking stale respond from offer 1 must NOT answer offer 2
@@ -541,12 +541,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(afterStale.parts).toHaveLength(2);
     expect(afterStale.parts[1]).toMatchObject({
       type: "interaction",
-      question: { state: "pending", canRespond: true },
+      interaction: { state: "waiting", canRespond: true },
     });
 
     // Part B: two parallel nested pickers answered out of order + reopen (REQ-003, REQ-005)
-    await client.newThread();
-    await client.submit("Parallel");
+    await client.createThread();
+    await client.send("Parallel");
     const assistant = client.getSnapshot().messages[1]!;
     expect(assistant.role).toBe("assistant");
     expect(assistant.parts).toHaveLength(2);
@@ -572,7 +572,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     if (offerB.type !== "interaction") {
       throw new Error("Expected child B interaction");
     }
-    await offerB.question.respond({ value: "from-B" });
+    await offerB.interaction.respond({ value: "from-B" });
 
     // Reopen in a fresh client and verify parentage, sibling order, and states are preserved
     client.disconnect();
@@ -599,7 +599,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           name: childA.id,
           invocation: nestedA.invocation,
           state: "running",
-          parts: [{ type: "interaction", question: { state: "pending", canRespond: true } }],
+          parts: [{ type: "interaction", interaction: { state: "waiting", canRespond: true } }],
         },
       ],
     });
@@ -619,8 +619,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           parts: [
             {
               type: "interaction",
-              question: {
-                state: "answered",
+              interaction: {
+                state: "replied",
                 outcome: { ok: true, value: { value: "from-B" } },
               },
             },
@@ -723,7 +723,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       }
     });
 
-    const submission = client.submit("Go");
+    const submission = client.send("Go");
     chunk1Gate.resolve();
     await sawChunk1.promise;
     chunk2Gate.resolve();
@@ -848,7 +848,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         sawPreview.resolve();
       }
     });
-    const submitPromise = client.submit("Draft");
+    const submitPromise = client.send("Draft");
     await previewSent.promise;
     await sawPreview.promise;
     unsub();
@@ -877,7 +877,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(client.getSnapshot().messages.some((m) => m.role === "assistant")).toBe(false);
 
     // Thread switch: create a second thread and verify thread B stays completely clean
-    await client.newThread();
+    await client.createThread();
     expect(client.getSnapshot().messages).toEqual([]);
   });
 
@@ -964,13 +964,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await client.connect();
 
     // 1. Provisional user row appears before server observation
-    const submitPromise = client.submit("Hello");
+    const submitPromise = client.send("Hello");
     await postStarted.promise;
     const provisional = client.getSnapshot();
-    expect(provisional.pending?.type).toBe("message");
+    // A healthy in-flight command is sending, never unconfirmed.
+    expect(provisional.phase.kind).toBe("sending");
     expect(provisional.messages).toEqual([
       {
-        id: provisional.pending?.type === "message" ? provisional.pending.command : "",
+        id: expect.any(String),
         role: "user",
         parts: [{ type: "text", text: "Hello" }],
       },
@@ -979,10 +980,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     // 2. Lose POST ack, then refresh (GET): admitted turn suppresses overlay, uncertainty retained
     releasePost.resolve();
     await submitPromise;
-    expect(client.getSnapshot().pending?.type).toBe("message");
+    expect(client.getSnapshot().phase.kind).toBe("unconfirmed");
     await client.refresh();
     const afterRefresh = client.getSnapshot();
-    expect(afterRefresh.pending?.type).toBe("message");
+    expect(afterRefresh.phase.kind).toBe("unconfirmed");
     expect(afterRefresh.messages.filter((m) => m.role === "user")).toHaveLength(1);
     expect(afterRefresh.messages[0]).toMatchObject({
       role: "user",
@@ -991,25 +992,25 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
     // 3. Retry same command: still exactly one prompt, pending clears
     await client.retry();
-    expect(client.getSnapshot().pending).toBeUndefined();
+    expect(client.getSnapshot().phase.kind).toBe("idle");
     expect(client.getSnapshot().messages.filter((m) => m.role === "user")).toHaveLength(1);
 
     // 4. Second distinct command with identical text produces two user prompts
-    await client.submit("Hello");
+    await client.send("Hello");
     const userRows = client.getSnapshot().messages.filter((m) => m.role === "user");
     expect(userRows).toHaveLength(2);
     expect(userRows[0]!.id).not.toBe(userRows[1]!.id);
     expect(userRows.map((m) => m.parts[0]!.text)).toEqual(["Hello", "Hello"]);
 
     // 5. Answer command produces zero user messages
-    await client.newThread();
-    await client.submit("Play");
+    await client.createThread();
+    await client.send("Play");
     const game = client.getSnapshot().messages[1]!.parts[0] as ToolPart;
     const offer = game.parts[0]!;
     if (offer.type !== "interaction") {
       throw new Error("Expected interaction");
     }
-    await offer.question.respond({ position: 0 });
+    await offer.interaction.respond({ position: 0 });
     expect(client.getSnapshot().messages.filter((m) => m.role === "user")).toHaveLength(1);
   });
 
@@ -1156,7 +1157,7 @@ forEachRuntime((runtime) => {
     );
     onTestFinished(() => client.disconnect());
     await client.connect();
-    await client.submit("Ping");
+    await client.send("Ping");
     expect(client.getSnapshot().messages).toMatchObject([
       { role: "user", parts: [{ type: "text", text: "Ping" }] },
       { role: "assistant", parts: [{ type: "text", text: "Portable reply" }] },

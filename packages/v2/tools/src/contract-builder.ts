@@ -15,7 +15,7 @@ import { assertUniqueElicitIds } from "./elicit-support.ts";
 
 /** Browser-safe tool contract carrying identity, model name, parameter schema, elicitations,
  * and typed result schema — with zero server execution body or host capabilities.
- * Structurally compatible with `ToolContract` so standalone clients and `definePlugin` both accept it. */
+ * Structurally compatible with `ToolContract` so standalone clients and `defineToolUI` both accept it. */
 export interface AuthoredToolContract<
   S extends StandardSchemaV1,
   L extends Record<string, EffectDefinition>,

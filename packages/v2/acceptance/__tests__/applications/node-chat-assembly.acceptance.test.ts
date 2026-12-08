@@ -87,7 +87,7 @@ it("Node chat preset: a confirmed turn reopens without provider configuration or
     }
   });
   await client.connect();
-  await client.submit("Explain hooks");
+  await client.send("Explain hooks");
   const message = {
     role: "assistant",
     id: live[0]!.id,

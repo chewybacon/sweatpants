@@ -1,13 +1,17 @@
 # @sweatpan.tsx/chat
 
-React bindings for durable chat tools. The documented surface is five steps:
-`defineToolContract` → `definePlugin` → `useChat` → `<ChatSessionProvider>` → `<ChatTranscript>`.
-React 19 is the supported peer.
+React bindings for durable chat tools. The whole runtime surface is three values:
 
-## 1. Declare a browser-safe tool contract
+- `useChat(config, environment?)` — own one HTTP chat session.
+- `defineToolUI(contract, config)` — declare a tool's browser UI once, at module level.
+- `<ToolView part tools />` — render one tool part with its nested interactions and result.
 
-Share one contract module between the server tool body and the browser plugin. It carries
-schemas and elicitations only — never the execution body or host capabilities.
+No providers, outlets or runners. React 19 is the supported peer.
+
+## 1. `contracts.ts` — browser-safe tool contract
+
+Share one contract module between the server tool body and the browser UI. It carries
+identity, schemas and elicitations only — never the execution body or host capabilities.
 
 ```ts
 // share/contracts.ts
@@ -29,140 +33,223 @@ export const shareContract = defineToolContract({
   elicits: { confirm },
   result: z.object({ shared: z.boolean(), reason: z.string().nullable() }),
 });
+```
 
-// server only: branch on a decline with ctx.elicit (ctx.ask.<key> throws instead)
+## 2. `tool.ts` — server only
+
+```ts
+// share/tool.ts (never imported by the browser bundle)
+import { shareContract } from "./contracts.ts";
+
+// ctx.elicit returns an Outcome so the body can branch on a decline (ctx.ask.<key> throws instead).
 export const shareTopic = shareContract.execute(function* (input, ctx) {
   const reply = yield* ctx.elicit("confirm", { topic: input.topic });
   return reply.ok ? { shared: true, reason: null } : { shared: false, reason: "declined" };
 });
 ```
 
-## 2. Declare the UI plugin
+## 3. `ui.tsx` — tool UI
 
-`definePlugin(contract)` is a pure, module-level declaration with no runtime, client, or
-answer authority. Every builder stage is immutable and already a valid plugin.
+`defineToolUI(contract, config)` is a pure declaration with no runtime, client or reply
+authority. It accepts a browser-safe contract only; passing an executable tool is a type error.
 
 ```tsx
-import { decline, definePlugin } from "@sweatpan.tsx/chat";
+// share/ui.tsx
+import { defineToolUI } from "@sweatpan.tsx/chat";
+import { shareContract } from "./contracts.ts";
 
-export const shareUI = definePlugin(shareContract)
-  .copy({ label: "Share", working: "Asking…", completed: "Done" })
-  // Single-step: the component receives the effect context plus `onRespond(value)`.
-  .elicit({ confirm: ConfirmShare })
-  // …or multi-step: a generator that renders as many steps as it needs.
-  // .onElicit({
-  //   *confirm(input, ctx) {
-  //     const choice = yield* ctx.render(ConfirmShare, { topic: input.topic });
-  //     return choice === "yes" ? { approved: true } : decline({ reason: "not now" });
-  //   },
-  // })
-  .selection({ confirm: ({ value, confirming }) => <Approved value={value} busy={confirming} /> })
-  .result(({ value }) => <Text>{value.shared ? "Shared" : "Not shared"}</Text>);
+function ConfirmShare({
+  topic,
+  onRespond,
+  onDecline,
+  isDisabled,
+}: {
+  readonly topic: string;
+  readonly onRespond: (value: { approved: true }) => void;
+  readonly onDecline?: (reason?: unknown) => void;
+  readonly isDisabled?: boolean;
+}) {
+  return (
+    <>
+      <Button
+        label={`Share ${topic}`}
+        isDisabled={isDisabled}
+        onClick={() => onRespond({ approved: true })}
+      />
+      <Button
+        label="Not now"
+        isDisabled={isDisabled}
+        onClick={() => onDecline?.({ reason: "not now" })}
+      />
+    </>
+  );
+}
+
+export const shareUI = defineToolUI(shareContract, {
+  copy: { label: "Share", working: "Asking…", completed: "Done" },
+  interactions: {
+    // Single-step: a component receiving the effect context plus onRespond / onDecline / isDisabled.
+    confirm: ConfirmShare,
+    // …or multi-step: a generator that renders as many steps as it needs.
+    // *confirm(input, ctx) {
+    //   yield* ctx.ensure(() => analytics.close());
+    //   const choice = yield* ctx.render(YesNo, { question: `Share ${input.topic}?` });
+    //   return choice === "yes" ? { approved: true } : ctx.decline({ reason: "not now" });
+    // },
+  },
+  summary: {
+    confirm: (props) => (
+      <Text>
+        {props.input.topic}: {props.phase}
+      </Text>
+    ),
+  },
+  result: ({ value }) => <Text>{value.shared ? "Shared" : "Not shared"}</Text>,
+});
 ```
 
-| Builder method                | Renders                                                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `.elicit({ key: Component })` | An open question, directly from its decoded context (also on the first and server render).              |
-| `.onElicit({ *key(i, ctx) })` | An open question through a generator: `yield* ctx.render(C, props)`, `yield* ctx.ensure(cleanup)`.      |
-| `.selection({ key: C })`      | A summary when the question has an accepted or in-flight chosen value (`phase`, `value`, `confirming`). |
-| `.answered({ key: C })`       | Every non-open phase (see below) with `input`, `state`, `delivery`, `submitted`, `outcome`.             |
-| `.result(Component)`          | A completed tool's result, only after the contract's result schema accepts it.                          |
-| `.copy({ … })`                | Per-tool labels passed to `renderTool` as `copy`.                                                       |
+| Option         | Renders                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `interactions` | A waiting interaction, keyed by elicit alias. A component or a `function*` generator.          |
+| `summary`      | An interaction once a reply is in flight, unconfirmed, replied, declined, cancelled or failed. |
+| `result`       | The completed tool result, only after the contract's result schema accepts it.                 |
+| `render`       | Optional framing for this tool (overrides `<ToolView renderTool>`).                            |
+| `copy`         | Display labels passed to `renderTool` / `render` as `copy`.                                    |
 
-Handler input, response, answered props and result types are inferred from the contract.
-Synchronous schemas (such as Zod) validate during render, so validated results and selection
-summaries appear on the first commit; Promise-returning schemas render once they settle.
-Invalid results render an alert instead of the component.
+Input, reply, summary and result types are inferred from the contract. Unknown option keys,
+unknown elicit aliases and duplicate effect identities throw at definition time.
 
-### Declines
+### Single-step components vs generators
 
-Return `decline(error)` from an `.onElicit` generator to answer the question with an authored
-domain failure; the tool's `ctx.elicit` receives `{ ok: false, error }`. Sessions from `useChat`
-support declines end to end. A custom source may omit `decline`; declining on such a source is
-reported through `onPluginError` and the question shows an alert instead of going blank.
+- **Components** render directly during render (SSR-safe, no first-frame flash) with
+  `{ ...input, onRespond, onDecline, isDisabled }`. Inline arrow components need annotated props;
+  named components are inferred.
+- **Generators** (`function*`) run in a local hook owned by the mounted interaction.
+  `ctx.render(Component, props)` shows a step and resumes with its `onRespond(value)`;
+  `ctx.ensure(cleanup)` registers local cleanup; return a reply value or `ctx.decline(error)`.
 
-### Answered phases
+While an interaction is waiting with idle delivery its controls stay mounted, even when
+`canRespond` dips because of unrelated activity: single-step components receive
+`isDisabled: true` and clicks are ignored; generator steps stay at their current step and ignore
+responses until permitted. Generators run their `ctx.ensure` cleanups as soon as the interaction
+leaves that state or the view unmounts (including StrictMode remounts).
 
-`.answered` renderers receive a total `phase`; only `accepted` and `declined` reflect what the
-server accepted:
+A decline on a source without `decline`, a throwing generator, or a rejected reply is reported
+through `<ToolView onError>` (default `console.error`) and the interaction renders the `error`
+fallback.
 
-| `phase`               | Meaning                                                  | Extra fields       |
-| --------------------- | -------------------------------------------------------- | ------------------ |
-| `pending`             | Waiting; nothing submitted locally                       | —                  |
-| `submitting`          | Local answer in flight (`confirming: true`)              | `value`            |
-| `unconfirmed`         | Local answer delivery uncertain; retry the same command  | `value`, `error?`  |
-| `declining`           | Local decline in flight (`confirming: true`)             | `reason`           |
-| `decline-unconfirmed` | Local decline delivery uncertain; retry the same command | `reason`, `error?` |
-| `accepted`            | Server accepted an answer (schema-transformed result)    | `value`            |
-| `declined`            | Server accepted a domain decline                         | `error`            |
-| `cancelled`           | The question was cancelled                               | —                  |
-| `failed`              | The source reports delivery failure                      | `error?`           |
+### Summary phases
 
-`submitted` holds the original local input; `outcome` holds the accepted, schema-transformed
-result. Do not transform accepted results again. A domain decline is not cancellation.
+`summary` components receive `{ input, phase, … }`. Only `replied` and `declined` reflect what the
+server accepted. For `sending` and `unconfirmed`, the local reply has already passed through
+`effect.response` and `effect.resolve`, so `value` is always the domain value `R`.
 
-## 3–5. Run a chat session and render its transcript
+| `phase`               | Meaning                                      | Extra fields                           |
+| --------------------- | -------------------------------------------- | -------------------------------------- |
+| `sending`             | Local reply in flight                        | `value`                                |
+| `unconfirmed`         | Local reply delivery uncertain               | `value`, `error?`, `retry?`, `check?`  |
+| `replied`             | Server accepted a reply (schema-transformed) | `value`                                |
+| `declining`           | Local decline in flight                      | `reason`                               |
+| `decline-unconfirmed` | Local decline delivery uncertain             | `reason`, `error?`, `retry?`, `check?` |
+| `declined`            | Server accepted a domain decline             | `reason`                               |
+| `cancelled`           | The interaction was cancelled                | —                                      |
+| `failed`              | The source reports delivery failure          | `error?`                               |
+
+## 4. Run a chat session and render tools
 
 ```tsx
-import { ChatSessionProvider, ChatTranscript, useChat } from "@sweatpan.tsx/chat";
+// share/ShareChat.tsx
+import { ToolView, useChat } from "@sweatpan.tsx/chat";
+import { shareUI } from "./ui.tsx";
+
+const tools = [shareUI];
 
 export function ShareChat() {
-  const chat = useChat({ endpoint: "/api/chat", plugins: [shareUI] });
+  const chat = useChat({ endpoint: "/api/chat", tools });
+  const { phase } = chat;
   return (
-    <ChatSessionProvider session={chat} onPluginError={(failure) => report(failure)}>
-      <ChatTranscript
-        messages={chat.messages}
-        renderMessage={({ message, children }) => <Bubble from={message.role}>{children}</Bubble>}
-        renderText={({ text }) => <Markdown>{text}</Markdown>}
-        renderTool={({ part, copy, children, result }) => (
-          <Card title={copy?.label ?? part.name}>
-            {children}
-            {result}
-          </Card>
-        )}
-      />
-      {chat.recovery.map((action) => (
-        <Button key={action.kind} label={action.label} onClick={() => void action.run()} />
+    <>
+      {chat.messages.map((message) => (
+        <Bubble key={message.id} from={message.role}>
+          {message.parts.map((part, index) =>
+            part.type === "tool" ? (
+              <ToolView
+                key={part.id}
+                part={part}
+                tools={tools}
+                renderTool={({ part, copy, children, result }) => (
+                  <Card title={copy?.label === false ? undefined : (copy?.label ?? part.name)}>
+                    {part.phase === "starting" && <Text>{copy?.working ?? "Working…"}</Text>}
+                    {children}
+                    {result}
+                  </Card>
+                )}
+              />
+            ) : (
+              <Markdown key={index}>{part.text}</Markdown>
+            ),
+          )}
+        </Bubble>
       ))}
-      <Composer disabled={!chat.canSend} onSubmit={chat.submit} />
-    </ChatSessionProvider>
+      {chat.error && <Text role="alert">{chat.error}</Text>}
+      {phase.kind === "sending" && <Text role="status">Sending…</Text>}
+      {phase.kind === "unconfirmed" && (
+        <>
+          <Button label="Retry same command" onClick={() => void phase.retry()} />
+          <Button label="Check status" onClick={() => void phase.check()} />
+        </>
+      )}
+      {phase.kind === "paused" && <Button label="Continue" onClick={() => void phase.resume()} />}
+      <Composer disabled={phase.kind !== "idle"} onSubmit={chat.send} />
+    </>
   );
 }
 ```
 
-- `useChat({ endpoint, plugins }, environment?)` derives tool contracts from `plugins`, connects
-  on mount and disconnects on unmount. Config and `environment` (`{ fetch, storage }`) are captured
-  on first render; remount to change them. StrictMode reconnects only read state.
-- The session exposes `messages`, `phase`, `canSend`, `thinking`, `error`, `recovery` (retry /
-  continue / refresh), `threads`, and actions `submit`, `newThread`, `switchThread`, `retry`,
-  `resume`, `refresh`. Uncertain commands are retained and require an explicit retry.
-- `<ChatSessionProvider session={chat}>` registers the session's plugins and presentation source.
-- `<ChatTranscript>` walks messages, text and nested tool parts; you supply the design-system
-  slots. `renderTool` receives `children` (nested questions and tools in order) and `result`,
-  which is `null` unless the tool completed and its plugin registered `.result(...)`.
-- Use `<ToolPartTree part={…} renderTool={…} />` to render a single tool part the same way.
+`useChat({ endpoint, tools?, decodeEvent? }, environment?)` derives interaction contracts from
+`tools`, connects on mount and disconnects on unmount. Config and `environment`
+(`{ fetch, storage }`) are captured on first render; remount to change them. StrictMode
+reconnects only read state. It returns:
 
-Questions whose tool has no registered plugin (for example a retired tool in persisted history)
-render a `No UI registered for …` status; the rest of the thread renders normally.
+```ts
+interface ChatSession {
+  phase: ChatPhase; // loading | idle | sending | running | waiting | unconfirmed | paused
+  messages: Messages;
+  error?: string;
+  send(prompt: string): Promise<void>;
+  refresh(): Promise<void>;
+  threads: {
+    current?: string;
+    list: readonly { id: string; title: string }[];
+    create(): Promise<void>;
+    select(id: string): Promise<void>;
+  };
+}
+```
 
-## Other placements and sources
+A healthy in-flight command is `sending`; `unconfirmed` (with `retry` and `check`) appears only
+when a retained command is not being delivered, after a lost confirmation or a page reload.
+Retained commands are never retried automatically.
 
-`<ToolUIProvider plugins source? placement? onPluginError?>` is the lower-level provider that
-`<ChatSessionProvider>` wraps.
+### `<ToolView>`
 
-- `<ToolQuestion question={q} />` renders one question from a folded message tree and works
-  without `source` (including under StrictMode).
-- `<ToolOutlet placement? execution? question? />` renders questions from `source`. Select
-  destinations with `placement={(q) => (q.state === "pending" ? "sidebar" : "inline")}` and render
-  one matching outlet per destination. Moving or unmounting an outlet never answers, starts,
-  cancels, or closes its source; it only ends local generator scopes.
-- `<ToolResult part={…} fallback? />` renders a completed tool part's validated result.
+`<ToolView part tools nested? renderTool? fallback? onError? />` renders one `ToolPart` anywhere —
+inside a transcript or a standalone widget — with no provider. It indexes `tools` by durable
+program and by model-facing name, so a pre-admission `phase === "starting"` part already receives
+its tool's `copy`. Nested child tools and interactions render recursively in order.
 
-A `ToolPresentationSource` (from `@sweatpan.ts/chat-client`) supplies stable question
-snapshots, decoded contexts, accepted outcomes and receiver-bound `respond` / optional
-`decline` commands. It owns delivery policy; registering a plugin confers no answer authority.
-Commands revalidate at call time; awaiting them does not establish acceptance — render
-accepted results from `outcome` and uncertainty from `delivery` / `error`.
+- A tool-level `render` frames its part; otherwise `renderTool`; otherwise children and result
+  render unframed. Both receive `{ part, nested, copy, children, result, value }`. `result` is
+  `null` unless the part completed and its tool registered `result`; `value` is the validated
+  completed result.
+- `fallback(info)` replaces the default `<p role="status">` / `<p role="alert">` output for
+  `unregistered-tool`, `unregistered-interaction`, `error` and `invalid-result`. Interactions of a
+  retired tool in persisted history render the fallback; the rest of the thread renders normally.
+- Mounting or unmounting a `ToolView` never replies to, starts or cancels a durable tool; it only
+  ends local generator scopes.
+
+Any `ToolInteractionView` source works: convert a standalone snapshot into a `ToolPart` and
+render `<ToolView part={part} tools={tools} />`.
 
 ## Internal subpath (`@sweatpan.tsx/chat/internal`)
 

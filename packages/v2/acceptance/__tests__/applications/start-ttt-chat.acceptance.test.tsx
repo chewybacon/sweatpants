@@ -10,7 +10,7 @@ import { createProviderChatSampling, type ChatCommand, type ChatRunEvent } from 
 import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
-import { definePlugin, type PluginElicitHandler } from "@sweatpan.tsx/chat";
+import { defineToolUI, type InteractionGenerator } from "@sweatpan.tsx/chat";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { Chat } from "../../../../../apps/yo-chat-v2/src/chat/Chat.tsx";
 import { playTttContract } from "../../../../../apps/yo-chat-v2/src/ttt/contracts.ts";
@@ -20,29 +20,35 @@ import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { createLatch } from "@sweatpan.ts/testing";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
-// TC-007 compile-time inference check (REQ-009): definePlugin infers board input, response, and result from playTtt
-const checkPickMove: PluginElicitHandler<typeof pickMove> = function* (input) {
+// TC-007 compile-time inference check (REQ-009): defineToolUI infers board input, response, and result from playTtt
+const checkPickMove: InteractionGenerator<typeof pickMove> = function* (input) {
   expectTypeOf(input).toEqualTypeOf<{
     board: ("X" | "O" | null)[];
     seat: "X" | "O";
   }>();
   return { position: 0 };
 };
-// @ts-expect-error UI plugins take browser contracts, not executable tools.
-void definePlugin(playTtt);
-void definePlugin(playTttContract)
-  .onElicit({ pickMove: checkPickMove })
-  .result(({ value }) => {
+it("tool UIs take browser contracts, not executable tools", () => {
+  // @ts-expect-error executable tools are rejected at compile time and at runtime
+  const define = () => defineToolUI(playTtt, {});
+  expect(define).toThrow(/browser-safe tool contract/);
+});
+void defineToolUI(playTttContract, {
+  interactions: { pickMove: checkPickMove },
+  result: ({ value }) => {
     expectTypeOf(value).toMatchTypeOf<{
       board: ("X" | "O" | null)[];
       winner: "X" | "O" | null;
     }>();
     return null;
-  });
-void definePlugin(playTttContract).onElicit({
-  // @ts-expect-error incompatible pickMove response shape must fail type checking
-  *pickMove(_input) {
-    return { square: 0 };
+  },
+});
+void defineToolUI(playTttContract, {
+  interactions: {
+    // @ts-expect-error incompatible pickMove response shape must fail type checking
+    *pickMove(_input, _ctx) {
+      return { square: 0 };
+    },
   },
 });
 

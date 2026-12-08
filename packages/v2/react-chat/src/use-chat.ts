@@ -1,56 +1,46 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   createHttpChatClient,
   defaultHttpChatEnvironment,
-  type HttpChatClientConfig,
   type HttpChatEnvironment,
 } from "@sweatpan.ts/chat-client";
-import type { ChatSession, ToolUIPlugin, UseChatConfig } from "./contracts.ts";
-import { PLUGIN_INTERNALS } from "./types.ts";
+import type { ToolInteractionContract } from "@sweatpan.ts/tools/internal";
+import type { ChatSession, UseChatConfig } from "./contracts.ts";
+import { TOOL_UI } from "./types.ts";
 
-function resolveClientConfig(config: UseChatConfig | HttpChatClientConfig): HttpChatClientConfig {
-  if ("plugins" in config && config.plugins) {
-    const seen = new Set<string>();
-    const derived = config.plugins.map((plugin) => {
-      if (seen.has(plugin.program)) {
-        throw new Error("Duplicate tool UI registration");
-      }
-      seen.add(plugin.program);
-      return plugin[PLUGIN_INTERNALS].contract;
-    });
-    const merged = config.tools ? [...config.tools, ...derived] : derived;
-    const unique = [...new Map(merged.map((tool) => [tool.id, tool])).values()];
-    return { endpoint: config.endpoint, tools: unique, decodeEvent: config.decodeEvent };
+function contractsOf(config: UseChatConfig): readonly ToolInteractionContract[] {
+  const contracts = new Map<string, ToolInteractionContract>();
+  const seen = new Set<unknown>();
+  for (const tool of config.tools ?? []) {
+    if (seen.has(tool)) {
+      continue;
+    }
+    if (contracts.has(tool.program)) {
+      throw new Error(`Duplicate tool UI registration: ${tool.program}`);
+    }
+    seen.add(tool);
+    contracts.set(tool.program, tool[TOOL_UI].contract);
   }
-  return {
-    endpoint: config.endpoint,
-    tools: config.tools ?? [],
-    decodeEvent: config.decodeEvent,
-  };
+  return [...contracts.values()];
 }
 
-/** Own one chat session and expose its folded messages and actions for rendering.
- * Pass `plugins` to derive tool contracts automatically, or explicit `tools`.
- * Config and environment overrides are captured on first render; remount to replace them.
- * StrictMode reconnects perform reads only, never automatic command retries. Unmount aborts observation. */
-const EMPTY_PLUGINS: readonly ToolUIPlugin[] = Object.freeze([]);
-
+/** Own one chat session and expose its phase, folded messages and actions for rendering.
+ * Interaction contracts are derived from `tools`. Config and environment overrides are captured
+ * on first render; remount to replace them. Connects on mount and disconnects on unmount;
+ * StrictMode reconnects only read state and never retry commands. */
 export function useChat(
-  config: UseChatConfig | HttpChatClientConfig,
+  config: UseChatConfig,
   environment?: Partial<HttpChatEnvironment>,
 ): ChatSession {
-  const [{ client, plugins }] = useState(() => {
+  const [client] = useState(() => {
     const defaults = defaultHttpChatEnvironment();
-    const resolved: HttpChatEnvironment = {
-      fetch: environment?.fetch ?? defaults.fetch,
-      storage: environment?.storage ?? defaults.storage,
-    };
-    const capturedPlugins =
-      "plugins" in config && config.plugins ? Object.freeze([...config.plugins]) : EMPTY_PLUGINS;
-    return {
-      client: createHttpChatClient(resolveClientConfig(config), resolved),
-      plugins: capturedPlugins,
-    };
+    return createHttpChatClient(
+      { endpoint: config.endpoint, tools: contractsOf(config), decodeEvent: config.decodeEvent },
+      {
+        fetch: environment?.fetch ?? defaults.fetch,
+        storage: environment?.storage ?? defaults.storage,
+      },
+    );
   });
   const state = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
   useEffect(() => {
@@ -59,15 +49,20 @@ export function useChat(
       client.disconnect();
     };
   }, [client]);
-  return {
-    ...state,
-    plugins,
-    presentation: client.presentation,
-    submit: client.submit,
-    newThread: client.newThread,
-    switchThread: client.switchThread,
-    retry: client.retry,
-    resume: client.resume,
-    refresh: client.refresh,
-  };
+  return useMemo(
+    () => ({
+      phase: state.phase,
+      messages: state.messages,
+      error: state.error,
+      send: client.send,
+      refresh: client.refresh,
+      threads: {
+        current: state.current,
+        list: state.threads,
+        create: client.createThread,
+        select: client.selectThread,
+      },
+    }),
+    [client, state],
+  );
 }

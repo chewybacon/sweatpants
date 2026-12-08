@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode } from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
@@ -14,13 +14,12 @@ import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import {
-  ChatSessionProvider,
-  ChatTranscript,
-  decline,
-  definePlugin,
+  ToolView,
+  defineToolUI,
   useChat,
-  type PluginHandlerError,
-  type ToolUIPlugin,
+  type InteractionSummaryProps,
+  type ToolUI,
+  type ToolUIError,
 } from "@sweatpan.tsx/chat";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -67,32 +66,79 @@ function ConfirmShare({
   );
 }
 
-const sharePlugin = definePlugin(shareContract)
-  .onElicit({
+/** Single-step control: declines directly through `onDecline`, without a generator. */
+function ShareStep({
+  topic,
+  isDisabled,
+  onRespond,
+  onDecline,
+}: {
+  readonly topic: string;
+  readonly isDisabled?: boolean;
+  readonly onRespond: (value: { readonly approved: true }) => void;
+  readonly onDecline?: (reason?: unknown) => void;
+}) {
+  return (
+    <div>
+      <p>Share {topic} in one step?</p>
+      <button disabled={isDisabled} onClick={() => onRespond({ approved: true })}>
+        Approve in one step
+      </button>
+      <button disabled={isDisabled} onClick={() => onDecline?.({ reason: "one step" })}>
+        Decline in one step
+      </button>
+    </div>
+  );
+}
+
+function reasonOf(value: unknown) {
+  return String((value as { readonly reason: string }).reason);
+}
+
+function ShareSummary(props: InteractionSummaryProps<typeof confirmShare>) {
+  switch (props.phase) {
+    case "declining":
+      return <p>Declining: {reasonOf(props.reason)}</p>;
+    case "decline-unconfirmed":
+      // The matching interaction view carries the delivery error and its own recovery actions.
+      return (
+        <div>
+          <p>Decline unconfirmed: {props.error}</p>
+          {props.retry && <p>Interaction retry available</p>}
+          {props.check && <p>Interaction check available</p>}
+        </div>
+      );
+    case "declined":
+      return <p>Declined: {reasonOf(props.reason)}</p>;
+    case "replied":
+      return <p>Approved</p>;
+    default:
+      return <p>Phase: {props.phase}</p>;
+  }
+}
+
+function ShareResult({ value }: { readonly value: { shared: boolean; reason: string | null } }) {
+  return <output>{value.shared ? "Shared" : `Not shared: ${value.reason ?? ""}`}</output>;
+}
+
+const shareUI = defineToolUI(shareContract, {
+  interactions: {
     *confirm(input, ctx) {
       const choice = yield* ctx.render(ConfirmShare, { topic: input.topic });
-      return choice === "approve" ? { approved: true as const } : decline({ reason: "not now" });
+      return choice === "approve"
+        ? { approved: true as const }
+        : ctx.decline({ reason: "not now" });
     },
-  })
-  .answered({
-    confirm: (props) => {
-      switch (props.phase) {
-        case "declining":
-          return <p>Declining: {String((props.reason as { reason: string }).reason)}</p>;
-        case "decline-unconfirmed":
-          return <p>Decline unconfirmed</p>;
-        case "declined":
-          return <p>Declined: {String((props.error as { reason: string }).reason)}</p>;
-        case "accepted":
-          return <p>Approved</p>;
-        default:
-          return <p>Phase: {props.phase}</p>;
-      }
-    },
-  })
-  .result(({ value }) => (
-    <output>{value.shared ? "Shared" : `Not shared: ${value.reason ?? ""}`}</output>
-  ));
+  },
+  summary: { confirm: ShareSummary },
+  result: ShareResult,
+});
+
+const shareStepUI = defineToolUI(shareContract, {
+  interactions: { confirm: ShareStep },
+  summary: { confirm: ShareSummary },
+  result: ShareResult,
+});
 
 function response(content: ModelResponse["message"]["content"]) {
   return {
@@ -178,48 +224,61 @@ function memoryStorage() {
 
 function ChatSurface({
   endpoint,
-  plugins,
+  tools,
   fetch: send,
   storage,
-  onPluginError,
+  onError,
 }: {
   readonly endpoint: string;
-  readonly plugins: readonly ToolUIPlugin[];
+  readonly tools: readonly ToolUI[];
   readonly fetch: typeof fetch;
   readonly storage: ReturnType<typeof memoryStorage>;
-  readonly onPluginError?: (failure: PluginHandlerError) => void;
+  readonly onError?: (failure: ToolUIError) => void;
 }) {
-  const chat = useChat({ endpoint, plugins }, { fetch: send, storage });
+  const chat = useChat({ endpoint, tools }, { fetch: send, storage });
+  const { phase } = chat;
   return (
-    <ChatSessionProvider session={chat} onPluginError={onPluginError}>
-      <button disabled={!chat.canSend} onClick={() => void chat.submit("Share the weather")}>
+    <>
+      <p data-testid="phase">{phase.kind}</p>
+      <button disabled={phase.kind !== "idle"} onClick={() => void chat.send("Share the weather")}>
         Send
       </button>
       {chat.error && <p data-testid="session-error">{chat.error}</p>}
-      {chat.recovery.map((action) => (
-        <button key={action.kind} disabled={action.disabled} onClick={() => void action.run()}>
-          {action.label}
-        </button>
+      {phase.kind === "unconfirmed" && (
+        <>
+          <button onClick={() => void phase.retry()}>Retry same command</button>
+          <button onClick={() => void phase.check()}>Check status</button>
+        </>
+      )}
+      {phase.kind === "paused" && <button onClick={() => void phase.resume()}>Continue</button>}
+      {chat.messages.map((message) => (
+        <section key={message.id} data-sender={message.role}>
+          {message.parts.map((part, index) =>
+            part.type === "tool" ? (
+              <ToolView
+                key={part.id}
+                part={part}
+                tools={tools}
+                onError={onError}
+                renderTool={({ part: tool, children, result }) => (
+                  <article aria-label={tool.name}>
+                    {children}
+                    {result}
+                  </article>
+                )}
+              />
+            ) : (
+              <p key={index}>{part.text}</p>
+            ),
+          )}
+        </section>
       ))}
-      <ChatTranscript
-        messages={chat.messages}
-        renderMessage={({ message, children }) => (
-          <section data-sender={message.role}>{children}</section>
-        )}
-        renderText={({ text }) => <p>{text}</p>}
-        renderTool={({ part, children, result }): ReactNode => (
-          <article aria-label={part.name}>
-            {children}
-            {result}
-          </article>
-        )}
-      />
-    </ChatSessionProvider>
+    </>
   );
 }
 
 forEachRuntime((runtime) => {
-  it(`${runtime.name}: useChat delivers a plugin decline over HTTP and renders the accepted declined state`, async () => {
+  it(`${runtime.name}: useChat delivers a generator decline over HTTP and renders the accepted declined state`, async () => {
     const { app, requests } = createDeclineApp(runtime);
     const endpoint = "/api/decline";
     const storageKey = `sweatpants:chat:${encodeURIComponent(endpoint)}`;
@@ -258,7 +317,7 @@ forEachRuntime((runtime) => {
     const mount = () =>
       render(
         <StrictMode>
-          <ChatSurface endpoint={endpoint} plugins={[sharePlugin]} fetch={send} storage={storage} />
+          <ChatSurface endpoint={endpoint} tools={[shareUI]} fetch={send} storage={storage} />
         </StrictMode>,
       );
     let ui = mount();
@@ -274,9 +333,13 @@ forEachRuntime((runtime) => {
     expect(ui.getByText("Let me ask first.")).toBeTruthy();
     fireEvent.click(ui.getByRole("button", { name: "Decline sharing" }));
 
-    // In flight: a local decline is never presented as an accepted decline.
+    // In flight: a local decline is never presented as an accepted decline, and a healthy
+    // in-flight send is `sending` — never `unconfirmed` and never offering a Retry button.
     await ui.findByText("Declining: not now");
     expect(ui.queryByText(/^Declined:/)).toBeNull();
+    expect(ui.getByTestId("phase").textContent).toBe("sending");
+    expect(ui.queryByRole("button", { name: "Retry same command" })).toBeNull();
+    expect(ui.queryByRole("button", { name: "Check status" })).toBeNull();
     expect(declineBodies).toHaveLength(1);
     // The exact command was persisted before it was sent.
     expect(retainedAtSend[0]).toBe(declineBodies[0]);
@@ -285,8 +348,14 @@ forEachRuntime((runtime) => {
       error: { reason: "not now" },
     });
     releaseFirstDecline();
-    await ui.findByText("Decline unconfirmed");
+    // Lost delivery: the session is unconfirmed with explicit recovery, and the matching
+    // interaction view carries the error plus its own retry/check.
+    await ui.findByText("Decline unconfirmed: Offline before delivery");
     expect(ui.getByTestId("session-error").textContent).toBe("Offline before delivery");
+    expect(ui.getByTestId("phase").textContent).toBe("unconfirmed");
+    expect(ui.getByText("Interaction retry available")).toBeTruthy();
+    expect(ui.getByText("Interaction check available")).toBeTruthy();
+    expect(ui.getByRole("button", { name: "Check status" })).toBeTruthy();
 
     // Explicit retry resends the same retained body; the server accepts the decline.
     fireEvent.click(ui.getByRole("button", { name: "Retry same command" }));
@@ -339,7 +408,7 @@ forEachRuntime((runtime) => {
     };
     // Persist a thread with an open share question through a client that knows the contract.
     let ui = render(
-      <ChatSurface endpoint={endpoint} plugins={[sharePlugin]} fetch={send} storage={storage} />,
+      <ChatSurface endpoint={endpoint} tools={[shareUI]} fetch={send} storage={storage} />,
     );
     onTestFinished(() => ui.unmount());
     await waitFor(() =>
@@ -352,7 +421,7 @@ forEachRuntime((runtime) => {
     // A client without that contract (unregistered or retired tool) reloads the same thread.
     ui = render(
       <StrictMode>
-        <ChatSurface endpoint={endpoint} plugins={[]} fetch={send} storage={storage} />
+        <ChatSurface endpoint={endpoint} tools={[]} fetch={send} storage={storage} />
       </StrictMode>,
     );
     await ui.findByText("Let me ask first.");
@@ -360,5 +429,48 @@ forEachRuntime((runtime) => {
     expect(ui.getByText("Share the weather")).toBeTruthy();
     expect(ui.queryByTestId("session-error")).toBeNull();
     expect(ui.queryByText("Share weather?")).toBeNull();
+  });
+
+  it(`${runtime.name}: a single-step component declines directly through onDecline`, async () => {
+    const { app, requests } = createDeclineApp(runtime);
+    const storage = memoryStorage();
+    const declines: unknown[] = [];
+    const send: typeof fetch = async (url, init) => {
+      const request = new Request(new URL(String(url), "http://localhost"), init);
+      const context = {
+        request,
+        params: { thread: new URL(request.url).pathname.split("/").at(-1)! },
+      };
+      if (request.method === "GET") {
+        return app.handlers.GET(context);
+      }
+      const body = JSON.parse(await request.clone().text());
+      if (body.type === "decline") {
+        declines.push(body.error);
+      }
+      return app.handlers.POST(context);
+    };
+    const ui = render(
+      <StrictMode>
+        <ChatSurface
+          endpoint="/api/step-decline"
+          tools={[shareStepUI]}
+          fetch={send}
+          storage={storage}
+        />
+      </StrictMode>,
+    );
+    onTestFinished(() => ui.unmount());
+    await waitFor(() =>
+      expect(ui.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(false),
+    );
+    fireEvent.click(ui.getByRole("button", { name: "Send" }));
+    await ui.findByText("Share weather in one step?");
+    fireEvent.click(ui.getByRole("button", { name: "Decline in one step" }));
+    await ui.findByText("Declined: one step");
+    await ui.findByText("Not shared: one step");
+    expect(declines).toEqual([{ reason: "one step" }]);
+    expect(ui.queryByRole("button", { name: "Decline in one step" })).toBeNull();
+    expect(requests).toHaveLength(2);
   });
 });

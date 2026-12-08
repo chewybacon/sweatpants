@@ -3,14 +3,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useSyncExternalStore } from "react";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
 import {
-  ToolUIProvider,
-  ToolOutlet,
-  definePlugin,
-  type PluginElicitHandler,
+  ToolView,
+  defineToolUI,
+  type InteractionGenerator,
+  type ToolInteractionView,
+  type ToolPart,
+  type ToolUIError,
 } from "@sweatpan.tsx/chat";
 import { pickCard } from "../../../../../apps/yo-chat-v2/src/tools/pick-card.ts";
 import { CardPicker } from "../../../../../apps/yo-chat-v2/src/cards/CardPicker.tsx";
@@ -225,8 +227,22 @@ forEachRuntime((runtime) => {
   });
 });
 
+/** A running card tool holding exactly the given interactions, as a chat or standalone source folds it. */
+function cardPart(interactions: readonly ToolInteractionView[]): ToolPart {
+  return {
+    type: "tool",
+    id: "call-card",
+    name: pickCardContract.name!,
+    program: pickCard.id,
+    invocation: { kind: "model", callId: "call-card" },
+    state: "running",
+    phase: "awaiting-input",
+    parts: interactions.map((interaction) => ({ type: "interaction", interaction })),
+  };
+}
+
 forEachRuntime((runtime) => {
-  it(`${runtime.name}: one registered plugin moves between a message node and sidebar without owning delivery`, async () => {
+  it(`${runtime.name}: one tool UI renders an interaction in any location without owning delivery`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "card-outlet-"));
     const handlers = createCardHandlers(
       runtime,
@@ -260,24 +276,28 @@ forEachRuntime((runtime) => {
     await client.connect();
     await client.start({});
     expect(cardUI.program).toBe(pickCard.id);
-    const checkChoose: PluginElicitHandler<typeof chooseCard> = function* (input) {
+    const checkChoose: InteractionGenerator<typeof chooseCard> = function* (input) {
       expectTypeOf(input.cards).toEqualTypeOf<PlayingCard[]>();
       return input.cards[0]!;
     };
-    void definePlugin(pickCardContract).onElicit({ chooseCard: checkChoose });
-    const question = client.presentation.getSnapshot()[0]!;
+    void defineToolUI(pickCardContract, { interactions: { chooseCard: checkChoose } });
+    const tools = [cardUI];
+    const question = client.interactions.getSnapshot()[0]!;
+    // The application chooses where a part renders; the session owns delivery.
+    function Placed({ placement, at }: { readonly placement: string; readonly at: string }) {
+      const { part } = useSyncExternalStore(client.subscribe, client.getSnapshot);
+      return placement === at && part ? <ToolView part={part} tools={tools} /> : null;
+    }
     const layout = (placement: string) => (
       <StrictMode>
-        <ToolUIProvider source={client.presentation} plugins={[cardUI]} placement={() => placement}>
-          <section aria-label="Message tree">
-            <article>
-              <ToolOutlet question={question.id} />
-            </article>
-          </section>
-          <aside aria-label="Sidebar">
-            <ToolOutlet placement="sidebar" />
-          </aside>
-        </ToolUIProvider>
+        <section aria-label="Message tree">
+          <article>
+            <Placed placement={placement} at="inline" />
+          </article>
+        </section>
+        <aside aria-label="Sidebar">
+          <Placed placement={placement} at="sidebar" />
+        </aside>
       </StrictMode>
     );
     ui = render(layout("inline"));
@@ -293,12 +313,12 @@ forEachRuntime((runtime) => {
     ).toBeNull();
     expect(writes).toBe(0);
     ui.unmount();
-    expect(client.presentation.getSnapshot()[0]!.canRespond).toBe(true);
+    expect(client.interactions.getSnapshot()[0]!.canRespond).toBe(true);
     ui = render(layout("sidebar"));
     fireEvent.click(within(ui.getByRole("complementary")).getByRole("button", { name: "Q♥" }));
     await ui.findByText("You picked: Q♥");
-    await waitFor(() => expect(client.presentation.getSnapshot()[0]!.state).toBe("answered"));
-    expect(client.presentation.getSnapshot()[0]!.id).toBe(question.id);
+    await waitFor(() => expect(client.interactions.getSnapshot()[0]!.state).toBe("replied"));
+    expect(client.interactions.getSnapshot()[0]!.id).toBe(question.id);
     ui.rerender(layout("inline"));
     expect(
       within(ui.getByRole("region", { name: "Message tree" }))
@@ -315,17 +335,16 @@ forEachRuntime((runtime) => {
     if (completed?.status === "completed") {
       expectTypeOf(completed.value.card).toEqualTypeOf<PlayingCard>();
       expect(completed.value.card).toEqual({ rank: "Q", suit: "hearts", display: "Q♥" });
-      const answered = client.presentation.getSnapshot()[0]!;
-      const snapshot = [
-        answered,
-        { ...answered, id: "unknown-effect", effect: "future/effect" },
-        { ...answered, id: "unknown-program", program: "future/program" },
-      ];
-      const source = { getSnapshot: () => snapshot, subscribe: () => () => {} };
+      const answered = client.interactions.getSnapshot()[0]!;
       ui.rerender(
-        <ToolUIProvider source={source} plugins={[cardUI]}>
-          <ToolOutlet />
-        </ToolUIProvider>,
+        <ToolView
+          part={cardPart([
+            answered,
+            { ...answered, id: "unknown-effect", effect: "future/effect" },
+            { ...answered, id: "unknown-program", program: "future/program" },
+          ])}
+          tools={tools}
+        />,
       );
       expect(ui.getByText("You picked: Q♥")).toBeTruthy();
       expect(ui.getByText("No UI registered for future/program").getAttribute("role")).toBe(
@@ -335,7 +354,7 @@ forEachRuntime((runtime) => {
     }
   });
 
-  it(`${runtime.name}: definePlugin generator runs multi-step ctx.render wizard and runs ctx.ensure cleanup on unmount`, async () => {
+  it(`${runtime.name}: a generator runs a multi-step ctx.render wizard and runs ctx.ensure cleanup once settled`, async () => {
     const cleanups: string[] = [];
     const answers: unknown[] = [];
     function StepOne({ onRespond }: { readonly onRespond: (draft: string) => void }) {
@@ -356,21 +375,23 @@ forEachRuntime((runtime) => {
         </div>
       );
     }
-    const multiStepPlugin = definePlugin(pickCardContract).onElicit({
-      *chooseCard(input, ctx) {
-        yield* ctx.ensure(() => {
-          cleanups.push("wizard-closed");
-        });
-        while (true) {
-          const draft = yield* ctx.render(StepOne, {});
-          const ok = yield* ctx.render(StepTwo, { draft });
-          if (ok) {
-            return input.cards[0]!;
+    const wizard = defineToolUI(pickCardContract, {
+      interactions: {
+        *chooseCard(input, ctx) {
+          yield* ctx.ensure(() => {
+            cleanups.push("wizard-closed");
+          });
+          while (true) {
+            const draft = yield* ctx.render(StepOne, {});
+            const ok = yield* ctx.render(StepTwo, { draft });
+            if (ok) {
+              return input.cards[0]!;
+            }
           }
-        }
+        },
       },
     });
-    const question = {
+    const interaction: ToolInteractionView = {
       id: "q-wizard",
       execution: "exec-1",
       program: pickCard.id,
@@ -379,24 +400,20 @@ forEachRuntime((runtime) => {
         prompt: "Pick a card",
         cards: [{ rank: "A", suit: "spades", display: "A♠" }],
       },
-      state: "pending" as const,
-      delivery: "idle" as const,
+      state: "waiting",
+      delivery: "idle",
       canRespond: true,
       async respond(value: unknown) {
         answers.push(value);
       },
     };
-    const snapshot = [question];
-    const source = { getSnapshot: () => snapshot, subscribe: () => () => {} };
     const ui = render(
       <StrictMode>
-        <ToolUIProvider source={source} plugins={[multiStepPlugin]}>
-          <ToolOutlet />
-        </ToolUIProvider>
+        <ToolView part={cardPart([interaction])} tools={[wizard]} />
       </StrictMode>,
     );
     onTestFinished(() => ui.unmount());
-    // Step 1 -> Step 2 -> Back -> Step 1 -> Step 2 -> Confirm -> single answer
+    // Step 1 -> Step 2 -> Back -> Step 1 -> Step 2 -> Confirm -> single reply
     fireEvent.click(await ui.findByRole("button", { name: "Pick draft" }));
     expect(await ui.findByText("Confirm A♠?")).toBeTruthy();
     expect(answers).toHaveLength(0);
@@ -408,14 +425,16 @@ forEachRuntime((runtime) => {
     expect(cleanups).toContain("wizard-closed");
   });
 
-  it(`${runtime.name}: definePlugin surfaces generator errors via onPluginError and alert role`, async () => {
-    const reported: unknown[] = [];
-    const brokenPlugin = definePlugin(pickCardContract).onElicit({
-      *chooseCard() {
-        throw new Error("Wizard exploded");
+  it(`${runtime.name}: generator errors reach onError and the alert fallback`, async () => {
+    const reported: ToolUIError[] = [];
+    const broken = defineToolUI(pickCardContract, {
+      interactions: {
+        *chooseCard(_input, _ctx) {
+          throw new Error("Wizard exploded");
+        },
       },
     });
-    const question = {
+    const interaction: ToolInteractionView = {
       id: "q-broken",
       execution: "exec-broken",
       program: pickCard.id,
@@ -424,22 +443,18 @@ forEachRuntime((runtime) => {
         prompt: "Pick a card",
         cards: [{ rank: "A", suit: "spades", display: "A♠" }],
       },
-      state: "pending" as const,
-      delivery: "idle" as const,
+      state: "waiting",
+      delivery: "idle",
       canRespond: true,
       async respond() {},
     };
-    const snapshot = [question];
-    const source = { getSnapshot: () => snapshot, subscribe: () => () => {} };
     const ui = render(
       <StrictMode>
-        <ToolUIProvider
-          source={source}
-          plugins={[brokenPlugin]}
-          onPluginError={(failure) => reported.push(failure)}
-        >
-          <ToolOutlet />
-        </ToolUIProvider>
+        <ToolView
+          part={cardPart([interaction])}
+          tools={[broken]}
+          onError={(failure) => reported.push(failure)}
+        />
       </StrictMode>,
     );
     onTestFinished(() => ui.unmount());
@@ -449,7 +464,7 @@ forEachRuntime((runtime) => {
     expect(reported[0]).toMatchObject({
       program: pickCard.id,
       effect: chooseCard.id,
-      questionId: "q-broken",
+      interaction: "q-broken",
     });
   });
 });

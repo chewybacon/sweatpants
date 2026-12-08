@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as stylex from "@stylexjs/stylex";
-import { definePlugin, type SelectedQuestionProps } from "@sweatpan.tsx/chat";
+import { defineToolUI, type InteractionSummaryProps } from "@sweatpan.tsx/chat";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -9,8 +9,8 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Text } from "@astryxdesign/core/Text";
 import {
   bookFlightContract,
-  pickFlight,
-  pickSeat,
+  type pickFlight,
+  type pickSeat,
   type Flight,
   type FlightChoice,
   type Route,
@@ -60,10 +60,12 @@ const styles = stylex.create({
 function FlightList({
   route,
   flights,
+  isDisabled,
   onRespond,
 }: {
   readonly route: Route;
   readonly flights: readonly Flight[];
+  readonly isDisabled?: boolean;
   readonly onRespond: (choice: FlightChoice) => void;
 }) {
   return (
@@ -99,6 +101,7 @@ function FlightList({
               </Text>
               <Button
                 label={`Choose ${flight.flightNumber}`}
+                isDisabled={isDisabled}
                 onClick={() => onRespond({ flightId: flight.id })}
               >
                 Select
@@ -111,12 +114,11 @@ function FlightList({
   );
 }
 
-function FlightSummary({
-  input,
-  value: flight,
-  confirming,
-  phase,
-}: SelectedQuestionProps<typeof pickFlight>) {
+function FlightSummary(props: InteractionSummaryProps<typeof pickFlight>) {
+  if (props.phase !== "sending" && props.phase !== "unconfirmed" && props.phase !== "replied") {
+    return null;
+  }
+  const { input, value: flight, phase } = props;
   return (
     <VStack gap={2}>
       <HStack gap={2} justify="between" wrap="wrap">
@@ -131,7 +133,7 @@ function FlightSummary({
       <Text color="secondary">
         {flight.airline} · {flight.departure}–{flight.arrival} · {flight.duration}
       </Text>
-      {confirming && <Text role="status">Confirming your flight…</Text>}
+      {phase === "sending" && <Text role="status">Confirming your flight…</Text>}
       {phase === "unconfirmed" && <Text role="status">Flight choice unconfirmed</Text>}
       <Divider />
     </VStack>
@@ -148,9 +150,11 @@ function seatPositionLabel(seat: string | undefined) {
 
 function SeatPicker({
   seatMap,
+  isDisabled,
   onRespond,
 }: {
   readonly seatMap: SeatMap;
+  readonly isDisabled?: boolean;
   readonly onRespond: (choice: SeatChoice) => void;
 }) {
   const [selected, setSelected] = useState<SeatChoice>();
@@ -227,7 +231,7 @@ function SeatPicker({
                           label={`${seatCode}${taken ? " unavailable" : ""}`}
                           aria-pressed={chosen}
                           variant={chosen ? "primary" : "secondary"}
-                          isDisabled={taken}
+                          isDisabled={isDisabled || taken}
                           xstyle={[
                             styles.seat,
                             taken && styles.unavailable,
@@ -254,9 +258,9 @@ function SeatPicker({
         <Button
           label={code ? `Confirm seat ${code}` : "Confirm seat"}
           variant="primary"
-          isDisabled={!selected}
+          isDisabled={isDisabled || !selected}
           onClick={() => {
-            if (selected) {
+            if (selected && !isDisabled) {
               onRespond(selected);
             }
           }}
@@ -266,12 +270,11 @@ function SeatPicker({
   );
 }
 
-function SeatSummary({
-  input,
-  value: code,
-  confirming,
-  phase,
-}: SelectedQuestionProps<typeof pickSeat>) {
+function SeatSummary(props: InteractionSummaryProps<typeof pickSeat>) {
+  if (props.phase !== "sending" && props.phase !== "unconfirmed" && props.phase !== "replied") {
+    return null;
+  }
+  const { input, value: code, phase } = props;
   return (
     <HStack justify="between" align="center" gap={3} wrap="wrap">
       <VStack gap={1}>
@@ -282,27 +285,25 @@ function SeatSummary({
           {seatPositionLabel(code.slice(-1))} seat · {input.flight.flightNumber}
         </Text>
       </VStack>
-      {confirming && <Text role="status">Confirming booking…</Text>}
+      {phase === "sending" && <Text role="status">Confirming booking…</Text>}
       {phase === "unconfirmed" && <Text role="status">Seat choice unconfirmed</Text>}
     </HStack>
   );
 }
 
-export const flightUI = definePlugin(bookFlightContract)
-  .copy({
+export const flightUI = defineToolUI(bookFlightContract, {
+  copy: {
     label: false,
     working: "Searching flights…",
     waiting: "Your choices are saved as you go. Complete the step above to continue.",
     completed: "Demo booking recorded",
-  })
-  .elicit({ pickFlight: FlightList, pickSeat: SeatPicker })
-  .selection({
-    pickFlight: FlightSummary,
-    pickSeat: SeatSummary,
-  })
-  .result(({ value }) => (
+  },
+  interactions: { pickFlight: FlightList, pickSeat: SeatPicker },
+  summary: { pickFlight: FlightSummary, pickSeat: SeatSummary },
+  result: ({ value }) => (
     <Text>
       {value.flight.airline} {value.flight.flightNumber} · Seat {value.seat} · {value.ticket}.{" "}
       {value.travelTip}
     </Text>
-  ));
+  ),
+});

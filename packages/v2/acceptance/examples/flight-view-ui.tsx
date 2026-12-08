@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { definePlugin, ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
+import { defineToolUI, ToolView } from "@sweatpan.tsx/chat";
 import { createChatContext } from "@sweatpan.tsx/chat/internal";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { ToolPresentationQuestion } from "@sweatpan.ts/chat-client";
+import type { ToolInteractionView, ToolPart } from "@sweatpan.ts/chat-client";
 import type {
   FlightClient,
   FlightPart,
@@ -34,9 +34,9 @@ function ActionButton<T>({
   return <button onClick={() => onRespond(value)}>{label}</button>;
 }
 
-const plugins = [
-  definePlugin(chooseFlight)
-    .onElicit({
+const tools = [
+  defineToolUI(chooseFlight, {
+    interactions: {
       *pickFlight(flights, ctx) {
         const flight = flights[0]?.id;
         return yield* ctx.render(ActionButton<"flight-1" | "flight-2">, {
@@ -51,29 +51,47 @@ const plugins = [
           value: seat === "2B" ? "2B" : "2A",
         });
       },
-    })
-    .answered({
-      pickFlight: ({ outcome }) => (
+    },
+    summary: {
+      pickFlight: (props) => (
         <button disabled>
-          {outcome?.ok ? `Selected flight ${outcome.value}` : "Answer flight"}
+          {props.phase === "replied" ? `Selected flight ${props.value}` : "Answer flight"}
         </button>
       ),
-      pickSeat: ({ outcome }) => (
-        <button disabled>{outcome?.ok ? `Selected seat ${outcome.value}` : "Answer seat"}</button>
+      pickSeat: (props) => (
+        <button disabled>
+          {props.phase === "replied" ? `Selected seat ${props.value}` : "Answer seat"}
+        </button>
       ),
-    }),
-  definePlugin(saveItinerary)
-    .onElicit({
+    },
+  }),
+  defineToolUI(saveItinerary, {
+    interactions: {
       *confirmSave(_input, ctx) {
         return yield* ctx.render(ActionButton<"save">, { label: "Answer save", value: "save" });
       },
-    })
-    .answered({
-      confirmSave: ({ outcome }) => (
-        <button disabled>{outcome?.ok ? "Saved" : "Answer save"}</button>
+    },
+    summary: {
+      confirmSave: (props) => (
+        <button disabled>{props.phase === "replied" ? "Saved" : "Answer save"}</button>
       ),
-    }),
+    },
+  }),
 ];
+
+/** Wrap one interaction in the tool part `<ToolView>` renders. */
+function interactionPart(interaction: ToolInteractionView): ToolPart {
+  return {
+    type: "tool",
+    id: interaction.id,
+    name: interaction.program,
+    program: interaction.program,
+    invocation: { kind: "owned", execution: interaction.execution },
+    parts: [{ type: "interaction", interaction }],
+    phase: interaction.state === "waiting" ? "awaiting-input" : "running",
+    state: "running",
+  };
+}
 
 /** The application still owns observation, commands and advancement. */
 export function FlightPanel({ client }: { readonly client: FlightClient }) {
@@ -98,8 +116,8 @@ function FlightPresentation({ client }: { client: FlightClient }) {
   }, [client]);
   // This adapter translates this application's validated conversation vocabulary;
   // it is not a new generic conversation or delivery protocol.
-  const source = useMemo(() => {
-    const entries: ToolPresentationQuestion[] = [];
+  const interactions = useMemo(() => {
+    const entries = new Map<string, ToolInteractionView>();
     function collect(parts: readonly FlightPart[], invocation: string) {
       for (const part of parts) {
         if ("parts" in part) {
@@ -123,13 +141,18 @@ function FlightPresentation({ client }: { client: FlightClient }) {
               : part.kind === "seat"
                 ? part.response.seat
                 : "save";
-        entries.push({
+        entries.set(part.id, {
           id: part.id,
           execution: invocation,
           program: part.kind === "save" ? saveItinerary.id : chooseFlight.id,
           effect: effect.id,
           input: part.kind === "flight" ? part.question.choices : part.question,
-          state: part.state === "answered" || part.state === "cancelled" ? part.state : "pending",
+          state:
+            part.state === "answered"
+              ? "replied"
+              : part.state === "cancelled"
+                ? "cancelled"
+                : "waiting",
           delivery:
             delivery?.id === part.id ? (delivery.failed ? "unconfirmed" : "sending") : "idle",
           canRespond: !!target && !delivery,
@@ -206,31 +229,37 @@ function FlightPresentation({ client }: { client: FlightClient }) {
       }
     }
     collect(view?.messages ?? [], "conversation");
-    const snapshot = Object.freeze(entries);
-    // Immutable source: context replacement propagates each new snapshot to outlets.
-    return { getSnapshot: () => snapshot, subscribe: () => () => {} };
+    return entries;
   }, [view, answer, refresh, delivery, client]);
   return (
-    <ToolUIProvider source={source} plugins={plugins}>
-      <FlightMessages toolUI />
+    <>
+      <FlightMessages interactions={interactions} />
       {error && <p role="alert">{error}</p>}
       {delivery?.failed && (
         <p role="alert">Answer not confirmed. Reconnect before choosing again.</p>
       )}
-    </ToolUIProvider>
+    </>
   );
 }
 
-export function FlightMessages({ toolUI = false }: { readonly toolUI?: boolean }) {
+export function FlightMessages({
+  interactions,
+}: {
+  /** Session-bound interactions by question ID; omit to render labels only. */
+  readonly interactions?: ReadonlyMap<string, ToolInteractionView>;
+}) {
   const { view } = useChat();
   function render(parts: readonly FlightPart[]): ReactNode {
-    return parts.map((part) => (
-      <section key={part.id} data-node={part.id}>
-        <p>{flightPartLabel(part)}</p>
-        {toolUI && part.type === "question" && <ToolOutlet question={part.id} />}
-        {"parts" in part && render(part.parts)}
-      </section>
-    ));
+    return parts.map((part) => {
+      const interaction = part.type === "question" ? interactions?.get(part.id) : undefined;
+      return (
+        <section key={part.id} data-node={part.id}>
+          <p>{flightPartLabel(part)}</p>
+          {interaction && <ToolView part={interactionPart(interaction)} tools={tools} />}
+          {"parts" in part && render(part.parts)}
+        </section>
+      );
+    });
   }
   return <div>{view && render(view.messages)}</div>;
 }

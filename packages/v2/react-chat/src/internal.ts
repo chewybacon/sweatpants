@@ -1,5 +1,5 @@
 // Low-level participant bindings for custom (non-HTTP-chat) conversation clients and
-// runtime-hosted elicitation. Threaded HTTP chat uses the root `useChat` / `definePlugin` surface.
+// runtime-hosted elicitation. Threaded HTTP chat uses the root `useChat` / `defineToolUI` / `ToolView` surface.
 export { createChatContext } from "./chat-context.ts";
 export type { ChatProviderProps, ChatState } from "./contracts.ts";
 export { createReactElicitHost } from "./react-elicit.ts";

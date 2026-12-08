@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { defineToolContract } from "@sweatpan.ts/tools/contract";
-import { definePlugin, ToolResult, ToolUIProvider, type ToolResultProps } from "@sweatpan.tsx/chat";
+import { defineToolUI, ToolView, type ToolPart } from "@sweatpan.tsx/chat";
 
 it("renders only the current validated result, even when an older validation settles later", async () => {
   let releaseFirstValidation!: () => void;
@@ -33,12 +33,16 @@ it("renders only the current validated result, even when an older validation set
     },
   });
   const rendered: string[] = [];
-  const plugin = definePlugin(contract).result(({ value }) => {
-    rendered.push(value.label);
-    return <output>{value.label}</output>;
-  });
+  const tools = [
+    defineToolUI(contract, {
+      result: ({ value }) => {
+        rendered.push(value.label);
+        return <output>{value.label}</output>;
+      },
+    }),
+  ];
   function show(result: unknown) {
-    const part: ToolResultProps["part"] = {
+    const part: ToolPart = {
       type: "tool",
       id: "call",
       name: "result",
@@ -49,11 +53,7 @@ it("renders only the current validated result, even when an older validation set
       invocation: { kind: "model", callId: "call" },
       parts: [],
     };
-    return (
-      <ToolUIProvider plugins={[plugin]}>
-        <ToolResult part={part} />
-      </ToolUIProvider>
-    );
+    return <ToolView part={part} tools={tools} />;
   }
   const ui = render(show("old"));
   try {

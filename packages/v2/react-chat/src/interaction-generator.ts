@@ -1,0 +1,149 @@
+import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ToolInteractionView } from "@sweatpan.ts/chat-client";
+import { isOpen } from "./interaction-phase.ts";
+import {
+  DECLINE_BRAND,
+  type ErasedInteractionGenerator,
+  type ErasedRenderContext,
+  type InteractionInstruction,
+} from "./types.ts";
+
+function isDecline(value: unknown): value is { readonly error: unknown } {
+  return typeof value === "object" && value !== null && DECLINE_BRAND in value;
+}
+
+function runCleanup(cleanup: () => void) {
+  try {
+    cleanup();
+  } catch (error) {
+    console.error("Interaction cleanup failed:", error);
+  }
+}
+
+/** Run one multi-step generator for an open interaction and return its current step.
+ * Owned by the mounted slot: starts after commit while the interaction is waiting with idle
+ * delivery, survives `canRespond` dips (steps ignore responses until permitted), and runs
+ * `ctx.ensure` cleanups as soon as the interaction leaves that state or the slot unmounts. */
+export function useInteractionGenerator(
+  interaction: ToolInteractionView,
+  generator: ErasedInteractionGenerator | undefined,
+  report: (error: unknown) => void,
+): ReactNode {
+  const open = generator !== undefined && isOpen(interaction);
+  const latest = useRef({ interaction, report });
+  const [step, setStep] = useState<ReactNode>(null);
+  // Restart only when a finished run's reply was not accepted and the interaction is still open.
+  const [run, setRun] = useState(0);
+  useEffect(() => {
+    latest.current = { interaction, report };
+  });
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let active = true;
+    let current = 0;
+    let iterator: Iterator<InteractionInstruction, unknown, unknown> | undefined;
+    const cleanups: (() => void)[] = [];
+    const stop = () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      const pending = iterator;
+      iterator = undefined;
+      if (pending?.return) {
+        try {
+          pending.return(undefined);
+        } catch (error) {
+          console.error("Interaction handler failed during cancellation:", error);
+        }
+      }
+      while (cleanups.length) {
+        runCleanup(cleanups.pop()!);
+      }
+      setStep(null);
+    };
+    const fail = (error: unknown) => {
+      iterator = undefined;
+      stop();
+      latest.current.report(error);
+    };
+    const settle = async (value: unknown) => {
+      const view = latest.current.interaction;
+      try {
+        if (!isDecline(value)) {
+          await view.respond(value);
+        } else if (view.decline) {
+          await view.decline(value.error);
+        } else {
+          throw new Error(
+            `Decline is not supported by this source (${view.program}/${view.effect})`,
+          );
+        }
+      } catch (error) {
+        latest.current.report(error);
+        return;
+      }
+      // An inert reply (session moved on before the click landed) leaves the interaction open.
+      if (isOpen(latest.current.interaction)) {
+        setRun((count) => count + 1);
+      }
+    };
+    const advance = (resumed?: { readonly value: unknown }) => {
+      if (!active || !iterator) {
+        return;
+      }
+      try {
+        let result = resumed ? iterator.next(resumed.value) : iterator.next();
+        while (!result.done) {
+          const instruction = result.value;
+          if (instruction.kind === "ensure") {
+            cleanups.push(instruction.cleanup);
+            result = iterator.next(undefined);
+            continue;
+          }
+          const id = ++current;
+          let responded = false;
+          const onRespond = (value: unknown) => {
+            if (!active || responded || id !== current || !latest.current.interaction.canRespond) {
+              return;
+            }
+            responded = true;
+            advance({ value });
+          };
+          setStep(
+            createElement(instruction.component, { ...instruction.props, key: id, onRespond }),
+          );
+          return;
+        }
+        iterator = undefined;
+        stop();
+        void settle(result.value);
+      } catch (error) {
+        fail(error);
+      }
+    };
+    const ctx: ErasedRenderContext = {
+      *render(component, props) {
+        return yield { kind: "render", component, props };
+      },
+      *ensure(cleanup) {
+        yield { kind: "ensure", cleanup };
+      },
+      decline: (error) => Object.freeze({ [DECLINE_BRAND]: true as const, error }),
+      get interaction() {
+        return latest.current.interaction;
+      },
+    };
+    try {
+      iterator = generator(latest.current.interaction.input, ctx);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    advance();
+    return stop;
+  }, [open, generator, run]);
+  return open ? step : null;
+}

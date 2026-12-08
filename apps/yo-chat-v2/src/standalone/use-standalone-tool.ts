@@ -23,7 +23,7 @@ export function useStandaloneTool<
   }, [client]);
   return {
     ...state,
-    presentation: client.presentation,
+    interactions: client.interactions,
     start: client.start,
     refresh: client.refresh,
     retry: client.retry,

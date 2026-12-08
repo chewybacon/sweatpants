@@ -1,4 +1,5 @@
 import type { Outcome } from "@standard-durability/core";
+import type { ToolPart } from "@sweatpan.ts/chat-client";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { InvocationTarget, ToolInteractionRecord } from "@sweatpan.ts/tools";
@@ -55,6 +56,8 @@ export interface StandaloneSnapshot<R> {
   readonly pending: boolean;
   readonly view?: StandaloneView<R>;
   readonly error?: string;
+  /** Root execution and its interactions folded for `<ToolView>`; undefined until observed. */
+  readonly part?: ToolPart;
 }
 export type StandaloneInteraction<E> =
   E extends EffectDefinition<infer C, unknown, unknown, infer A, unknown>

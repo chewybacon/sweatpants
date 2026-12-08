@@ -14,7 +14,7 @@ import {
 } from "@sweatpan.ts/tools";
 import { defineToolContract } from "@sweatpan.ts/tools/contract";
 import { projectToolContract } from "@sweatpan.ts/tools/internal";
-import { definePlugin } from "@sweatpan.tsx/chat";
+import { defineToolUI } from "@sweatpan.tsx/chat";
 import { createStandaloneClient } from "../../../../../apps/yo-chat-v2/src/standalone/client.ts";
 import { createStandaloneHandlers } from "../../../../../apps/yo-chat-v2/src/standalone/server.ts";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
@@ -288,33 +288,33 @@ forEachRuntime((runtime) => {
       }
       return { amount: number.value, confirmed: approved.value };
     });
-    definePlugin(contract)
-      .onElicit({
-        *amount(input) {
+    defineToolUI(contract, {
+      interactions: {
+        // Generators take (input, ctx); the second parameter selects the generator signature.
+        *amount(input, _ctx) {
           expectTypeOf(input).toEqualTypeOf<{ label: string }>();
           return "42";
         },
-        *confirm(input) {
+        *confirm(input, ctx) {
           expectTypeOf(input).toEqualTypeOf<number>();
-          return true;
+          return input > 0 ? true : ctx.decline("nothing to confirm");
         },
-      })
-      .answered({
+      },
+      summary: {
         amount: (props) => {
           expectTypeOf(props.input).toEqualTypeOf<{ label: string }>();
-          if (props.submitted?.ok) {
-            expectTypeOf(props.submitted.value).toEqualTypeOf<string>();
-          }
-          if (props.outcome?.ok) {
-            expectTypeOf(props.outcome.value).toEqualTypeOf<number>();
+          if (props.phase === "sending" || props.phase === "replied") {
+            // Local replies are resolved through the effect before rendering.
+            expectTypeOf(props.value).toEqualTypeOf<number>();
           }
           return null;
         },
-      })
-      .result(({ value }) => {
+      },
+      result: ({ value }) => {
         expectTypeOf(value).toEqualTypeOf<{ amount: number; confirmed: boolean }>();
         return null;
-      });
+      },
+    });
     const directory = mkdtempSync(join(tmpdir(), "standalone-tool-"));
     onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
     const path = join(directory, "tools.sqlite");
@@ -377,10 +377,10 @@ forEachRuntime((runtime) => {
     expectTypeOf(first.input).toEqualTypeOf<{ label: string }>();
     expectTypeOf(first.respond).parameter(0).toEqualTypeOf<string>();
     expect(first.input).toEqual({ label: "Tickets" });
-    const initial = client.presentation.getSnapshot()[0]!;
+    const initial = client.interactions.getSnapshot()[0]!;
     expect(initial).toMatchObject({
       input: { label: "Tickets" },
-      state: "pending",
+      state: "waiting",
       delivery: "idle",
       canRespond: true,
     });
@@ -389,8 +389,8 @@ forEachRuntime((runtime) => {
     expect(client.getSnapshot().pending).toBe(false);
     expect(requests.filter((r) => r.method === "PUT")).toHaveLength(0);
     const deliveries: string[] = [];
-    const unsubscribe = client.presentation.subscribe(() => {
-      const question = client.presentation.getSnapshot()[0];
+    const unsubscribe = client.interactions.subscribe(() => {
+      const question = client.interactions.getSnapshot()[0];
       if (question) {
         deliveries.push(question.delivery);
       }
@@ -400,9 +400,9 @@ forEachRuntime((runtime) => {
     expect(deliveries).toContain("sending");
     expect(client.getSnapshot()).toMatchObject({ pending: true, error: "Invalid answer receipt" });
     expect(client.interaction("amount")).toBeUndefined();
-    expect(client.presentation.getSnapshot()[0]).toMatchObject({
+    expect(client.interactions.getSnapshot()[0]).toMatchObject({
       id: initial.id,
-      state: "pending",
+      state: "waiting",
       delivery: "unconfirmed",
       canRespond: false,
       submitted: { ok: true, value: "12" },
@@ -410,8 +410,8 @@ forEachRuntime((runtime) => {
     client.disconnect();
     client = createStandaloneClient(projectToolContract(tool), options);
     const refreshedDeliveries: string[] = [];
-    const stopObserving = client.presentation.subscribe(() => {
-      const question = client.presentation.getSnapshot()[0];
+    const stopObserving = client.interactions.subscribe(() => {
+      const question = client.interactions.getSnapshot()[0];
       if (question) {
         refreshedDeliveries.push(question.delivery);
       }
@@ -422,21 +422,21 @@ forEachRuntime((runtime) => {
     expect(requests.filter((r) => r.method === "PUT")).toHaveLength(1);
     expect(client.getSnapshot().pending).toBe(true);
     expect(client.interaction("confirm")).toBeUndefined();
-    expect(client.presentation.getSnapshot()[0]).toMatchObject({
+    expect(client.interactions.getSnapshot()[0]).toMatchObject({
       id: initial.id,
-      state: "answered",
+      state: "replied",
       delivery: "unconfirmed",
       canRespond: false,
       submitted: { ok: true, value: "12" },
       outcome: { ok: true, value: 12 },
     });
-    expect(client.presentation.getSnapshot()[1]).toMatchObject({
-      state: "pending",
+    expect(client.interactions.getSnapshot()[1]).toMatchObject({
+      state: "waiting",
       delivery: "idle",
       canRespond: false,
       input: 12,
     });
-    expect(client.presentation.getSnapshot()[1]!.submitted).toBeUndefined();
+    expect(client.interactions.getSnapshot()[1]!.submitted).toBeUndefined();
     await client.retry();
     expect(requests.filter((r) => r.method === "PUT")[1]).toEqual(
       requests.filter((r) => r.method === "PUT")[0],
@@ -459,11 +459,11 @@ forEachRuntime((runtime) => {
     expect(requests.filter((r) => r.method === "PUT")).toHaveLength(3);
     // A supported decline is an accepted domain outcome, not a delivery failure.
     await client.start("No tickets");
-    const declined = client.presentation.getSnapshot()[0]!;
+    const declined = client.interactions.getSnapshot()[0]!;
     expect(declined.decline).toBeDefined();
     await declined.decline!({ reason: "no-tickets" });
-    expect(client.presentation.getSnapshot()[0]).toMatchObject({
-      state: "answered",
+    expect(client.interactions.getSnapshot()[0]).toMatchObject({
+      state: "replied",
       delivery: "idle",
       canRespond: false,
       outcome: { ok: false, error: { reason: "no-tickets" } },

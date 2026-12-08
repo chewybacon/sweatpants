@@ -16,18 +16,23 @@ import type {
   AssistantPart,
   ChatMessage,
   ChatPhase,
-  ChatRecoveryAction,
   HttpChatClient,
   HttpChatClientConfig,
   HttpChatEnvironment,
   HttpChatState,
   Messages,
   ToolChild,
+  ToolInteractionView,
   ToolPart,
-  ToolPresentationQuestion,
 } from "./contracts.ts";
 import { defaultHttpChatEnvironment } from "./http-environment.ts";
 import { shareEqualValue } from "./structural-sharing.ts";
+
+const LOADING: ChatPhase = Object.freeze({ kind: "loading" });
+const IDLE: ChatPhase = Object.freeze({ kind: "idle" });
+const SENDING: ChatPhase = Object.freeze({ kind: "sending" });
+const RUNNING: ChatPhase = Object.freeze({ kind: "running" });
+const WAITING: ChatPhase = Object.freeze({ kind: "waiting" });
 
 type Retained = { thread: string; title: string; body?: string; pendingQuestion?: string };
 type QuestionCommand = Extract<ChatCommand, { readonly type: "answer" | "decline" }>;
@@ -36,13 +41,13 @@ function isQuestionCommand(command: ChatCommand | undefined): command is Questio
   return command?.type === "answer" || command?.type === "decline";
 }
 
-function submittedOutcome(command: QuestionCommand): ToolPresentationQuestion["submitted"] {
+function submittedOutcome(command: QuestionCommand): ToolInteractionView["submitted"] {
   return command.type === "answer"
     ? { ok: true, value: command.value }
     : { ok: false, error: command.error };
 }
 
-function acceptedOutcome(question: ChatQuestionView): ToolPresentationQuestion["outcome"] {
+function acceptedOutcome(question: ChatQuestionView): ToolInteractionView["outcome"] {
   if (question.state === "answered") {
     return { ok: true, value: question.value };
   }
@@ -52,14 +57,14 @@ function acceptedOutcome(question: ChatQuestionView): ToolPresentationQuestion["
   return undefined;
 }
 
-function presentationState(question: ChatQuestionView): ToolPresentationQuestion["state"] {
+function interactionState(question: ChatQuestionView): ToolInteractionView["state"] {
   switch (question.state) {
     case "open":
     case "blocked":
-      return "pending";
+      return "waiting";
     case "answered":
     case "declined":
-      return "answered";
+      return "replied";
     case "cancelled":
       return "cancelled";
   }
@@ -78,7 +83,7 @@ export function createHttpChatClient(
   let view: ChatView | undefined;
   let error: string | undefined;
   let previews: readonly { readonly id: string; readonly text: string }[] = [];
-  let presentation: readonly ToolPresentationQuestion[] = [];
+  let interactions: readonly ToolInteractionView[] = [];
   let recordedCache:
     | {
         readonly view: ChatView | undefined;
@@ -87,9 +92,10 @@ export function createHttpChatClient(
         readonly connected: boolean;
         readonly busy: boolean;
         readonly sendingAnswer: boolean;
+        readonly error: string | undefined;
         readonly messages: readonly ChatMessage[];
         readonly recordedIds: ReadonlySet<string>;
-        readonly presentation: readonly ToolPresentationQuestion[];
+        readonly interactions: readonly ToolInteractionView[];
         readonly waiting: boolean;
       }
     | undefined;
@@ -117,16 +123,12 @@ export function createHttpChatClient(
   };
   let snapshot: HttpChatState = Object.freeze({
     phase: Object.freeze({ kind: "loading" as const }),
-    busy: false,
-    view: undefined,
-    error: undefined,
     messages: Object.freeze([]),
-    canSend: false,
-    pending: undefined,
-    thinking: false,
-    recovery: Object.freeze([]),
+    error: undefined,
     threads: Object.freeze([]),
     current: undefined,
+    busy: false,
+    view: undefined,
   });
 
   function persist() {
@@ -136,10 +138,10 @@ export function createHttpChatClient(
     environment.storage.setItem(storageKey, JSON.stringify({ current: saved?.thread, threads }));
   }
 
-  function makePresentationQuestion(
+  function makeInteractionView(
     question: ChatQuestionView,
     command: ChatCommand | undefined,
-  ): ToolPresentationQuestion {
+  ): ToolInteractionView {
     const selected =
       isQuestionCommand(command) &&
       command.root === question.root &&
@@ -147,40 +149,44 @@ export function createHttpChatClient(
       saved?.pendingQuestion === question.id
         ? command
         : undefined;
+    const unconfirmed = selected !== undefined && !sendingAnswer;
     return Object.freeze({
       id: question.id,
       execution: question.execution,
       program: question.program,
       effect: question.effect,
       input: question.input,
-      state: presentationState(question),
+      state: interactionState(question),
       delivery: selected ? (sendingAnswer ? "sending" : "unconfirmed") : "idle",
       canRespond: connected && question.state === "open" && !busy && !command,
       submitted: selected ? submittedOutcome(selected) : undefined,
       outcome: acceptedOutcome(question),
+      error: unconfirmed ? error : undefined,
       respond: (value) => answer(question, { ok: true, value }),
       decline: (failure) => answer(question, { ok: false, error: failure }),
+      retry: unconfirmed ? retryAction : undefined,
+      check: unconfirmed ? refreshAction : undefined,
     });
   }
 
   function foldToolPart(
     part: ChatToolPartView,
-    questions: ReadonlyMap<ChatQuestionView, ToolPresentationQuestion>,
+    questions: ReadonlyMap<ChatQuestionView, ToolInteractionView>,
   ): ToolPart {
     const children: ToolChild[] = part.parts.map((child: ChatToolChildView): ToolChild => {
       if (child.type === "interaction") {
         const bound = questions.get(child.question);
         if (!bound) {
-          throw new Error(`Missing session question binding: ${child.question.id}`);
+          throw new Error(`Missing session interaction binding: ${child.question.id}`);
         }
-        return Object.freeze({ type: "interaction" as const, question: bound });
+        return Object.freeze({ type: "interaction" as const, interaction: bound });
       }
       return foldToolPart(child, questions);
     });
     const id =
       part.invocation.kind === "model" ? part.invocation.callId : part.invocation.execution;
     const awaitingInput = children.some(
-      (child) => child.type === "interaction" && child.question.state === "pending",
+      (child) => child.type === "interaction" && child.interaction.state === "waiting",
     );
     const phase =
       part.state === "completed"
@@ -217,7 +223,7 @@ export function createHttpChatClient(
 
   function foldAssistantPart(
     part: ChatTurnPartView,
-    questions: ReadonlyMap<ChatQuestionView, ToolPresentationQuestion>,
+    questions: ReadonlyMap<ChatQuestionView, ToolInteractionView>,
   ): AssistantPart {
     if (part.type === "text") {
       return Object.freeze({ type: "text" as const, text: part.text });
@@ -256,17 +262,18 @@ export function createHttpChatClient(
       recordedCache.pendingQuestion !== saved?.pendingQuestion ||
       recordedCache.connected !== connected ||
       recordedCache.busy !== busy ||
-      recordedCache.sendingAnswer !== sendingAnswer
+      recordedCache.sendingAnswer !== sendingAnswer ||
+      recordedCache.error !== error
     ) {
-      const boundByWire = new Map<ChatQuestionView, ToolPresentationQuestion>();
-      const allQuestions: ToolPresentationQuestion[] = [];
+      const boundByWire = new Map<ChatQuestionView, ToolInteractionView>();
+      const allInteractions: ToolInteractionView[] = [];
       let waiting = false;
       for (const turn of turns) {
         for (const message of turn.messages) {
           for (const question of iterateChatPartQuestions(message.parts)) {
-            const bound = makePresentationQuestion(question, command);
+            const bound = makeInteractionView(question, command);
             boundByWire.set(question, bound);
-            allQuestions.push(bound);
+            allInteractions.push(bound);
             if (question.state === "open") {
               waiting = true;
             }
@@ -318,13 +325,14 @@ export function createHttpChatClient(
         connected,
         busy,
         sendingAnswer,
+        error,
         messages: Object.freeze(recordedMessages),
         recordedIds,
-        presentation: Object.freeze(allQuestions),
+        interactions: Object.freeze(allInteractions),
         waiting,
       };
     }
-    presentation = recordedCache.presentation;
+    interactions = recordedCache.interactions;
     const activePreviews = busy
       ? previews.filter((preview) => !recordedCache!.recordedIds.has(preview.id))
       : [];
@@ -340,73 +348,51 @@ export function createHttpChatClient(
           ),
         ])
       : recordedCache.messages;
-    const last = turns.at(-1);
-    const running = last?.status === "running";
-    const canSend =
-      connected && !!view && loaded && !busy && !command && (!last || last.status === "completed");
-    const canContinue = running && !recordedCache.waiting && !command;
-    const phase: ChatPhase = !loaded
-      ? Object.freeze({ kind: "loading" as const })
-      : command
-        ? Object.freeze({ kind: "uncertain" as const, pending: command })
-        : busy
-          ? Object.freeze({ kind: "busy" as const })
-          : recordedCache.waiting
-            ? Object.freeze({ kind: "awaiting-input" as const })
-            : running
-              ? Object.freeze({ kind: "running" as const, canContinue })
-              : Object.freeze({ kind: "idle" as const });
-    const thinking = busy && messages.at(-1)?.role !== "assistant";
-    const recovery: ChatRecoveryAction[] = [];
-    if (command) {
-      recovery.push(
-        Object.freeze({
-          kind: "retry" as const,
-          label: "Retry same command",
-          disabled: busy,
-          run: retryAction,
-        }),
-      );
-    }
-    if (canContinue) {
-      recovery.push(
-        Object.freeze({
-          kind: "continue" as const,
-          label: "Continue conversation",
-          disabled: busy,
-          run: resumeAction,
-        }),
-      );
-    }
-    if (error) {
-      recovery.push(
-        Object.freeze({
-          kind: "refresh" as const,
-          label: "Check status",
-          disabled: busy,
-          run: refreshAction,
-        }),
-      );
-    }
     snapshot = Object.freeze({
-      phase,
+      phase: derivePhase(command, turns.at(-1)?.status, recordedCache.waiting),
+      messages,
+      error,
+      threads: Object.freeze(
+        threads.map(({ thread, title }) => Object.freeze({ id: thread, title })),
+      ),
+      current: saved?.thread,
       busy,
       view,
-      error,
-      messages,
-      canSend,
-      thinking,
-      recovery: Object.freeze(recovery),
-      current: saved?.thread,
-      pending: command,
-      threads: Object.freeze(threads.map(({ thread, title }) => Object.freeze({ thread, title }))),
     });
     for (const listener of listeners) {
       listener();
     }
   }
 
-  async function decodeQuestions(nextView: ChatView) {
+  /** Total session phase. A retained command is `sending` while any exchange is in flight and
+   * `unconfirmed` (with explicit retry/check) only when nothing is in flight. */
+  function derivePhase(
+    command: ChatCommand | undefined,
+    latest: ChatView["turns"][number]["status"] | undefined,
+    waiting: boolean,
+  ): ChatPhase {
+    // A disconnected session accepts no actions, so it must not advertise idle or recovery.
+    if (!loaded || !connected) {
+      return LOADING;
+    }
+    if (command) {
+      return busy
+        ? SENDING
+        : Object.freeze({ kind: "unconfirmed" as const, retry: retryAction, check: refreshAction });
+    }
+    if (busy) {
+      return view ? RUNNING : LOADING;
+    }
+    if (waiting) {
+      return WAITING;
+    }
+    if (latest === "running") {
+      return Object.freeze({ kind: "paused" as const, resume: resumeAction });
+    }
+    return IDLE;
+  }
+
+  async function decodeInteractions(nextView: ChatView) {
     for (const turn of nextView.turns) {
       for (const message of turn.messages) {
         for (const question of iterateChatPartQuestions(message.parts)) {
@@ -480,7 +466,7 @@ export function createHttpChatClient(
                 if (nextView.thread !== thread) {
                   throw new Error("Wrong conversation response");
                 }
-                await decodeQuestions(nextView);
+                await decodeInteractions(nextView);
                 if (!current()) {
                   return;
                 }
@@ -557,7 +543,7 @@ export function createHttpChatClient(
           [...iterateChatPartQuestions(message.parts)].includes(question),
         ),
       ) ||
-      !presentation.some(
+      !interactions.some(
         (entry) =>
           entry.id === question.id && entry.execution === question.execution && entry.canRespond,
       )
@@ -605,7 +591,7 @@ export function createHttpChatClient(
   return {
     getSnapshot: () => snapshot,
     subscribe,
-    presentation: { getSnapshot: () => presentation, subscribe },
+    interactions: { getSnapshot: () => interactions, subscribe },
     async connect() {
       if (connected) {
         return;
@@ -669,9 +655,9 @@ export function createHttpChatClient(
       sendingAnswer = false;
       publish({ busy: false, previews: [] });
     },
-    newThread: () => select(),
-    switchThread: (thread: string) => select(thread),
-    async submit(prompt: string) {
+    createThread: () => select(),
+    selectThread: (thread: string) => select(thread),
+    async send(prompt: string) {
       if (!connected || !saved || !view || busy || saved.body || !prompt.trim()) {
         return;
       }

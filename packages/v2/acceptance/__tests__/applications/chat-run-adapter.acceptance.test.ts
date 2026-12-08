@@ -126,16 +126,15 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     );
     onTestFinished(() => client.disconnect());
     await client.connect();
-    await client.submit("Hello");
-    const pending = client.getSnapshot().pending;
-    expect(pending?.type).toBe("message");
+    await client.send("Hello");
+    expect(client.getSnapshot().phase.kind).toBe("unconfirmed");
     receipt = "wrong";
     await client.retry();
-    expect(client.getSnapshot().pending).toEqual(pending);
+    expect(client.getSnapshot().phase.kind).toBe("unconfirmed");
     expect(client.getSnapshot().error).toMatch(/wrong conversation/i);
     receipt = "correct";
     await client.retry();
-    expect(client.getSnapshot().pending).toBeUndefined();
+    expect(client.getSnapshot().phase.kind).not.toBe("unconfirmed");
     expect(commands).toEqual([commands[0], commands[0], commands[0]]);
   });
 
@@ -282,7 +281,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     );
     onTestFinished(() => client.disconnect());
     await client.connect();
-    expect(client.getSnapshot().canSend).toBe(true);
+    expect(client.getSnapshot().phase.kind).toBe("idle");
 
     // Stream two deltas and verify recorded message references remain stable across deltas
     mode = "stream";
@@ -300,8 +299,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
     // Submit fails delivery -> pending prompt shown; competing tab wins -> stale prompt hidden from transcript
     failPost = true;
-    await client.submit("My local prompt");
-    expect(client.getSnapshot().pending?.type).toBe("message");
+    await client.send("My local prompt");
+    expect(client.getSnapshot().phase.kind).toBe("unconfirmed");
     expect(
       client
         .getSnapshot()
@@ -310,7 +309,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     failPost = false;
     mode = "conflict";
     await client.refresh();
-    expect(client.getSnapshot().pending?.type).toBe("message");
+    expect(client.getSnapshot().phase.kind).toBe("unconfirmed");
     expect(
       client
         .getSnapshot()
@@ -324,7 +323,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
     // Disconnect clears canSend immediately
     client.disconnect();
-    expect(client.getSnapshot().canSend).toBe(false);
+    expect(client.getSnapshot().phase.kind).not.toBe("idle");
   });
 
   it(`${runtime.name}: observing AG-UI output leaves the app and its browser client native`, async () => {

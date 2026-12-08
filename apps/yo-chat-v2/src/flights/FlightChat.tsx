@@ -1,6 +1,8 @@
 import { ChatDemoPage, type ChatPageOverrides } from "../chat/ChatDemoPage.tsx";
 import { flightUI } from "./flight-ui.tsx";
 
+const tools = [flightUI];
+
 const copy = {
   title: "Flight Booking",
   subtitle: "Choose your flight. Find your seat. We’ll take care of the details.",
@@ -15,5 +17,5 @@ const copy = {
 };
 
 export function FlightChat(props: ChatPageOverrides) {
-  return <ChatDemoPage {...props} endpoint="/api/flight-chat" plugins={[flightUI]} copy={copy} />;
+  return <ChatDemoPage {...props} endpoint="/api/flight-chat" tools={tools} copy={copy} />;
 }

@@ -1,6 +1,8 @@
 import { ChatDemoPage, type ChatPageOverrides } from "../chat/ChatDemoPage.tsx";
 import { cardUI } from "../cards/card-ui.tsx";
 
+const tools = [cardUI];
+
 const copy = {
   title: "Card Picker",
   subtitle: "A conversation with a little magic in the middle.",
@@ -14,5 +16,5 @@ const copy = {
 };
 
 export function CardChat(props: ChatPageOverrides) {
-  return <ChatDemoPage {...props} endpoint="/api/card-chat" plugins={[cardUI]} copy={copy} />;
+  return <ChatDemoPage {...props} endpoint="/api/card-chat" tools={tools} copy={copy} />;
 }

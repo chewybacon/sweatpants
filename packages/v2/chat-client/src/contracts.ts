@@ -1,10 +1,5 @@
 import type { Operation, Outcome } from "@standard-durability/core";
-import type {
-  ChatCommand,
-  ChatEventDecoder,
-  ChatStreamUpdate,
-  ChatView,
-} from "@sweatpan.ts/chat/wire";
+import type { ChatEventDecoder, ChatStreamUpdate, ChatView } from "@sweatpan.ts/chat/wire";
 import type { Stream } from "@sweatpan.ts/runtime";
 import type { ToolInteractionContract } from "@sweatpan.ts/tools/internal";
 
@@ -120,30 +115,32 @@ export interface ChatClient<V, Command, Receipt> extends ChatViewSource<V> {
   close(): void;
 }
 
-/** Transport-independent, schema-decoded presentation of one tool question.
- * Answer callbacks belong to the producing session, never to a React mount.
+/** Transport-independent, schema-decoded view of one tool interaction.
+ * Reply callbacks belong to the producing session, never to a React mount.
  * Sources must maintain these relationships:
- * - outcome is present exactly when state is answered (including domain declines).
+ * - outcome is present exactly when state is replied (including domain declines).
  * - submitted is present exactly when delivery is not idle, in original input form.
- * - canRespond implies pending state and idle delivery; the converse is not required.
+ * - canRespond implies waiting state and idle delivery; the converse is not required.
  * Terminal observation can coexist with in-flight or unconfirmed delivery.
- * A domain decline is an answered error Outcome; failed denotes delivery failure. */
-export interface ToolPresentationQuestion {
+ * A domain decline is a replied error Outcome; failed denotes delivery failure. */
+export interface ToolInteractionView {
   readonly id: string;
   readonly execution: string;
   readonly program: string;
   readonly effect: string;
   readonly input: unknown;
-  /** Last observed durable question state; pending includes blocked work and does not imply locally answerable. */
-  readonly state: "pending" | "answered" | "cancelled" | "failed";
-  /** Local answer delivery only. Idle makes no claim about acceptance. */
+  /** Durable interaction state. Waiting includes blocked work and does not imply locally answerable. */
+  readonly state: "waiting" | "replied" | "cancelled" | "failed";
+  /** Local reply delivery state. Idle makes no claim about acceptance. */
   readonly delivery: "idle" | "sending" | "unconfirmed";
-  /** Current source policy permits a response. Advisory; the command still validates authority. */
+  /** True when the session currently permits submitting a reply. Advisory; controls stay mounted
+   * when false and the command still validates authority. */
   readonly canRespond: boolean;
-  /** Original handler input while delivery is uncertain. */
+  /** Original submitted reply while delivery is sending or unconfirmed. */
   readonly submitted?: Outcome<unknown, unknown>;
-  /** Accepted, schema-transformed domain result. Not the original submitted value. */
+  /** Server-accepted outcome (schema-transformed value on ok: true, or domain decline on ok: false). */
   readonly outcome?: Outcome<unknown, unknown>;
+  /** Delivery error message when unconfirmed or failed. */
   readonly error?: string;
   /** Revalidate the owning session at call time; stale/disallowed calls are inert.
    * Resolution means the local attempt settled, not acceptance. Observe outcome for
@@ -151,13 +148,17 @@ export interface ToolPresentationQuestion {
   respond(value: unknown): Promise<void>;
   /** Absent when this source does not support domain declines. Same call rules as respond. */
   decline?(error: unknown): Promise<void>;
+  /** Resend the exact retained reply. Present only while delivery is unconfirmed. */
+  readonly retry?: () => Promise<void>;
+  /** Read durable state without clearing the retained reply. Present only while delivery is unconfirmed. */
+  readonly check?: () => Promise<void>;
 }
 /** getSnapshot returns the same immutable snapshot until it changes. Publish the new
  * snapshot before notifying subscribers; unsubscribe stops future notifications.
  * An immutable source may have a no-op subscription if its owner replaces the source
  * object when data changes (and propagates that replacement to consumers). */
-export interface ToolPresentationSource {
-  getSnapshot(): readonly ToolPresentationQuestion[];
+export interface ToolInteractionSource {
+  getSnapshot(): readonly ToolInteractionView[];
   subscribe(notify: () => void): () => void;
 }
 
@@ -179,7 +180,7 @@ export type ToolState =
 /** One session-bound interaction nested inside its owning tool. */
 export type InteractionPart = {
   readonly type: "interaction";
-  readonly question: ToolPresentationQuestion;
+  readonly interaction: ToolInteractionView;
 };
 
 /** One ordered child of a tool invocation. */
@@ -215,7 +216,7 @@ export type Messages = readonly ChatMessage[];
 
 export type { ChatEventDecoder, ChatStreamUpdate };
 
-/** Browser transport configuration. Tool declarations supply question context schemas. */
+/** Browser transport configuration. Tool declarations supply interaction context schemas. */
 export interface HttpChatClientConfig {
   /** Override the native event decoder for a custom endpoint. */
   readonly decodeEvent?: ChatEventDecoder;
@@ -234,53 +235,61 @@ export interface HttpChatEnvironment {
   readonly fetch: typeof globalThis.fetch;
   readonly storage: HttpChatStorage;
 }
-/** One currently eligible recovery action derived from authoritative session state. */
-export interface ChatRecoveryAction {
-  readonly kind: "retry" | "continue" | "refresh";
-  readonly label: string;
-  readonly disabled: boolean;
-  run(this: void): Promise<void>;
-}
 
-/** Discriminated high-level phase of a browser chat session. */
+/** Total discriminated phase of a browser chat session.
+ * `sending` covers a healthy in-flight command; `unconfirmed` appears only when a retained
+ * command is not actively being delivered (lost confirmation or page reload). */
 export type ChatPhase =
   | { readonly kind: "loading" }
   | { readonly kind: "idle" }
-  | { readonly kind: "busy" }
-  | { readonly kind: "awaiting-input" }
-  | { readonly kind: "running"; readonly canContinue: boolean }
-  | { readonly kind: "uncertain"; readonly pending: ChatCommand };
+  | { readonly kind: "sending" }
+  | { readonly kind: "running" }
+  | { readonly kind: "waiting" }
+  | {
+      readonly kind: "unconfirmed";
+      /** Resend the exact retained command body. */
+      readonly retry: () => Promise<void>;
+      /** Read durable state without clearing the retained command. */
+      readonly check: () => Promise<void>;
+    }
+  | {
+      readonly kind: "paused";
+      /** Explicitly continue the latest turn. */
+      readonly resume: () => Promise<void>;
+    };
+
+/** One saved conversation thread. */
+export interface ChatThreadSummary {
+  readonly id: string;
+  readonly title: string;
+}
 
 /** Immutable external-store snapshot of a browser chat session. */
 export interface HttpChatState {
   readonly phase: ChatPhase;
-  readonly busy: boolean;
-  readonly view: ChatView | undefined;
-  readonly error: string | undefined;
   readonly messages: Messages;
-  readonly canSend: boolean;
-  readonly pending: ChatCommand | undefined;
-  /** True while a request is in flight and no assistant message or preview is visible yet. */
-  readonly thinking: boolean;
-  /** Currently eligible recovery actions (retry / continue / refresh) derived from session state. */
-  readonly recovery: readonly ChatRecoveryAction[];
-  readonly threads: readonly { readonly thread: string; readonly title: string }[];
+  readonly error: string | undefined;
+  readonly threads: readonly ChatThreadSummary[];
   readonly current: string | undefined;
+  /** True while a request (command or read) is in flight. */
+  readonly busy: boolean;
+  /** Last observed raw wire view. */
+  readonly view: ChatView | undefined;
 }
 
 /** Explicit actions; retries are never triggered by mounting or refreshing. */
 export interface HttpChatActions {
-  /** Submit a new prompt when no command is uncertain and the predecessor completed. */
-  submit(this: void, prompt: string): Promise<void>;
-  /** Start and switch to a fresh thread. Inert while busy. */
-  newThread(this: void): Promise<void>;
-  /** Switch to an existing saved thread by ID. Inert while busy. */
-  switchThread(this: void, thread: string): Promise<void>;
-  /** Resend the exact retained body; inert when nothing is pending. */
+  /** Send a new prompt when no command is retained and the predecessor completed. */
+  send(this: void, prompt: string): Promise<void>;
+  /** Start and select a fresh thread. Inert while busy. */
+  createThread(this: void): Promise<void>;
+  /** Select an existing saved thread by ID. Inert while busy. */
+  selectThread(this: void, thread: string): Promise<void>;
+  /** Resend the exact retained body; inert when nothing is retained. */
   retry(this: void): Promise<void>;
   /** Explicitly continue the latest turn. */
   resume(this: void): Promise<void>;
-  /** Read durable state without clearing uncertain delivery. */
+  /** Read durable state without clearing an unconfirmed command. */
   refresh(this: void): Promise<void>;
 }
 /** Caller-owned client. Construction performs no I/O; disconnect aborts observation. */
@@ -289,7 +298,8 @@ export interface HttpChatClient extends HttpChatActions {
   getSnapshot(this: void): HttpChatState;
   /** Subscribe without connecting. */
   subscribe(this: void, notify: () => void): () => void;
-  readonly presentation: ToolPresentationSource;
+  /** Flat source of every session-bound interaction in the selected thread. */
+  readonly interactions: ToolInteractionSource;
   /** Restore session and read the active thread. Repeated connects are inert. */
   connect(this: void): Promise<void>;
   /** Abort current transport and ignore late responses; retained commands survive. */

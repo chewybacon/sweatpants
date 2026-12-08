@@ -3,7 +3,7 @@ import type {
   StandaloneSnapshot,
   StandaloneInteraction,
 } from "./contracts.ts";
-import { type ToolPresentationQuestion } from "@sweatpan.ts/chat-client";
+import type { ToolInteractionView, ToolPart } from "@sweatpan.ts/chat-client";
 import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
@@ -50,7 +50,7 @@ export function createStandaloneClient<
   });
   let context: unknown;
   let contexts = new Map<number, unknown>();
-  let presentation: readonly ToolPresentationQuestion[] = Object.freeze([]);
+  let interactions: readonly ToolInteractionView[] = Object.freeze([]);
   const listeners = new Set<() => void>();
   function createObservation() {
     const source = createChatClient<
@@ -81,7 +81,8 @@ export function createStandaloneClient<
   }
   function publish(next: Partial<StandaloneSnapshot<R>>) {
     snapshot = Object.freeze({ ...snapshot, ...next });
-    updatePresentation();
+    updateInteractions();
+    snapshot = Object.freeze({ ...snapshot, part: toolPart() });
     for (const listener of listeners) {
       listener();
     }
@@ -222,11 +223,12 @@ export function createStandaloneClient<
       await advance("PUT");
     });
   }
-  function updatePresentation() {
+  /** Project the root question history onto session-bound interaction views. */
+  function updateInteractions() {
     const view = snapshot.view;
     const root = rootWait(view);
-    presentation = Object.freeze(
-      (view?.questions ?? []).map((question): ToolPresentationQuestion => {
+    interactions = Object.freeze(
+      (view?.questions ?? []).map((question): ToolInteractionView => {
         const current = question.state === "waiting" && !!root;
         const pending =
           saved?.pending &&
@@ -238,6 +240,12 @@ export function createStandaloneClient<
             ? saved.pending
             : undefined;
         const canRespond = connected && current && !saved?.pending && !snapshot.busy;
+        const delivery = pending
+          ? sendingAnswer && !sendingAnswer.aborted
+            ? "sending"
+            : "unconfirmed"
+          : "idle";
+        const unconfirmed = delivery === "unconfirmed";
         return Object.freeze({
           id: JSON.stringify([view!.execution, question.sequence]),
           execution: view!.execution,
@@ -246,19 +254,14 @@ export function createStandaloneClient<
           input: contexts.get(question.sequence),
           state:
             question.state === "waiting" || question.state === "blocked"
-              ? "pending"
-              : question.state === "replied"
-                ? "answered"
-                : question.state,
-          delivery: pending
-            ? sendingAnswer && !sendingAnswer.aborted
-              ? "sending"
-              : "unconfirmed"
-            : "idle",
+              ? "waiting"
+              : question.state,
+          delivery,
           canRespond,
           submitted: pending?.outcome,
           outcome: question.state === "replied" ? question.outcome : undefined,
-          error: question.state === "failed" ? question.error : undefined,
+          error:
+            question.state === "failed" ? question.error : unconfirmed ? snapshot.error : undefined,
           respond: (value: unknown) =>
             canRespond ? answer(view!, { ok: true, value }) : Promise.resolve(),
           async decline(failure: unknown) {
@@ -266,13 +269,44 @@ export function createStandaloneClient<
               await answer(view!, { ok: false, error: failure });
             }
           },
+          retry: unconfirmed ? () => client.retry() : undefined,
+          check: unconfirmed ? () => client.refresh() : undefined,
         });
       }),
     );
   }
+  /** Fold the observed root execution and its interactions into one renderable tool part. */
+  function toolPart(): ToolPart | undefined {
+    const view = snapshot.view;
+    if (!view) {
+      return undefined;
+    }
+    const state =
+      view.status === "completed"
+        ? { state: "completed" as const, result: view.value }
+        : view.status === "cancelled"
+          ? { state: "cancelled" as const }
+          : { state: "running" as const };
+    return Object.freeze({
+      type: "tool" as const,
+      id: view.execution,
+      // Admitted parts match their UI by durable program; the name is display-only here.
+      name: view.program,
+      program: view.program,
+      invocation: { kind: "owned" as const, execution: view.execution },
+      parts: interactions.map((interaction) => ({ type: "interaction" as const, interaction })),
+      phase:
+        view.status === "waiting"
+          ? ("awaiting-input" as const)
+          : view.status === "running"
+            ? ("running" as const)
+            : view.status,
+      ...state,
+    });
+  }
   const client = {
-    presentation: {
-      getSnapshot: () => presentation,
+    interactions: {
+      getSnapshot: () => interactions,
       subscribe(notify: () => void) {
         listeners.add(notify);
         return () => {
