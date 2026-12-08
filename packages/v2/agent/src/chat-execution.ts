@@ -161,7 +161,7 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
         return yield* host.operations.run();
       });
     },
-    *answer(target, outcome) {
+    *respond(target, outcome) {
       yield* verifyProgram();
       const child = yield* journal.openDescendantInteractions(target.execution);
       const tool = answerTools.get(child.link.program);

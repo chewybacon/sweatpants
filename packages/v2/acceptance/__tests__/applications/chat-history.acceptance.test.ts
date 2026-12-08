@@ -267,7 +267,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           if (next.done) {
             throw new Error("Missing retained approval");
           }
-          yield* chat.answer(
+          yield* chat.respond(
             { execution: next.value.execution, grant: next.value.grant },
             { ok: true, value: true },
           );

@@ -250,7 +250,7 @@ const report = yield * execution.run();
 const questions = yield * execution.interactions();
 const question = yield * questions.next();
 // A separate authorized invocation may submit an authored success or failure.
-const receipt = yield * execution.answer(target, { ok: true, value: answer });
+const receipt = yield * execution.respond(target, { ok: true, value: answer });
 ```
 
 The root program's `acquire(grant, definitions)` receives the exact effect grant used
@@ -387,7 +387,7 @@ admission still raise errors through their existing paths.
 
 ### Retained conversations
 
-`createChatConversation(runtime, options)` exposes scoped `submit`, `answer`,
+`createChatConversation(runtime, options)` exposes scoped `submit`, `respond`,
 `continue`, `interactions`, and `read` operations. Install domain validation with
 `conversation.around(...)` before invoking `conversation.operations`. The store
 owns atomic reservation; submission repairs journal admission on identical retries.

@@ -44,22 +44,10 @@ export function createChatConversation<Y>(
       yield* options.bindTurn(journal).run();
       return { execution: row.execution, ordinal: row.ordinal };
     },
-    *answer(input) {
+    *respond(input) {
       const journal = yield* open(input.root);
       const turn = options.bindTurn(journal);
-      yield* turn.answer(
-        { execution: input.execution, grant: input.grant },
-        { ok: true, value: input.value },
-      );
-      yield* turn.run();
-    },
-    *decline(input) {
-      const journal = yield* open(input.root);
-      const turn = options.bindTurn(journal);
-      yield* turn.answer(
-        { execution: input.execution, grant: input.grant },
-        { ok: false, error: input.error },
-      );
+      yield* turn.respond({ execution: input.execution, grant: input.grant }, input.outcome);
       yield* turn.run();
     },
     *continue(root) {

@@ -285,7 +285,7 @@ export function createFileConversationView<Y>(
       // conversation/chat assembly; a displayed grant is not an authorization token.
       const accepted = yield* conversation
         .turn(command.root)
-        .answer(
+        .respond(
           { execution: command.execution, grant: command.grant },
           { ok: true, value: command.text },
         );

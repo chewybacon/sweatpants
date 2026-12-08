@@ -1540,7 +1540,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         if (stored.effect !== item.effect) {
           throw new Error("Wrong interaction contract");
         }
-        return yield* execution().answer(
+        return yield* execution().respond(
           { execution: item.execution, grant: item.grant },
           { ok: true, value },
         );
@@ -1788,7 +1788,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await expect(start(() => staleExecution.run()).result).rejects.toThrow();
       await expect(
         start(() =>
-          staleExecution.answer(
+          staleExecution.respond(
             { execution: approvalItem.execution, grant: approvalItem.grant },
             { ok: true, value: true },
           ),
@@ -1798,7 +1798,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await expect(start(() => wrongProgram.run()).result).rejects.toThrow("program mismatch");
       await expect(
         start(() =>
-          wrongProgram.answer(
+          wrongProgram.respond(
             { execution: approvalItem.execution, grant: approvalItem.grant },
             { ok: true, value: true },
           ),
@@ -2353,7 +2353,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       function answer(items: readonly ToolInteraction[]) {
         return task(function* () {
           for (const item of items) {
-            yield* chat.answer(
+            yield* chat.respond(
               { execution: item.execution, grant: item.grant },
               { ok: true, value: `answer:${item.grant.requestId}` },
             );
@@ -2616,7 +2616,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await task(() =>
       conversation
         .turn(first.execution)
-        .answer(
+        .respond(
           { execution: question.execution, grant: question.grant },
           { ok: true, value: "accepted first file" },
         ),

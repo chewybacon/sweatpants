@@ -305,7 +305,7 @@ export function createFlightConversationView<Y>(
           : parsed.kind === "seat"
             ? parsed.value.seat
             : "save";
-      const receipt = yield* chat.answer(target, { ok: true, value });
+      const receipt = yield* chat.respond(target, { ok: true, value });
       return { receipt: receipt.entry.receipt, duplicate: receipt.duplicate };
     },
   };

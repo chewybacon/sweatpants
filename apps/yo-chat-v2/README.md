@@ -78,7 +78,7 @@ Reload and switching only read, without provider credentials or implicit advance
 
 The server registers the versioned `pickCard` tool as `pick_card`, preserving its
 standalone use. Its description and model name live on `defineTool`. `installCardDeck` uses
-`conversation.around({ *answer(...) })` to reject a card outside the offered hand
+`conversation.around({ *respond(...) })` to reject a card outside the offered hand
 before acceptance. Exact accepted retries pass through to receipt validation.
 Raw `{ card }` results go to the model; React formats the selected card for display.
 

@@ -327,7 +327,7 @@ export interface ChatExecution<R, Y> {
   run(): Operation<HostedResult<R, CapabilityRequest>, Y>;
   /** Resolve persisted descendant ownership and validate the stored request's original
    * response contract. Does not acquire a Guest, enumerate waits or drive execution. */
-  answer(
+  respond(
     target: { readonly execution: string; readonly grant: ResolutionGrant },
     outcome: Outcome<unknown, unknown>,
   ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
@@ -367,20 +367,13 @@ export interface ChatConversationMethods<Y> {
     readonly prompt: string;
     readonly after: string | null;
   }): Operation<{ readonly execution: string; readonly ordinal: number }, Y>;
-  /** Validate and accept the exact descendant grant before advancing its root. */
-  answer(input: {
-    readonly root: string;
-    readonly execution: string;
-    readonly grant: ResolutionGrant;
-    readonly value: unknown;
-  }): Operation<void, Y>;
-  /** Validate and accept an authored domain decline (`{ ok: false, error }`) for the exact
+  /** Validate and accept a reply (`{ ok: true, value }` or `{ ok: false, error }`) for the exact
    * descendant grant before advancing its root. */
-  decline(input: {
+  respond(input: {
     readonly root: string;
     readonly execution: string;
     readonly grant: ResolutionGrant;
-    readonly error: unknown;
+    readonly outcome: Outcome<unknown, unknown>;
   }): Operation<void, Y>;
   /** Advance an owned root without admitting a new turn. */
   continue(root: string): Operation<void, Y>;
@@ -405,7 +398,7 @@ export interface ChatConversationOptions<Y> {
   /** Bind execution to an ownership-checked root; construction must not run work. */
   bindTurn(
     journal: ChatOwnedJournal<ChatLoopResult, Y>,
-  ): Pick<ChatExecution<ChatLoopResult, Y>, "run" | "answer" | "interactions">;
+  ): Pick<ChatExecution<ChatLoopResult, Y>, "run" | "respond" | "interactions">;
 }
 
 /** Pinned program and declarations for read-only journal projection. */

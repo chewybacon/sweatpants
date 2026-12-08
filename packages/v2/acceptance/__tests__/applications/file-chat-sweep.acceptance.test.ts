@@ -217,7 +217,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     async function loseAnswer(item: ToolInteraction) {
       await expect(
         task(function* () {
-          yield* app.bind("chat").chat.answer(item, { ok: true, value: "file contents" });
+          yield* app.bind("chat").chat.respond(item, { ok: true, value: "file contents" });
           throw new Error("Answer response lost before scheduling");
         }).result,
       ).rejects.toThrow("response lost");
@@ -240,7 +240,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(await task(app.bind("chat").journal.read).result).toMatchObject({ status: "running" });
     expect(scenario.peer.requests).toHaveLength(1);
     expect(
-      await task(() => app.bind("chat").chat.answer(body, { ok: true, value: "file contents" }))
+      await task(() => app.bind("chat").chat.respond(body, { ok: true, value: "file contents" }))
         .result,
     ).toMatchObject({ duplicate: true });
 
@@ -271,7 +271,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     app = scenario.assemble();
     const terminalAcquisitions = scenario.acquisitions;
     expect(
-      await task(() => app.bind("chat").chat.answer(cleanup, { ok: true, value: "file contents" }))
+      await task(() => app.bind("chat").chat.respond(cleanup, { ok: true, value: "file contents" }))
         .result,
     ).toMatchObject({ duplicate: true });
     expect(await task(app.tick).result).toEqual({ state: "wrapped" });

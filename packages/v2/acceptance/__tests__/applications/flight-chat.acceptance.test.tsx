@@ -446,14 +446,14 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         await waitFor(() => expect(client.getSnapshot().view!.questions).toEqual([]));
         expect(native.getByText("flight: answered (flight-1)")).toBeTruthy();
       } else {
-        await task(() => chat.answer(flight!, { ok: true, value: "flight-1" })).result;
+        await task(() => chat.respond(flight!, { ok: true, value: "flight-1" })).result;
       }
       expect(await task(chat.run).result).toMatchObject({ state: "child", reason: "waiting" });
       reopen();
       const [seat] = await questions();
       expect(seat!.input).toEqual({ flight: "flight-1", seats: ["2A", "2B"] });
       await expect(
-        task(() => chat.answer(seat!, { ok: true, value: "99Z" })).result,
+        task(() => chat.respond(seat!, { ok: true, value: "99Z" })).result,
       ).rejects.toThrow();
       await refresh();
       // Envelope kind and exact durable request are checked together on the server.
@@ -469,7 +469,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         await waitFor(() => expect(client.getSnapshot().view!.questions).toEqual([]));
         expect(reactUI.getByText("seat: answered (2A)")).toBeTruthy();
       } else {
-        await task(() => chat.answer(seat!, { ok: true, value: "2A" })).result;
+        await task(() => chat.respond(seat!, { ok: true, value: "2A" })).result;
       }
       expect(peer.requests).toHaveLength(1); // Answers never start advancement.
       reopen();
@@ -563,7 +563,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         fireEvent.click(reactUI.getByRole("button", { name: "Answer save" }));
         await waitFor(() => expect(client.getSnapshot().view!.questions).toEqual([]));
       } else {
-        await task(() => chat.answer(confirmation!, { ok: true, value: "save" })).result;
+        await task(() => chat.respond(confirmation!, { ok: true, value: "save" })).result;
       }
       expect(saves).toBe(0);
       reopen();

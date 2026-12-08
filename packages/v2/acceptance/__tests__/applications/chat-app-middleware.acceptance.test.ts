@@ -79,7 +79,7 @@ forEachRuntime((runtime) => {
         tools: [review],
         *configureConversation(conversation) {
           yield* conversation.around({
-            *answer([input], next) {
+            *respond([input], next) {
               const open = yield* conversation.operations.interactions(input.root);
               const question = open.find(
                 (item) =>
@@ -88,10 +88,12 @@ forEachRuntime((runtime) => {
                   item.grant.resolutionId === input.grant.resolutionId,
               );
               // Structural validation remains owned by the declared response schema.
-              const parsed = confirmResponse.safeParse(input.value);
+              const parsed = input.outcome.ok
+                ? confirmResponse.safeParse(input.outcome.value)
+                : undefined;
               if (
                 question &&
-                parsed.success &&
+                parsed?.success &&
                 !confirmInput.parse(question.input).offered.includes(parsed.data.selected)
               ) {
                 domainRejections++;

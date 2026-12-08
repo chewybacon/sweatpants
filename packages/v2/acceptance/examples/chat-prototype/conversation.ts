@@ -337,7 +337,7 @@ export function createConversation<Y>(
       }
       const receipt = yield* api
         .turn(command.root)
-        .answer(command, { ok: true, value: command.value });
+        .respond(command, { ok: true, value: command.value });
       return { receipt: receipt.entry.receipt, duplicate: receipt.duplicate };
     },
     preview(execution: string) {

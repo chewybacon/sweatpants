@@ -120,9 +120,19 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
         if (command?.type === "message") {
           yield* conversation.operations.submit(command);
         } else if (command?.type === "answer") {
-          yield* conversation.operations.answer(command);
+          yield* conversation.operations.respond({
+            root: command.root,
+            execution: command.execution,
+            grant: command.grant,
+            outcome: { ok: true, value: command.value },
+          });
         } else if (command?.type === "decline") {
-          yield* conversation.operations.decline(command);
+          yield* conversation.operations.respond({
+            root: command.root,
+            execution: command.execution,
+            grant: command.grant,
+            outcome: { ok: false, error: command.error },
+          });
         } else if (command?.type === "continue") {
           yield* conversation.operations.continue(command.root);
         }

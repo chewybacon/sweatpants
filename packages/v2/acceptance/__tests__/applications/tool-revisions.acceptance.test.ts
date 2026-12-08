@@ -554,7 +554,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         },
         *answer(id: string, question: ToolInteraction, raw: string) {
           const chat = yield* bind(id);
-          return yield* chat.answer(question, { ok: true, value: raw });
+          return yield* chat.respond(question, { ok: true, value: raw });
         },
         *resolve(id: string, execution: string) {
           const owner = journal(id);

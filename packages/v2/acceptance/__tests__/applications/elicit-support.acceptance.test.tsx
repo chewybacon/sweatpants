@@ -434,7 +434,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       const answer = await task(() =>
         session.responder.operations.respond(selected.available[0]!, flight!),
       ).result;
-      await task(() => chat.answer(flight!, answer)).result;
+      await task(() => chat.respond(flight!, answer)).result;
       expect(samples).toBe(1); // Answering does not advance the execution.
       const progressed = await task(() => chat.run()).result;
       if (!serverSeat) {
@@ -514,7 +514,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         expect(outcome!).toEqual({ ok: true, value: "2A" });
         expect(session.host.getSnapshot()).toEqual([]);
         expect(await questions()).toHaveLength(1); // UI completion is not durable acceptance.
-        await task(() => chat.answer(restored!, outcome!)).result;
+        await task(() => chat.respond(restored!, outcome!)).result;
         journal = store.reopen();
         chat = await bind();
         expect(await task(() => chat.run()).result).toMatchObject({ state: "completed" });

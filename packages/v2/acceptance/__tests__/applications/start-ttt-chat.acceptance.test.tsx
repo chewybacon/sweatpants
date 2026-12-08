@@ -259,9 +259,9 @@ forEachRuntime((runtime) => {
         ...plainChat,
         *configureConversation(conversation) {
           yield* conversation.around({
-            *answer([input], next) {
+            *respond([input], next) {
               yield* next(input);
-              if (isDeepStrictEqual(input.value, winningMove)) {
+              if (input.outcome.ok && isDeepStrictEqual(input.outcome.value, winningMove)) {
                 finished.resolve();
               }
             },
