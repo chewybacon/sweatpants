@@ -20,6 +20,7 @@ interface ActiveStep {
   readonly component: ComponentType<any>;
   readonly props: Record<string, unknown>;
   readonly onRespond: (value: unknown) => void;
+  readonly settling?: boolean;
 }
 
 function isDecline(value: unknown): value is { readonly error: unknown } {
@@ -36,9 +37,10 @@ function runCleanup(cleanup: () => void) {
 
 /** Run one multi-step generator for an open interaction and return its current step.
  * Owned by the mounted slot: starts after commit while the interaction is waiting with idle
- * delivery, survives `canRespond` dips (passing reactive `isDisabled` and ignoring responses
- * until permitted), and runs `ctx.ensure` cleanups as soon as the interaction leaves that state
- * or the slot unmounts. */
+ * delivery, survives `canRespond` dips (local intermediate steps can advance while `isDisabled`
+ * tracks `canRespond` reactively; if the generator returns a terminal reply while `!canRespond`,
+ * delivery waits until `canRespond` returns), and runs `ctx.ensure` cleanups as soon as the
+ * interaction leaves waiting or the slot unmounts. */
 export function useInteractionGenerator(
   interaction: ToolInteractionView,
   generator: ErasedInteractionGenerator | undefined,
@@ -47,20 +49,25 @@ export function useInteractionGenerator(
   const open = generator !== undefined && isOpen(interaction);
   const latest = useRef({ interaction, report });
   const [step, setStep] = useState<ActiveStep | null>(null);
+  // Queued terminal value if the generator completed while `canRespond` was temporarily false.
+  const pendingSettlement = useRef<{ readonly value: unknown } | null>(null);
   // Restart only when a finished run's reply was not accepted and the interaction is still open.
   const [run, setRun] = useState(0);
   useEffect(() => {
     latest.current = { interaction, report };
   });
+
   useEffect(() => {
     if (!open) {
+      pendingSettlement.current = null;
       return;
     }
     let active = true;
     let current = 0;
     let iterator: Iterator<InteractionInstruction, unknown, unknown> | undefined;
     const cleanups: (() => void)[] = [];
-    const stop = () => {
+
+    const finishRun = (clearStep: boolean) => {
       if (!active) {
         return;
       }
@@ -77,13 +84,18 @@ export function useInteractionGenerator(
       while (cleanups.length) {
         runCleanup(cleanups.pop()!);
       }
-      setStep(null);
+      if (clearStep) {
+        setStep(null);
+      }
     };
+
     const fail = (error: unknown) => {
+      pendingSettlement.current = null;
       iterator = undefined;
-      stop();
+      finishRun(true);
       latest.current.report(error);
     };
+
     const settle = async (value: unknown) => {
       const view = latest.current.interaction;
       try {
@@ -102,9 +114,11 @@ export function useInteractionGenerator(
       }
       // An inert reply (session moved on before the click landed) leaves the interaction open.
       if (isOpen(latest.current.interaction)) {
+        setStep(null);
         setRun((count) => count + 1);
       }
     };
+
     const advance = (resumed?: { readonly value: unknown }) => {
       if (!active || !iterator) {
         return;
@@ -121,7 +135,7 @@ export function useInteractionGenerator(
           const id = ++current;
           let responded = false;
           const onRespond = (value: unknown) => {
-            if (!active || responded || id !== current || !latest.current.interaction.canRespond) {
+            if (!active || responded || id !== current) {
               return;
             }
             responded = true;
@@ -136,12 +150,20 @@ export function useInteractionGenerator(
           return;
         }
         iterator = undefined;
-        stop();
-        void settle(result.value);
+        // Keep the last rendered step visible (disabled) until `open` leaves waiting so
+        // there is no blank-card flash between clicking Continue and delivery starting.
+        finishRun(false);
+        setStep((prev) => (prev ? { ...prev, settling: true } : null));
+        if (latest.current.interaction.canRespond) {
+          void settle(result.value);
+        } else {
+          pendingSettlement.current = { value: result.value };
+        }
       } catch (error) {
         fail(error);
       }
     };
+
     const ctx: ErasedRenderContext = {
       *render(component, props) {
         return yield { kind: "render", component, props };
@@ -161,12 +183,46 @@ export function useInteractionGenerator(
       return;
     }
     advance();
-    return stop;
+    return () => {
+      pendingSettlement.current = null;
+      finishRun(true);
+    };
   }, [open, generator, run]);
+
+  // Flush a queued terminal settlement as soon as `canRespond` returns while still open.
+  useEffect(() => {
+    if (!open || !interaction.canRespond || !pendingSettlement.current) {
+      return;
+    }
+    const { value } = pendingSettlement.current;
+    pendingSettlement.current = null;
+    const view = latest.current.interaction;
+    void (async () => {
+      try {
+        if (!isDecline(value)) {
+          await view.respond(value);
+        } else if (view.decline) {
+          await view.decline(value.error);
+        } else {
+          throw new Error(
+            `Decline is not supported by this source (${view.program}/${view.effect})`,
+          );
+        }
+      } catch (error) {
+        latest.current.report(error);
+        return;
+      }
+      if (isOpen(latest.current.interaction)) {
+        setStep(null);
+        setRun((count) => count + 1);
+      }
+    })();
+  }, [open, interaction.canRespond]);
+
   if (!open || !step) {
     return null;
   }
-  const disabled = !interaction.canRespond;
+  const disabled = !interaction.canRespond || Boolean(step.settling);
   return createElement(step.component, {
     ...step.props,
     key: step.id,

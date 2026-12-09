@@ -45,6 +45,9 @@ function classifyRoll(roll: number, total: number, dc: number): RollOutcome {
  * Single-file d20 skill check tool: the server owns the recorded d20 roll so reloads
  * cannot re-roll and the client cannot forge a 20; the browser drives the multi-step
  * roll animation via `yield* ctx.render(...)` and only acknowledges when ready.
+ * Note: shipping the rolled value in `revealRoll` keeps the reveal to one durable
+ * round-trip (anti-forgery and anti-reroll hold; anti-peek would require a second
+ * elicitation before rolling).
  */
 export const skillCheck = defineTool("yo-chat/dice/skill-check/1")
   .named("skill_check")

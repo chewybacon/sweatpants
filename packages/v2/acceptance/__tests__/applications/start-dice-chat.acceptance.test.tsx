@@ -162,6 +162,13 @@ forEachRuntime((runtime) => {
     );
     expect(reopened.getByText("14 +3 = 17 vs DC 15")).toBeTruthy();
     expect(reopened.getByText("Success")).toBeTruthy();
+    // Reveal announces outcome in a live region and moves keyboard focus onto Continue.
+    expect(
+      reopened
+        .getAllByRole("status")
+        .some((node) => node.textContent?.includes("14 +3 = 17 vs DC 15")),
+    ).toBe(true);
+    expect(document.activeElement).toBe(continueButton);
     expect(rolls).toBe(1);
 
     // 3. Click "Continue" -> sends `{ acknowledged: true }` and lets the DM narrate the exact server roll.

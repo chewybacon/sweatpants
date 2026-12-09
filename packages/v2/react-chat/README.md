@@ -119,14 +119,16 @@ unknown elicit aliases and duplicate effect identities throw at definition time.
   `{ ...input, onRespond, onDecline, isDisabled }`. Inline arrow components need annotated props;
   named components are inferred.
 - **Generators** (`function*`) run in a local hook owned by the mounted interaction.
-  `ctx.render(Component, props)` shows a step and resumes with its `onRespond(value)`;
-  `ctx.ensure(cleanup)` registers local cleanup; return a reply value or `ctx.decline(error)`.
+  `ctx.render(Component, props)` shows a step (injecting reactive `isDisabled` automatically) and
+  resumes with its `onRespond(value)`; `ctx.ensure(cleanup)` registers local cleanup; return a
+  reply value or `ctx.decline(error)`.
 
 While an interaction is waiting with idle delivery its controls stay mounted, even when
 `canRespond` dips because of unrelated activity: single-step components receive
-`isDisabled: true` and clicks are ignored; generator steps stay at their current step and ignore
-responses until permitted. Generators run their `ctx.ensure` cleanups as soon as the interaction
-leaves that state or the view unmounts (including StrictMode remounts).
+`isDisabled: true` and clicks are ignored; generator steps receive reactive `isDisabled: true`,
+can still advance purely local intermediate steps (such as a roll animation), and hold any
+terminal submission until `canRespond` returns. Generators run their `ctx.ensure` cleanups as
+soon as the interaction leaves that state or the view unmounts (including StrictMode remounts).
 
 A decline on a source without `decline`, a throwing generator, or a rejected reply is reported
 through `<ToolView onError>` (default `console.error`) and the interaction renders the `error`
@@ -151,12 +153,26 @@ server accepted. For `sending` and `unconfirmed`, the local reply has already pa
 
 ## 4. Run a chat session and render tools
 
+Define `renderTool` as a stable module-level component (never an inline arrow function), because
+`<ToolView>` renders it as a React component (`createElement(renderTool, props)`); an inline
+function would remount nested interactions and reset running generators on every parent render.
+
 ```tsx
 // share/ShareChat.tsx
-import { ToolView, useChat } from "@sweatpan.tsx/chat";
+import { ToolView, useChat, type ToolUIRenderProps } from "@sweatpan.tsx/chat";
 import { shareUI } from "./ui.tsx";
 
 const tools = [shareUI];
+
+function ToolCard({ part, copy, children, result }: ToolUIRenderProps) {
+  return (
+    <Card title={copy?.label === false ? undefined : (copy?.label ?? part.name)}>
+      {part.phase === "starting" && <Text>{copy?.working ?? "Working…"}</Text>}
+      {children}
+      {result}
+    </Card>
+  );
+}
 
 export function ShareChat() {
   const chat = useChat({ endpoint: "/api/chat", tools });
@@ -167,18 +183,7 @@ export function ShareChat() {
         <Bubble key={message.id} from={message.role}>
           {message.parts.map((part, index) =>
             part.type === "tool" ? (
-              <ToolView
-                key={part.id}
-                part={part}
-                tools={tools}
-                renderTool={({ part, copy, children, result }) => (
-                  <Card title={copy?.label === false ? undefined : (copy?.label ?? part.name)}>
-                    {part.phase === "starting" && <Text>{copy?.working ?? "Working…"}</Text>}
-                    {children}
-                    {result}
-                  </Card>
-                )}
-              />
+              <ToolView key={part.id} part={part} tools={tools} renderTool={ToolCard} />
             ) : (
               <Markdown key={index}>{part.text}</Markdown>
             ),

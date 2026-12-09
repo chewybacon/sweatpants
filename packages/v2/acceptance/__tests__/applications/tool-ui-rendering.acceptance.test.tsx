@@ -577,3 +577,78 @@ it("validates completed results once and passes null result while an async schem
     ui.unmount();
   }
 });
+
+it("advances local intermediate generator steps during a canRespond dip and flushes terminal settlement when permission returns", async () => {
+  const responses: unknown[] = [];
+  let triggerLocalAdvance!: () => void;
+
+  function AutoStep({ onRespond }: { readonly onRespond: (value: "done") => void }) {
+    triggerLocalAdvance = () => onRespond("done");
+    return <p>Animating…</p>;
+  }
+
+  function StrictConfirm({
+    label,
+    isDisabled,
+    onRespond,
+  }: {
+    readonly label: string;
+    readonly isDisabled: boolean;
+    readonly onRespond: (value: { readonly to: string; readonly nights: number }) => void;
+  }) {
+    return (
+      <button disabled={isDisabled} onClick={() => onRespond({ to: label, nights: 3 })}>
+        Confirm {label}
+      </button>
+    );
+  }
+
+  const wizard = defineToolUI(contract, {
+    interactions: {
+      *planTrip(input, ctx) {
+        yield* ctx.render(AutoStep, {});
+        // StrictConfirm requires `isDisabled: boolean`, which ctx.render injects automatically.
+        return yield* ctx.render(StrictConfirm, { label: input.from });
+      },
+    },
+  });
+
+  const tree = (canRespond: boolean) => (
+    <ToolView
+      part={running([
+        interaction(
+          planTrip.id,
+          { from: "Bergen" },
+          {
+            canRespond,
+            respond: async (value) => {
+              responses.push(value);
+            },
+          },
+        ),
+      ])}
+      tools={[wizard]}
+    />
+  );
+
+  const ui = render(tree(false));
+  try {
+    await ui.findByText("Animating…");
+    // Local intermediate step advances even while `canRespond` is false.
+    await act(async () => {
+      triggerLocalAdvance();
+    });
+    const confirm = await ui.findByRole("button", { name: "Confirm Bergen" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(responses).toEqual([]);
+
+    // Restoring `canRespond` enables Confirm and delivers the reply cleanly.
+    ui.rerender(tree(true));
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(confirm);
+    await act(async () => {});
+    expect(responses).toEqual([{ to: "Bergen", nights: 3 }]);
+  } finally {
+    ui.unmount();
+  }
+});

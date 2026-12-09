@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { defineToolUI } from "@sweatpan.tsx/chat";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -41,6 +41,14 @@ function formatModifier(modifier: number): string {
   return modifier >= 0 ? `+${modifier}` : `${modifier}`;
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 function CheckHeader({
   skill,
   dc,
@@ -76,13 +84,13 @@ function ReadyToRoll({
   readonly skill: string;
   readonly dc: number;
   readonly modifier: number;
-  readonly isDisabled?: boolean;
+  readonly isDisabled: boolean;
   readonly onRespond: (value: "roll") => void;
 }) {
   return (
     <VStack gap={4} align="center" paddingBlock={2}>
       <CheckHeader skill={skill} dc={dc} modifier={modifier} />
-      <VStack align="center" justify="center" xstyle={styles.die} aria-label="d20 ready to roll">
+      <VStack align="center" justify="center" xstyle={styles.die} aria-hidden="true">
         <Text type="large" weight="bold">
           d20
         </Text>
@@ -136,7 +144,7 @@ function RollingDie({
   return (
     <VStack gap={4} align="center" paddingBlock={2}>
       <CheckHeader skill={skill} dc={dc} modifier={modifier} />
-      <VStack align="center" justify="center" xstyle={styles.die} aria-live="off">
+      <VStack align="center" justify="center" xstyle={styles.die} aria-hidden="true">
         <Text type="large" weight="bold">
           {face}
         </Text>
@@ -165,9 +173,14 @@ function RollReveal({
   readonly roll: number;
   readonly total: number;
   readonly outcome: RollOutcome;
-  readonly isDisabled?: boolean;
+  readonly isDisabled: boolean;
   readonly onRespond: (value: { readonly acknowledged: true }) => void;
 }) {
+  const continueRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    continueRef.current?.focus();
+  }, []);
+
   const meta = OUTCOME_COPY[outcome];
   const succeeded = outcome === "success" || outcome === "critical-success";
   return (
@@ -181,19 +194,20 @@ function RollReveal({
           succeeded && styles.dieSuccess,
           outcome === "critical-success" && styles.dieCritical,
         ]}
-        aria-label={`Rolled ${roll}`}
+        aria-hidden="true"
       >
         <Text type="large" weight="bold">
           {roll}
         </Text>
       </VStack>
-      <VStack gap={2} align="center">
+      <VStack gap={2} align="center" role="status" aria-live="polite">
         <Text weight="semibold">
           {roll} {formatModifier(modifier)} = {total} vs DC {dc}
         </Text>
         <Badge label={meta.label} variant={meta.variant} />
       </VStack>
       <Button
+        ref={continueRef}
         label="Continue"
         variant="primary"
         isDisabled={isDisabled}
@@ -242,7 +256,6 @@ export const diceUI = defineToolUI(skillCheck, {
   copy: {
     label: "Skill check",
     working: "Preparing the roll…",
-    waiting: "Roll the d20 above to continue.",
     completed: "Check resolved",
   },
   interactions: {
@@ -253,12 +266,14 @@ export const diceUI = defineToolUI(skillCheck, {
         dc: input.dc,
         modifier: input.modifier,
       });
-      yield* ctx.render(RollingDie, {
-        skill: input.skill,
-        dc: input.dc,
-        modifier: input.modifier,
-        roll: input.roll,
-      });
+      if (!prefersReducedMotion()) {
+        yield* ctx.render(RollingDie, {
+          skill: input.skill,
+          dc: input.dc,
+          modifier: input.modifier,
+          roll: input.roll,
+        });
+      }
       return yield* ctx.render(RollReveal, {
         skill: input.skill,
         dc: input.dc,
@@ -270,20 +285,30 @@ export const diceUI = defineToolUI(skillCheck, {
     },
   },
   summary: {
-    revealRoll: (props) =>
-      props.phase === "sending" || props.phase === "unconfirmed" ? (
-        <RollResultLine
-          skill={props.input.skill}
-          dc={props.input.dc}
-          modifier={props.input.modifier}
-          roll={props.input.roll}
-          total={props.input.total}
-          outcome={props.input.outcome}
-          status={
-            props.phase === "sending" ? "Recording roll…" : "Roll acknowledgement unconfirmed"
-          }
-        />
-      ) : null,
+    revealRoll: (props) => {
+      if (props.phase === "sending" || props.phase === "unconfirmed") {
+        return (
+          <RollResultLine
+            skill={props.input.skill}
+            dc={props.input.dc}
+            modifier={props.input.modifier}
+            roll={props.input.roll}
+            total={props.input.total}
+            outcome={props.input.outcome}
+            status={
+              props.phase === "sending" ? "Confirming roll…" : "Roll acknowledgement unconfirmed"
+            }
+          />
+        );
+      }
+      if (props.phase === "failed") {
+        return <Text role="alert">{props.error ?? "Roll acknowledgement failed."}</Text>;
+      }
+      if (props.phase === "cancelled") {
+        return <Text color="secondary">Skill check cancelled.</Text>;
+      }
+      return null;
+    },
   },
   result: ({ value }) => (
     <RollResultLine

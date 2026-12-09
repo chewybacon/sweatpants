@@ -115,10 +115,12 @@ export type InteractionComponent<E> =
 
 /** Context passed to a multi-step generator handler. */
 export interface InteractionRenderContext {
-  /** Render a component for this interaction and suspend until it calls `onRespond(value)`. */
+  /** Render a component for this interaction and suspend until it calls `onRespond(value)`.
+   * `isDisabled` is injected reactively by the framework (OR'd with any explicit `isDisabled` prop). */
   render<Props extends RespondingProps>(
     component: ComponentType<Props>,
-    props: Omit<Props, "onRespond">,
+    props: Omit<Props, "onRespond" | "isDisabled"> &
+      Partial<Pick<Props, Extract<keyof Props, "isDisabled">>>,
   ): Operation<Parameters<Props["onRespond"]>[0], InteractionInstruction>;
   /** Register local cleanup run when the handler finishes, the interaction leaves waiting, or the view unmounts. */
   ensure(cleanup: () => void): Operation<void, InteractionInstruction>;
