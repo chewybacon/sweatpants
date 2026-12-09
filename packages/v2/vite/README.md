@@ -2,7 +2,7 @@
 
 Build-time server stripping for single-file Sweatpants tools.
 
-Define each tool once with `defineTool(...)` (including `.capabilities(...)`, `.samples()`, `.result(...)`, and `.execute(...)`) and import that same tool directly in React UIs (`defineToolUI(tool, ...)`) and standalone clients. In browser builds, `@sweatpan.ts/vite` strips server execution bodies, host capabilities, sampling opt-ins, and unreachable server-only helpers and imports, emitting a lightweight browser-safe contract backed by `@sweatpan.ts/tools/contract`. Server and SSR builds keep the full executable tool untouched.
+Define each tool once with `defineTool(...)` (including `.capabilities(...)`, `.samples()`, and `.execute(...)`) and import that same tool directly in React UIs (`defineToolUI(tool, ...)`) and standalone clients. In browser builds, `@sweatpan.ts/vite` strips server execution bodies, host capabilities, sampling opt-ins, and unreachable server-only helpers and imports, emitting a lightweight browser-safe contract backed by `@sweatpan.ts/tools/contract`. Server and SSR builds keep the full executable tool untouched.
 
 ## Setup
 
@@ -33,5 +33,5 @@ export default defineConfig({
 - **Mark-and-sweep dead-code pruning:** Unexported server-only helpers — including mutually recursive helper cycles — are pruned via reachability from exports and non-declaration statements on a single `MagicString`, preserving exact source maps and leading hashbangs / `"use client"` directives.
 - **No bare side-effect imports:** Client-imported tool modules may not contain bare side-effect imports (`import "./server-init.ts"`).
 - **Published tool packages:** Pass published package names in `sweatpants({ packages: [...] })` so Vite excludes them from dev `optimizeDeps` pre-bundling and strips them in both `vite dev` and `vite build`.
-- **Client-stable fields:** After stripping, client bundles retain `id`, `name`, `description`, `context`, `elicits`, and `resultSchema`; `body` is removed and `capabilities` is empty.
+- **Client-stable fields:** After stripping, client bundles retain `id`, `name`, `description`, `context`, and `elicits`; `body` is removed and `capabilities` is empty.
 - **Browser-safe rewrites:** `defineEffect` and `reject` imported from `@sweatpan.ts/agent` or `@sweatpan.ts/tools` are rewritten to `@sweatpan.ts/core`; `defineTool(...)` chains are rewritten to `defineToolContract(...)` from `@sweatpan.ts/tools/contract`.

@@ -59,7 +59,6 @@ export const chooseFlight = defineTool("flight-choice-v1")
   .parameters(flightInput)
   .capabilities({ searchFlights, travelTip })
   .elicits({ pickFlight, pickSeat })
-  .result(flightResult)
   .execute(function* ({ destination }, ctx) {
     const flights = yield* ctx.capabilities.searchFlights(destination);
     if (!flights.ok) {
@@ -84,7 +83,6 @@ export const saveItinerary = defineTool("save-itinerary-v1")
   .parameters(saveInput)
   .capabilities({ saveItineraryRecord })
   .elicits({ confirmSave })
-  .result(itineraryResult)
   .execute(function* (input, ctx) {
     const confirmation = yield* ctx.elicit("confirmSave", input);
     if (!confirmation.ok) {

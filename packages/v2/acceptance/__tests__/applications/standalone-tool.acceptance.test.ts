@@ -273,7 +273,6 @@ forEachRuntime((runtime) => {
     const tool = defineTool("client/sequence/1")
       .parameters(z.string())
       .elicits({ amount, confirm })
-      .result(z.object({ amount: z.number(), confirmed: z.boolean() }))
       .execute(function* (label, ctx) {
         const number = yield* ctx.elicit("amount", label);
         if (!number.ok) {

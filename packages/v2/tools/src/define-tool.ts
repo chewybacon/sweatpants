@@ -37,10 +37,10 @@ interface ToolMetadataBuilder {
 /**
  * Declare a callable tool and infer its result from an evaluator-owned body.
  * This creates no runtime or grant. Definitions retain schemas, elicitations,
- * optional result validation, and executable bodies. In Vite apps, `@sweatpan.ts/vite`
- * strips server bodies, capabilities, and sampling from client builds automatically so
- * browser UIs can import the same tool definition (relying only on `id`, `name`,
- * `description`, `context`, `elicits`, and `resultSchema`).
+ * and executable bodies. In Vite apps, `@sweatpan.ts/vite` strips server bodies,
+ * capabilities, and sampling from client builds automatically so browser UIs can
+ * import the same tool definition (relying only on `id`, `name`, `description`,
+ * `context`, and `elicits`).
  */
 export function defineTool(id: string): ToolMetadataBuilder {
   return metadataBuilder(id);
@@ -82,9 +82,6 @@ function builder<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
-  HasResult extends boolean = false,
-  ResultIn = unknown,
-  ResultOut = ResultIn,
   Sampled extends boolean = false,
 >(
   id: string,
@@ -93,9 +90,8 @@ function builder<
   elicits: L,
   modelName?: string,
   description?: string,
-  resultSchema?: StandardSchemaV1,
   sampled = false,
-): ToolBuilder<S, D, L, HasResult, ResultIn, ResultOut, Sampled> {
+): ToolBuilder<S, D, L, Sampled> {
   const api = Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
       for (const key of Object.keys(definitions)) {
@@ -110,7 +106,6 @@ function builder<
         elicits,
         modelName,
         description,
-        resultSchema,
         sampled,
       );
     },
@@ -123,31 +118,7 @@ function builder<
       const merged = Object.freeze({ ...elicits, ...definitions });
       // Requests carry effect IDs, so each must name exactly one alias.
       assertUniqueElicitIds(merged);
-      return builder(
-        id,
-        schema,
-        capabilities,
-        merged,
-        modelName,
-        description,
-        resultSchema,
-        sampled,
-      );
-    },
-    result(nextSchema: StandardSchemaV1) {
-      if (resultSchema !== undefined) {
-        throw new Error("Duplicate tool result schema");
-      }
-      return builder(
-        id,
-        schema,
-        capabilities,
-        elicits,
-        modelName,
-        description,
-        nextSchema,
-        sampled,
-      );
+      return builder(id, schema, capabilities, merged, modelName, description, sampled);
     },
     samples() {
       if (sampled || Object.hasOwn(capabilities, "sample")) {
@@ -160,7 +131,6 @@ function builder<
         elicits,
         modelName,
         description,
-        resultSchema,
         true,
       );
     },
@@ -192,14 +162,13 @@ function builder<
         call: effect.call,
         capabilities,
         elicits,
-        resultSchema: resultSchema as StandardSchemaV1<unknown, R> | undefined,
         body: wrappedBody,
       });
       authoredTools.add(tool);
       return tool;
     },
   });
-  // Runtime builder enforces duplicate `.result()` / `.samples()` and composes in any order;
-  // type-level conditional flags mirror those exact states without duplicating the interface.
-  return api as unknown as ToolBuilder<S, D, L, HasResult, ResultIn, ResultOut, Sampled>;
+  // Runtime builder enforces duplicate `.samples()` and composes in any order;
+  // type-level Sampled flag mirrors that state without duplicating the interface.
+  return api as unknown as ToolBuilder<S, D, L, Sampled>;
 }

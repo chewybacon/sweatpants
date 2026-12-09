@@ -36,7 +36,6 @@ const shareTopic = defineTool("acceptance/decline/share/1")
   .description("Ask the user before sharing a topic.")
   .parameters(z.object({ topic: z.string() }))
   .elicits({ confirm: confirmShare })
-  .result(z.object({ shared: z.boolean(), reason: z.string().nullable() }))
   .execute(function* (input, ctx) {
     const reply = yield* ctx.elicit("confirm", { topic: input.topic });
     if (!reply.ok) {

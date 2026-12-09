@@ -76,16 +76,15 @@ export interface ToolContext<
 }
 
 /**
- * A callable tool: declared input schema, capabilities and elicitations, optional result
- * schema, plus a durable generator body. Input is normalized once at admission. Declaration
- * alone grants no authority and exposes nothing.
+ * A callable tool: declared input schema, capabilities and elicitations, plus a durable
+ * generator body. Input is normalized once at admission. Result inference is compile-time
+ * only, not runtime validation. Declaration alone grants no authority and exposes nothing.
  */
 export interface ToolDefinition<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
   R,
-  ResultOut = R,
 > extends EffectDefinition<
   StandardSchemaV1.InferOutput<S>,
   R,
@@ -103,8 +102,6 @@ export interface ToolDefinition<
   readonly capabilities: D;
   /** External interactions, represented by the same effect primitive. */
   readonly elicits: L;
-  /** Optional browser-side result validator declared via `.result(schema)`. */
-  readonly resultSchema?: StandardSchemaV1<unknown, ResultOut> | undefined;
   /** Durable generator body; yield* only `ctx` operations (use `ctx.await` or a capability for native async work). */
   readonly body: <Y>(
     input: StandardSchemaV1.InferOutput<S>,
@@ -113,65 +110,32 @@ export interface ToolDefinition<
 }
 
 /**
- * Immutable builder retaining schema, capability, elicitation, sampling, and optional
- * result inference. `.capabilities()`, `.elicits()`, `.result()`, and `.samples()`
- * compose in any order before `.execute()`.
+ * Immutable builder retaining schema, capability, elicitation, and sampling inference.
+ * `.capabilities()`, `.elicits()`, and `.samples()` compose in any order before `.execute()`.
  */
 export interface ToolBuilder<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition> = {},
   L extends Record<string, EffectDefinition> = {},
-  HasResult extends boolean = false,
-  ResultIn = unknown,
-  ResultOut = ResultIn,
   Sampled extends boolean = false,
 > {
   /** Add declared capabilities without granting execution authority. Duplicate keys throw. */
   capabilities<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
-  ): ToolBuilder<S, D & Next, L, HasResult, ResultIn, ResultOut, Sampled>;
+  ): ToolBuilder<S, D & Next, L, Sampled>;
   /** Add declared external interactions. Duplicate keys throw. */
   elicits<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
-  ): ToolBuilder<S, D, L & Next, HasResult, ResultIn, ResultOut, Sampled>;
-  /** Declare a Standard Schema used to validate completed results in browser UIs. */
-  result: HasResult extends true
-    ? never
-    : <Out extends StandardSchemaV1>(
-        schema: Out,
-      ) => ToolBuilder<
-        S,
-        D,
-        L,
-        true,
-        StandardSchemaV1.InferInput<Out>,
-        StandardSchemaV1.InferOutput<Out>,
-        Sampled
-      >;
+  ): ToolBuilder<S, D, L & Next, Sampled>;
   /** Opt this tool into durable LLM sampling (`ctx.sample`). The host/agent installs the sampler. */
   samples: Sampled extends true
     ? never
-    : () => ToolBuilder<
-        S,
-        D & { sample: ToolSampleEffect },
-        L,
-        HasResult,
-        ResultIn,
-        ResultOut,
-        true
-      >;
-  /** Finish the declaration with a durable generator body. */
-  execute: HasResult extends true
-    ? (
-        body: <Y>(
-          input: StandardSchemaV1.InferOutput<S>,
-          ctx: Sampled extends true ? ToolContext<D, L, Y> & ToolSampler : ToolContext<D, L, Y>,
-        ) => Operation<ResultIn, CapabilityRequest | ScopeInstruction>,
-      ) => ToolDefinition<S, D, L, ResultIn, ResultOut>
-    : <R>(
-        body: <Y>(
-          input: StandardSchemaV1.InferOutput<S>,
-          ctx: Sampled extends true ? ToolContext<D, L, Y> & ToolSampler : ToolContext<D, L, Y>,
-        ) => Operation<R, CapabilityRequest | ScopeInstruction>,
-      ) => ToolDefinition<S, D, L, R>;
+    : () => ToolBuilder<S, D & { sample: ToolSampleEffect }, L, true>;
+  /** Finish the declaration, inferring the terminal result from the body. */
+  execute<R>(
+    body: <Y>(
+      input: StandardSchemaV1.InferOutput<S>,
+      ctx: Sampled extends true ? ToolContext<D, L, Y> & ToolSampler : ToolContext<D, L, Y>,
+    ) => Operation<R, CapabilityRequest | ScopeInstruction>,
+  ): ToolDefinition<S, D, L, R>;
 }

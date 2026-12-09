@@ -14,8 +14,6 @@ export const selectionInput = z.object({
   cards: z.array(playingCard),
 });
 
-export const cardResult = z.object({ card: playingCard });
-
 export const drawCards = defineEffect({
   key: "yo-chat/cards/draw/1",
   context: z.number().int().min(1).max(10),
@@ -42,7 +40,6 @@ export const pickCard = defineTool("yo-chat/cards/pick/2")
   .parameters(z.object({ count: z.number().int().min(1).max(10).default(3) }))
   .capabilities({ draw: drawCards })
   .elicits({ chooseCard })
-  .result(cardResult)
   .execute(function* ({ count }, ctx) {
     const cards = yield* ctx.call.draw(count);
     const card = yield* ctx.ask.chooseCard({

@@ -4,7 +4,6 @@ import { defineTool } from "@sweatpan.ts/tools";
 
 export const tttSeat = z.enum(["X", "O"]);
 export const tttBoard = z.array(tttSeat.nullable()).length(9);
-export const tttResult = z.object({ board: tttBoard, winner: tttSeat.nullable() });
 
 export type TttSeat = z.infer<typeof tttSeat>;
 export type TttBoard = z.infer<typeof tttBoard>;
@@ -34,7 +33,6 @@ export const playTtt = defineTool("yo-chat/ttt/play/1")
   )
   .parameters(z.object({}))
   .elicits({ pickMove })
-  .result(tttResult)
   .execute(function* (_input, ctx) {
     const board: TttBoard = Array.from({ length: 9 }, () => null);
     let seat: TttSeat = "X";

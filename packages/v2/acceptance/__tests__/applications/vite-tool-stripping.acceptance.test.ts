@@ -60,8 +60,6 @@ it("strips server-only imports, local helpers, capabilities, sampling, and bodie
       '  resolve: (_ctx, reply) => (reply.ok ? "approved" : reject("User declined")),',
       "});",
       "",
-      "export const resultSchema = z.object({ summary: z.string() });",
-      "",
       "function* runSecretTool(input: { max: number }, ctx: any) {",
       "  const secret = formatSecret(input.max);",
       "  const audit = yield* ctx.call.audit(secret);",
@@ -76,7 +74,6 @@ it("strips server-only imports, local helpers, capabilities, sampling, and bodie
       "  .parameters(z.object({ max: z.number().int().min(1) }))",
       "  .capabilities({ audit: fetchAudit })",
       "  .elicits({ approve: approveAction })",
-      "  .result(resultSchema)",
       "  .samples()",
       "  .execute(runSecretTool);",
     ].join("\n"),
@@ -129,14 +126,13 @@ it("strips server-only imports, local helpers, capabilities, sampling, and bodie
   expect(clientCode).not.toContain("ctx.sample");
   expect(clientCode).not.toContain("formatSecret");
 
-  // Load the real emitted client bundle and verify contract metadata & resultSchema work.
+  // Load the real emitted client bundle and verify contract metadata works.
   const clientModule = (await import(pathToFileURL(join(clientOutDir, "client.js")).href)) as {
     contract: {
       id: string;
       name?: string;
       description?: string;
       elicits: Record<string, { id: string }>;
-      resultSchema?: { "~standard": { validate(value: unknown): unknown } };
       body?: unknown;
     };
     ui: { program: string };
@@ -146,7 +142,6 @@ it("strips server-only imports, local helpers, capabilities, sampling, and bodie
   expect(clientModule.contract.description).toBe("Server tool with Node-only helper");
   expect(Object.keys(clientModule.contract.elicits)).toEqual(["approve"]);
   expect(clientModule.contract.elicits.approve?.id).toBe("fixture/vite/approve/1");
-  expect(clientModule.contract.resultSchema).toBeDefined();
   expect("body" in clientModule.contract).toBe(false);
   expect(clientModule.ui.program).toBe("fixture/vite/secret/1");
 
@@ -173,14 +168,12 @@ it("strips server-only imports, local helpers, capabilities, sampling, and bodie
       body: unknown;
       capabilities: Record<string, { id: string }>;
       elicits: Record<string, { id: string }>;
-      resultSchema?: unknown;
     };
   };
   expect(serverModule.secretTool.id).toBe("fixture/vite/secret/1");
   expect(typeof serverModule.secretTool.body).toBe("function");
   expect(Object.keys(serverModule.secretTool.capabilities).sort()).toEqual(["audit", "sample"]);
   expect(Object.keys(serverModule.secretTool.elicits)).toEqual(["approve"]);
-  expect(serverModule.secretTool.resultSchema).toBeDefined();
 });
 
 it("fails fast on side-effect imports and incomplete defineTool chains in client builds", async () => {
@@ -408,28 +401,15 @@ it("prunes mutually recursive dead server helpers, preserves hashbangs/directive
   });
 });
 
-it("supports .samples() and .result() in any builder order", () => {
-  const schema = z.object({ ok: z.boolean() });
+it("supports .samples(), .capabilities(), and .elicits() in any builder order", () => {
   const samplesFirst = defineTool("fixture/order/samples-first/1")
     .parameters(z.object({ prompt: z.string() }))
     .samples()
-    .result(schema)
     .execute(function* ({ prompt }, ctx) {
       const text = yield* ctx.sample({ prompt });
       return { ok: text.length > 0 };
     });
-  const resultFirst = defineTool("fixture/order/result-first/1")
-    .parameters(z.object({ prompt: z.string() }))
-    .result(schema)
-    .samples()
-    .execute(function* ({ prompt }, ctx) {
-      const text = yield* ctx.sample({ prompt });
-      return { ok: text.length > 0 };
-    });
-  expect(samplesFirst.resultSchema).toBe(schema);
-  expect(resultFirst.resultSchema).toBe(schema);
   expect("sample" in samplesFirst.capabilities).toBe(true);
-  expect("sample" in resultFirst.capabilities).toBe(true);
 });
 
 it("handles lexical shadowing, JSX member roots, runtime TS nodes, and emits accurate single-pass source maps", () => {
@@ -512,26 +492,18 @@ it("strips published single-file tools inside node_modules in client Vite builds
 });
 
 forEachRuntime((runtime) => {
-  it(`${runtime.name}: defineTool(...).result(schema) preserves body typing, host execution, and rejects duplicate .result()`, async () => {
-    const schema = z.object({ total: z.number() });
-    const base = defineTool("fixture/result-schema/1")
+  it(`${runtime.name}: single-file defineTool infers its result type and executes on ToolHost`, async () => {
+    const add = defineTool("fixture/inferred-result/1")
       .parameters(z.object({ a: z.number(), b: z.number() }))
-      .result(schema);
-
-    expect(() => (base as unknown as { result(s: unknown): unknown }).result(schema)).toThrow(
-      /Duplicate tool result schema/,
-    );
-
-    const add = base.execute(function* ({ a, b }) {
-      return { total: a + b };
-    });
-    expect(add.resultSchema).toBe(schema);
+      .execute(function* ({ a, b }) {
+        return { total: a + b };
+      });
 
     const dbDir = mkdtempSync(join(tmpdir(), "vite-result-db-"));
     onTestFinished(() => rmSync(dbDir, { recursive: true, force: true }));
     const dbPath = join(dbDir, "tools.sqlite");
     const host = createToolHost(runtime, {
-      name: "result-schema-test",
+      name: "inferred-result-test",
       storage: sqliteToolStorage(runtime, () => new DatabaseSync(dbPath)),
     });
     const step = await runtime.start(() => host.operations.invoke(add, "add-1", { a: 2, b: 3 }))

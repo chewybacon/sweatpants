@@ -21,13 +21,6 @@ export const flightChoice = z.object({ flightId: z.string() });
 export const seatChoice = z.object({ row: z.number().int().min(1), seat: z.string() });
 export const flightInput = z.object({ route, flights: z.array(flight) });
 export const seatInput = z.object({ flight, seatMap });
-export const booking = z.object({
-  ticket: z.string(),
-  flight,
-  seat: z.string(),
-  route,
-  travelTip: z.string(),
-});
 
 export type Flight = z.infer<typeof flight>;
 export type Route = z.infer<typeof route>;
@@ -95,7 +88,6 @@ export const bookFlight = defineTool("yo-chat/flights/book/1")
   .parameters(route)
   .capabilities({ searchFlights, loadSeats, issueTicket })
   .elicits({ pickFlight, pickSeat })
-  .result(booking)
   .samples()
   .execute(function* (route, ctx) {
     const flights = yield* ctx.call.searchFlights(route);

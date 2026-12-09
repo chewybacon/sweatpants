@@ -93,7 +93,6 @@ interface ParsedToolChain {
   readonly descriptionExpr?: Expression | undefined;
   readonly parametersExpr: Expression;
   readonly elicitsExprs: readonly Expression[];
-  readonly resultExpr?: Expression | undefined;
 }
 
 interface TopLevelDecl {
@@ -372,7 +371,6 @@ function parseToolChain(
       let nameExpr: Expression | undefined;
       let descriptionExpr: Expression | undefined;
       let parametersExpr: Expression | undefined;
-      let resultExpr: Expression | undefined;
       const elicitsExprs: Expression[] = [];
 
       // Steps were collected outside-in; process root-to-terminal.
@@ -426,15 +424,6 @@ function parseToolChain(
             }
             elicitsExprs.push(arg);
             break;
-          case "result":
-            if (call.arguments.length !== 1 || !arg || arg.type === "SpreadElement") {
-              throw new SweatpantsTransformError(
-                "unsupported_tool_chain",
-                `${filename}: .result(...) must receive a single schema expression`,
-              );
-            }
-            resultExpr = arg;
-            break;
           case "capabilities":
           case "samples":
           case "execute":
@@ -462,7 +451,6 @@ function parseToolChain(
         descriptionExpr,
         parametersExpr,
         elicitsExprs,
-        resultExpr,
       };
     }
 
@@ -491,9 +479,6 @@ function keptExpressionsOf(chain: ParsedToolChain): Expression[] {
   }
   kept.push(chain.parametersExpr);
   kept.push(...chain.elicitsExprs);
-  if (chain.resultExpr) {
-    kept.push(chain.resultExpr);
-  }
   return kept;
 }
 
@@ -779,9 +764,6 @@ function formatContractCall(chain: ParsedToolChain, code: string, contractHelper
       .map((expr) => `...(${code.slice(expr.start, expr.end)})`)
       .join(", ");
     fields.push(`elicits: { ${merged} }`);
-  }
-  if (chain.resultExpr) {
-    fields.push(`result: ${code.slice(chain.resultExpr.start, chain.resultExpr.end)}`);
   }
   return `${contractHelper}({ ${fields.join(", ")} })`;
 }
