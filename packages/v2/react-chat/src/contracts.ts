@@ -221,8 +221,8 @@ export interface ToolViewProps {
   readonly part: ToolPart;
   readonly tools: readonly ToolUI[];
   readonly nested?: boolean;
-  /** Optional outer frame renderer. A tool-level `render` takes precedence. */
-  readonly renderTool?: (props: ToolUIRenderProps) => ReactNode;
+  /** Optional outer frame component. A tool-level `render` takes precedence. */
+  readonly renderTool?: ComponentType<ToolUIRenderProps>;
   /** Optional renderer for unregistered tools/interactions, handler errors, and invalid results.
    * Defaults to `<p role="status">` / `<p role="alert">`. */
   readonly fallback?: (info: ToolViewFallback) => ReactNode;

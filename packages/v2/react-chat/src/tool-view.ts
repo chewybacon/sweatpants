@@ -1,4 +1,4 @@
-import { createElement, Fragment, useMemo, type ReactNode } from "react";
+import { createElement, Fragment, useMemo, type ComponentType, type ReactNode } from "react";
 import type { ToolPart } from "@sweatpan.ts/chat-client";
 import type {
   ToolUI,
@@ -86,7 +86,7 @@ interface ToolNodeProps {
   readonly part: ToolPart;
   readonly registry: ToolRegistry;
   readonly nested: boolean;
-  readonly renderTool: ((props: ToolUIRenderProps) => ReactNode) | undefined;
+  readonly renderTool: ComponentType<ToolUIRenderProps> | undefined;
   readonly fallback: (info: ToolViewFallback) => ReactNode;
   readonly onError: (failure: ToolUIError) => void;
 }
@@ -144,7 +144,7 @@ function ToolNode({
     return createElement(internals.render, props);
   }
   if (renderTool) {
-    return renderTool(props);
+    return createElement(renderTool, props);
   }
   return createElement(Fragment, null, children, result);
 }

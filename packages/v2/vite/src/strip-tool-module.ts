@@ -12,19 +12,35 @@ import {
 } from "oxc-parser";
 import type { StripToolModuleResult } from "./contracts.ts";
 
-const DEFAULT_TOOL_MODULES = new Set(["@sweatpan.ts/tools", "@sweatpan.ts/agent"]);
+export const DEFAULT_TOOL_MODULES = new Set(["@sweatpan.ts/tools", "@sweatpan.ts/agent"]);
 const CORE_REWRITABLE_EXPORTS = new Set(["defineEffect", "reject"]);
 const CONTRACT_MODULE = "@sweatpan.ts/tools/contract";
 const CORE_MODULE = "@sweatpan.ts/core";
 
-/** Server-only modules that must never remain as runtime imports after stripping a client tool module. */
+/** Server-only modules that must never remain reachable in a browser bundle. */
 const FORBIDDEN_CLIENT_MODULE_PREFIXES = [
   "node:",
+  "@sweatpan.ts/agent",
   "@sweatpan.ts/storage-sqlite",
   "@sweatpan.ts/execution-worker",
   "@sweatpan.ts/providers-pi-ai",
   "@sweatpan.ts/protocol-mcp",
+  "@sweatpan.ts/durable",
+  "@sweatpan.ts/hosting",
+  "@sweatpan.ts/execution",
+  "@sweatpan.ts/runtime-effection",
+  "@sweatpan.ts/runtime-effect",
 ];
+
+/** Exact root entries that are server-only even though browser-safe subpaths exist
+ * (for example `@sweatpan.ts/tools/contract`, `@sweatpan.ts/chat/wire`,
+ * `@sweatpan.ts/durable-streams/client`). */
+const FORBIDDEN_CLIENT_EXACT_MODULES = new Set([
+  "@sweatpan.ts/tools",
+  "@sweatpan.ts/tools/internal",
+  "@sweatpan.ts/chat",
+  "@sweatpan.ts/durable-streams",
+]);
 
 const RUNTIME_TS_NODE_TYPES = new Set([
   "TSAsExpression",
@@ -38,6 +54,15 @@ const RUNTIME_TS_NODE_TYPES = new Set([
   "TSModuleBlock",
   "TSParameterProperty",
   "TSInstantiationExpression",
+]);
+
+const SKIPPED_TYPE_KEYS = new Set([
+  "typeAnnotation",
+  "returnType",
+  "typeParameters",
+  "typeArguments",
+  "superTypeArguments",
+  "implements",
 ]);
 
 export type SweatpantsTransformErrorCode =
@@ -75,6 +100,21 @@ interface TopLevelDecl {
   readonly statement: Statement;
   readonly bindings: readonly string[];
   readonly exported: boolean;
+}
+
+export function isForbiddenClientSpecifier(
+  source: string,
+  toolModules: ReadonlySet<string> = DEFAULT_TOOL_MODULES,
+): boolean {
+  if (toolModules.has(source) || FORBIDDEN_CLIENT_EXACT_MODULES.has(source)) {
+    return true;
+  }
+  return FORBIDDEN_CLIENT_MODULE_PREFIXES.some((prefix) => {
+    if (prefix.endsWith(":")) {
+      return source.startsWith(prefix);
+    }
+    return source === prefix || source.startsWith(`${prefix}/`);
+  });
 }
 
 function langFromId(id: string): "ts" | "tsx" | "js" | "jsx" {
@@ -133,6 +173,130 @@ function collectPatternBindings(pattern: Node | null | undefined, into: string[]
     default:
       return;
   }
+}
+
+/** Collect lexical bindings introduced directly by a scope-creating node. */
+function directScopeBindings(node: Node): string[] {
+  const names: string[] = [];
+  switch (node.type) {
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ArrowFunctionExpression":
+      if (node.type !== "ArrowFunctionExpression" && node.id) {
+        names.push(node.id.name);
+      }
+      for (const param of node.params) {
+        collectPatternBindings(param, names);
+      }
+      return names;
+    case "ClassDeclaration":
+    case "ClassExpression":
+      if (node.id) {
+        names.push(node.id.name);
+      }
+      return names;
+    case "CatchClause":
+      collectPatternBindings(node.param, names);
+      return names;
+    case "BlockStatement":
+      for (const stmt of node.body) {
+        if (stmt.type === "VariableDeclaration") {
+          for (const decl of stmt.declarations) {
+            collectPatternBindings(decl.id, names);
+          }
+        } else if (
+          (stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") &&
+          stmt.id
+        ) {
+          names.push(stmt.id.name);
+        }
+      }
+      return names;
+    case "ForStatement":
+      if (node.init?.type === "VariableDeclaration") {
+        for (const decl of node.init.declarations) {
+          collectPatternBindings(decl.id, names);
+        }
+      }
+      return names;
+    case "ForInStatement":
+    case "ForOfStatement":
+      if (node.left.type === "VariableDeclaration") {
+        for (const decl of node.left.declarations) {
+          collectPatternBindings(decl.id, names);
+        }
+      }
+      return names;
+    default:
+      return names;
+  }
+}
+
+function extendShadowed(
+  shadowed: ReadonlySet<string>,
+  added: readonly string[],
+): ReadonlySet<string> {
+  if (added.length === 0) {
+    return shadowed;
+  }
+  const next = new Set(shadowed);
+  for (const name of added) {
+    next.add(name);
+  }
+  return next;
+}
+
+/**
+ * Shared runtime-AST walker that skips TypeScript type-only nodes/fields and tracks
+ * lexical shadowing. Return `false` from `enter` to skip automatic child traversal.
+ */
+function walkRuntimeAst(
+  root: Node,
+  enter: (
+    node: Node,
+    parent: Node | undefined,
+    parentKey: string | undefined,
+    shadowed: ReadonlySet<string>,
+  ) => boolean | void,
+  initialParent?: Node,
+  initialParentKey?: string,
+  initialShadowed: ReadonlySet<string> = new Set(),
+): void {
+  function visit(
+    node: Node,
+    parent: Node | undefined,
+    parentKey: string | undefined,
+    shadowed: ReadonlySet<string>,
+  ): void {
+    if (!isRuntimeAstNode(node)) {
+      return;
+    }
+    if (enter(node, parent, parentKey, shadowed) === false) {
+      return;
+    }
+    const nextShadowed = extendShadowed(shadowed, directScopeBindings(node));
+    const keys = visitorKeys[node.type] as readonly string[] | undefined;
+    if (!keys) {
+      return;
+    }
+    for (const key of keys) {
+      if (SKIPPED_TYPE_KEYS.has(key)) {
+        continue;
+      }
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (isAstNode(item)) {
+            visit(item, node, key, nextShadowed);
+          }
+        }
+      } else if (isAstNode(value)) {
+        visit(value, node, key, nextShadowed);
+      }
+    }
+  }
+
+  visit(root, initialParent, initialParentKey, initialShadowed);
 }
 
 function unwrapExpression(expr: Expression): Expression {
@@ -317,77 +481,6 @@ function parseToolChain(
   return undefined;
 }
 
-/** Collect lexical bindings introduced directly by a scope-creating node. */
-function directScopeBindings(node: Node): string[] {
-  const names: string[] = [];
-  switch (node.type) {
-    case "FunctionDeclaration":
-    case "FunctionExpression":
-    case "ArrowFunctionExpression":
-      if (node.type !== "ArrowFunctionExpression" && node.id) {
-        names.push(node.id.name);
-      }
-      for (const param of node.params) {
-        collectPatternBindings(param, names);
-      }
-      return names;
-    case "ClassDeclaration":
-    case "ClassExpression":
-      if (node.id) {
-        names.push(node.id.name);
-      }
-      return names;
-    case "CatchClause":
-      collectPatternBindings(node.param, names);
-      return names;
-    case "BlockStatement":
-      for (const stmt of node.body) {
-        if (stmt.type === "VariableDeclaration") {
-          for (const decl of stmt.declarations) {
-            collectPatternBindings(decl.id, names);
-          }
-        } else if (
-          (stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") &&
-          stmt.id
-        ) {
-          names.push(stmt.id.name);
-        }
-      }
-      return names;
-    case "ForStatement":
-      if (node.init?.type === "VariableDeclaration") {
-        for (const decl of node.init.declarations) {
-          collectPatternBindings(decl.id, names);
-        }
-      }
-      return names;
-    case "ForInStatement":
-    case "ForOfStatement":
-      if (node.left.type === "VariableDeclaration") {
-        for (const decl of node.left.declarations) {
-          collectPatternBindings(decl.id, names);
-        }
-      }
-      return names;
-    default:
-      return names;
-  }
-}
-
-function extendShadowed(
-  shadowed: ReadonlySet<string>,
-  added: readonly string[],
-): ReadonlySet<string> {
-  if (added.length === 0) {
-    return shadowed;
-  }
-  const next = new Set(shadowed);
-  for (const name of added) {
-    next.add(name);
-  }
-  return next;
-}
-
 function keptExpressionsOf(chain: ParsedToolChain): Expression[] {
   const kept: Expression[] = [chain.idExpr];
   if (chain.nameExpr) {
@@ -413,28 +506,21 @@ function findToolChains(
   const chains: ParsedToolChain[] = [];
   const visitedRoots = new Set<number>();
 
-  // Walk outer-first so an enclosing `.execute(...)` claims the entire chain before
-  // its inner intermediate builder calls are visited. Track lexical shadowing so
-  // local variables/params named `defineTool` do not trigger false failures.
-  function walk(
+  const enter = (
     node: Node,
     parent: Node | undefined,
     parentKey: string | undefined,
     shadowed: ReadonlySet<string>,
-  ): void {
-    if (!isRuntimeAstNode(node)) {
-      return;
-    }
-
+  ): boolean | void => {
     if (node.type === "CallExpression") {
       const chain = parseToolChain(node, directNames, namespaceNames, shadowed, filename);
       if (chain) {
         visitedRoots.add(chain.root.start);
         chains.push(chain);
         for (const expr of keptExpressionsOf(chain)) {
-          walk(expr, chain.outer, "arguments", shadowed);
+          walkRuntimeAst(expr, enter, chain.outer, "arguments", shadowed);
         }
-        return;
+        return false;
       }
       if (
         isDefineToolCall(node, directNames, namespaceNames, shadowed) &&
@@ -475,73 +561,55 @@ function findToolChains(
         `${filename}: "${node.object.name}.defineTool" must be called directly in a static chain in client-imported modules`,
       );
     }
-
-    const nextShadowed = extendShadowed(shadowed, directScopeBindings(node));
-    const keys = visitorKeys[node.type] as readonly string[] | undefined;
-    if (!keys) {
-      return;
-    }
-    for (const key of keys) {
-      if (
-        key === "typeAnnotation" ||
-        key === "returnType" ||
-        key === "typeParameters" ||
-        key === "typeArguments" ||
-        key === "superTypeArguments" ||
-        key === "implements"
-      ) {
-        continue;
-      }
-      const value = (node as unknown as Record<string, unknown>)[key];
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          if (isAstNode(item)) {
-            walk(item, node, key, nextShadowed);
-          }
-        }
-      } else if (isAstNode(value)) {
-        walk(value, node, key, nextShadowed);
-      }
-    }
-  }
+  };
 
   for (const statement of program.body) {
     if (statement.type === "ImportDeclaration") {
       continue;
     }
-    walk(statement, program, "body", new Set());
+    walkRuntimeAst(statement, enter, program, "body");
   }
 
   return chains;
 }
 
 /**
- * Collect free (non-shadowed) runtime identifier references in `root`, skipping
- * stripped subtrees (`chainsByOuter`) and substituting their kept expressions.
+ * Collect free (non-shadowed) runtime identifier references and static dynamic-import
+ * specifiers in `root`, skipping stripped subtrees (`chainsByOuter`) and substituting
+ * their kept expressions.
  */
-function collectFreeReferences(
+function analyzeStatement(
   root: Node,
   chainsByOuter: ReadonlyMap<CallExpression, ParsedToolChain>,
-): Set<string> {
+): { readonly refs: Set<string>; readonly dynamicImports: Set<string> } {
   const refs = new Set<string>();
+  const dynamicImports = new Set<string>();
 
-  function visit(
+  const enter = (
     node: Node,
     parent: Node | undefined,
     parentKey: string | undefined,
     shadowed: ReadonlySet<string>,
-  ): void {
-    if (!isRuntimeAstNode(node)) {
-      return;
-    }
-
+  ): boolean | void => {
     if (node.type === "CallExpression") {
       const chain = chainsByOuter.get(node);
       if (chain) {
         for (const expr of keptExpressionsOf(chain)) {
-          visit(expr, node, "arguments", shadowed);
+          walkRuntimeAst(expr, enter, node, "arguments", shadowed);
         }
-        return;
+        return false;
+      }
+    }
+
+    if (node.type === "ImportExpression") {
+      const source = unwrapExpression(node.source);
+      if (source.type === "Literal" && typeof source.value === "string") {
+        dynamicImports.add(source.value);
+      } else if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
+        const cooked = source.quasis[0]?.value.cooked;
+        if (typeof cooked === "string") {
+          dynamicImports.add(cooked);
+        }
       }
     }
 
@@ -549,7 +617,7 @@ function collectFreeReferences(
       if (isValueReference(parent, parentKey) && !shadowed.has(node.name)) {
         refs.add(node.name);
       }
-      return;
+      return false;
     }
 
     if (node.type === "JSXIdentifier") {
@@ -561,40 +629,12 @@ function collectFreeReferences(
       if ((isRootTag || isMemberRoot) && !shadowed.has(node.name)) {
         refs.add(node.name);
       }
-      return;
+      return false;
     }
+  };
 
-    const nextShadowed = extendShadowed(shadowed, directScopeBindings(node));
-    const keys = visitorKeys[node.type] as readonly string[] | undefined;
-    if (!keys) {
-      return;
-    }
-    for (const key of keys) {
-      if (
-        key === "typeAnnotation" ||
-        key === "returnType" ||
-        key === "typeParameters" ||
-        key === "typeArguments" ||
-        key === "superTypeArguments" ||
-        key === "implements"
-      ) {
-        continue;
-      }
-      const value = (node as unknown as Record<string, unknown>)[key];
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          if (isAstNode(item)) {
-            visit(item, node, key, nextShadowed);
-          }
-        }
-      } else if (isAstNode(value)) {
-        visit(value, node, key, nextShadowed);
-      }
-    }
-  }
-
-  visit(root, undefined, undefined, new Set());
-  return refs;
+  walkRuntimeAst(root, enter);
+  return { refs, dynamicImports };
 }
 
 function isValueReference(parent: Node | undefined, parentKey: string | undefined): boolean {
@@ -759,26 +799,39 @@ function importedSpecifierName(
     : specifier.imported.value;
 }
 
-function isForbiddenClientSpecifier(source: string, toolModules: ReadonlySet<string>): boolean {
-  if (toolModules.has(source)) {
-    return true;
+/** Find the byte offset immediately after any leading `#!` hashbang and `"use ..."` directive prologue. */
+function importInsertOffset(program: Program, code: string): number {
+  let offset = program.hashbang ? program.hashbang.end : 0;
+  for (const statement of program.body) {
+    if (statement.type === "ExpressionStatement" && statement.directive !== undefined) {
+      offset = statement.end;
+    } else {
+      break;
+    }
   }
-  return FORBIDDEN_CLIENT_MODULE_PREFIXES.some(
-    (prefix) => source === prefix || source.startsWith(prefix),
-  );
+  if (offset > 0 && code[offset] === "\r" && code[offset + 1] === "\n") {
+    return offset + 2;
+  }
+  if (offset > 0 && code[offset] === "\n") {
+    return offset + 1;
+  }
+  return offset;
 }
 
 /**
  * Strip server-only tool execution bodies, capabilities, sampling opt-ins, and
  * unreachable local helpers/imports from a single-file `defineTool(...)` module
  * for browser builds in a single AST pass on one MagicString (preserving accurate
- * source maps).
+ * source maps and leading hashbangs/directives).
+ *
+ * Dead-code pruning uses mark-and-sweep reachability from module roots (exports
+ * and top-level non-declaration statements), so mutually recursive server helpers
+ * are removed cleanly.
  *
  * Returns `null` when the module does not import `defineTool` from a configured
  * tool package. Throws `SweatpantsTransformError` (failing closed) on parse errors
  * in tool modules, non-static `defineTool` usage, bare side-effect imports, or any
- * remaining server-only runtime import (`node:*`, `@sweatpan.ts/tools`, `@sweatpan.ts/agent`,
- * etc.).
+ * remaining server-only runtime import, re-export, or dynamic `import(...)`.
  */
 export function stripToolModule(
   code: string,
@@ -844,8 +897,7 @@ export function stripToolModule(
     return null;
   }
 
-  // Reject bare side-effect imports in stripped tool modules so server setup modules
-  // cannot silently execute when the browser imports a tool.
+  // Reject bare side-effect imports and runtime re-exports from forbidden server modules.
   for (const statement of parsed.program.body) {
     if (
       statement.type === "ImportDeclaration" &&
@@ -857,61 +909,107 @@ export function stripToolModule(
         `${filename}: side-effect import "${statement.source.value}" is not allowed in a client-imported tool module`,
       );
     }
+    if (
+      statement.type === "ExportNamedDeclaration" &&
+      statement.exportKind !== "type" &&
+      statement.source &&
+      isForbiddenClientSpecifier(statement.source.value, toolModules)
+    ) {
+      throw new SweatpantsTransformError(
+        "forbidden_client_import",
+        `${filename}: server-only re-export from "${statement.source.value}" is not allowed in a client-imported tool module`,
+      );
+    }
+    if (
+      statement.type === "ExportAllDeclaration" &&
+      statement.exportKind !== "type" &&
+      isForbiddenClientSpecifier(statement.source.value, toolModules)
+    ) {
+      throw new SweatpantsTransformError(
+        "forbidden_client_import",
+        `${filename}: server-only re-export from "${statement.source.value}" is not allowed in a client-imported tool module`,
+      );
+    }
   }
 
   const chainsByOuter = new Map(chains.map((chain) => [chain.outer, chain]));
 
-  // Compute top-level statement dependencies once on the original AST (treating
-  // stripped chains as referencing only their kept expressions).
+  // Analyze each top-level non-import statement once on the original AST.
   const decls = collectTopLevelDeclarations(parsed.program);
-  const stmtRefs = new Map<Statement, Set<string>>();
+  const declByStmt = new Map(decls.map((decl) => [decl.statement, decl]));
+  const unexportedByBinding = new Map<string, Statement>();
+  for (const decl of decls) {
+    if (!decl.exported) {
+      for (const binding of decl.bindings) {
+        unexportedByBinding.set(binding, decl.statement);
+      }
+    }
+  }
 
+  const stmtInfo = new Map<
+    Statement,
+    { readonly refs: Set<string>; readonly dynamicImports: Set<string> }
+  >();
   for (const statement of parsed.program.body) {
     if (statement.type === "ImportDeclaration") {
       continue;
     }
-    stmtRefs.set(statement, collectFreeReferences(statement, chainsByOuter));
+    stmtInfo.set(statement, analyzeStatement(statement, chainsByOuter));
   }
 
-  // Fixed-point pruning on the dependency graph (no reparsing, single MagicString!).
-  const removedStmts = new Set<Statement>();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const refCounts = new Map<string, number>();
-    for (const [statement, refs] of stmtRefs) {
-      if (removedStmts.has(statement)) {
-        continue;
-      }
-      for (const name of refs) {
-        refCounts.set(name, (refCounts.get(name) ?? 0) + 1);
-      }
-    }
-
-    for (const decl of decls) {
-      if (decl.exported || decl.bindings.length === 0 || removedStmts.has(decl.statement)) {
-        continue;
-      }
-      const ownRefs = stmtRefs.get(decl.statement);
-      const referencedElsewhere = decl.bindings.some((binding) => {
-        const total = refCounts.get(binding) ?? 0;
-        const own = ownRefs?.has(binding) ? 1 : 0;
-        return total - own > 0;
-      });
-      if (!referencedElsewhere) {
-        removedStmts.add(decl.statement);
-        changed = true;
-      }
-    }
-  }
-
-  // Final set of free references across all surviving non-import statements.
-  const survivingRefs = new Set<string>();
-  for (const [statement, refs] of stmtRefs) {
-    if (removedStmts.has(statement)) {
+  // Mark-and-sweep reachability from module roots (exports + non-declaration statements).
+  // Mutually recursive unexported server helpers are unreachable from roots and get pruned.
+  const reachableStmts = new Set<Statement>();
+  const queue: Statement[] = [];
+  for (const statement of parsed.program.body) {
+    if (statement.type === "ImportDeclaration") {
       continue;
     }
-    for (const name of refs) {
+    const decl = declByStmt.get(statement);
+    if (!decl || decl.exported || decl.bindings.length === 0) {
+      reachableStmts.add(statement);
+      queue.push(statement);
+    }
+  }
+
+  while (queue.length > 0) {
+    const current = queue.pop()!;
+    const info = stmtInfo.get(current);
+    if (!info) {
+      continue;
+    }
+    for (const ref of info.refs) {
+      const target = unexportedByBinding.get(ref);
+      if (target && !reachableStmts.has(target)) {
+        reachableStmts.add(target);
+        queue.push(target);
+      }
+    }
+  }
+
+  const removedStmts = new Set<Statement>();
+  const survivingRefs = new Set<string>();
+  for (const statement of parsed.program.body) {
+    if (statement.type === "ImportDeclaration") {
+      continue;
+    }
+    if (!reachableStmts.has(statement)) {
+      removedStmts.add(statement);
+      continue;
+    }
+    const info = stmtInfo.get(statement);
+    if (!info) {
+      continue;
+    }
+    for (const specifier of info.dynamicImports) {
+      if (isForbiddenClientSpecifier(specifier, toolModules)) {
+        throw new SweatpantsTransformError(
+          "forbidden_client_import",
+          `${filename}: server-only dynamic import "${specifier}" is still reachable after stripping defineTool`,
+        );
+      }
+    }
+    for (const name of info.refs) {
       survivingRefs.add(name);
     }
   }
@@ -1025,7 +1123,10 @@ export function stripToolModule(
   if (coreImports.length > 0) {
     injected.push(`import { ${coreImports.join(", ")} } from ${JSON.stringify(CORE_MODULE)};`);
   }
-  magic.prepend(`${injected.join("\n")}\n`);
+  const insertAt = importInsertOffset(parsed.program, code);
+  const needsLeadingNewline = insertAt > 0 && code[insertAt - 1] !== "\n";
+  const prefix = needsLeadingNewline ? "\n" : "";
+  magic.appendLeft(insertAt, `${prefix}${injected.join("\n")}\n`);
 
   return {
     code: magic.toString(),

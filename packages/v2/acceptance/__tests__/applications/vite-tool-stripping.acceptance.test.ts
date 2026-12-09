@@ -259,7 +259,7 @@ it("merges multiple .elicits() calls and supports aliased/namespace defineTool i
   expect(transformed!.code).toContain("...({ first }), ...({ second })");
 });
 
-it("fails closed on exported server-only imports, non-call defineTool references, and parse errors", () => {
+it("fails closed on exported server-only imports, re-exports, dynamic imports, non-call defineTool references, and parse errors", () => {
   // Exported implementTool in the same file retains a forbidden server import -> fail closed.
   expect(() =>
     stripToolModule(
@@ -277,6 +277,44 @@ it("fails closed on exported server-only imports, non-call defineTool references
       "leaky.ts",
     ),
   ).toThrow(/server-only import/);
+
+  // Re-export from server-only module -> fail closed.
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { defineTool } from "@sweatpan.ts/tools";',
+        'export { implementTool } from "@sweatpan.ts/tools";',
+        'export const tool = defineTool("x/reexport/1").parameters(z.object({})).execute(function* () { return 1; });',
+      ].join("\n"),
+      "reexport.ts",
+    ),
+  ).toThrow(/server-only re-export/);
+
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { defineTool } from "@sweatpan.ts/tools";',
+        'export * from "node:fs";',
+        'export const tool = defineTool("x/reexport-all/1").parameters(z.object({})).execute(function* () { return 1; });',
+      ].join("\n"),
+      "reexport-all.ts",
+    ),
+  ).toThrow(/server-only re-export/);
+
+  // Static dynamic import of a server-only module from surviving code -> fail closed.
+  expect(() =>
+    stripToolModule(
+      [
+        'import { z } from "zod";',
+        'import { defineTool } from "@sweatpan.ts/tools";',
+        'export const load = () => import("@sweatpan.ts/providers-pi-ai");',
+        'export const tool = defineTool("x/dyn/1").parameters(z.object({})).execute(function* () { return 1; });',
+      ].join("\n"),
+      "dyn.ts",
+    ),
+  ).toThrow(/server-only dynamic import/);
 
   // Non-call alias of defineTool -> fail closed instead of returning null.
   expect(() =>
@@ -298,6 +336,100 @@ it("fails closed on exported server-only imports, non-call defineTool references
       "broken.ts",
     ),
   ).toThrow(/failed to parse/);
+});
+
+it("prunes mutually recursive dead server helpers, preserves hashbangs/directives, and blocks transitive server imports in Vite client builds", async () => {
+  // 1. Mutually recursive dead server helpers + leading directive prologue.
+  const cyclicSource = [
+    '"use client";',
+    'import { z } from "zod";',
+    'import { randomInt } from "node:crypto";',
+    'import { defineTool } from "@sweatpan.ts/tools";',
+    "function even(n: number): number { return n <= 0 ? randomInt(5) : odd(n - 1); }",
+    "function odd(n: number): number { return n <= 0 ? 1 : even(n - 1); }",
+    'export const cyclicTool = defineTool("x/cyclic/1")',
+    "  .parameters(z.object({ n: z.number() }))",
+    "  .execute(function* ({ n }) { return even(n); });",
+  ].join("\n");
+  const stripped = stripToolModule(cyclicSource, "cyclic.ts");
+  expect(stripped).not.toBeNull();
+  expect(stripped!.code.startsWith('"use client";\n')).toBe(true);
+  expect(stripped!.code).not.toContain("node:crypto");
+  expect(stripped!.code).not.toContain("function even");
+  expect(stripped!.code).not.toContain("function odd");
+
+  // 2. Transitive server-only import via a retained helper fails the client Vite build via resolveId.
+  const dir = makeFixtureDir("vite-transitive-leak-");
+  writeFileSync(
+    join(dir, "db-helper.ts"),
+    'import { DatabaseSync } from "node:sqlite";\nexport const label = String(typeof DatabaseSync);\n',
+  );
+  writeFileSync(
+    join(dir, "tool-with-leaky-helper.ts"),
+    [
+      'import { z } from "zod";',
+      'import { defineTool } from "@sweatpan.ts/tools";',
+      'import { label } from "./db-helper.ts";',
+      'export const leaky = defineTool("x/transitive/1")',
+      "  .description(label)",
+      "  .parameters(z.object({}))",
+      "  .execute(function* () { return 1; });",
+    ].join("\n"),
+  );
+  await expect(
+    viteBuild({
+      root: acceptanceRoot,
+      logLevel: "silent",
+      plugins: [sweatpants()],
+      resolve: { conditions: ["development"] },
+      build: {
+        write: false,
+        lib: { entry: join(dir, "tool-with-leaky-helper.ts"), formats: ["es"] },
+      },
+    }),
+  ).rejects.toThrow(/Server-only module "node:sqlite" cannot be imported into the client bundle/);
+
+  // 3. `packages` option configures client optimizeDeps.exclude for dev pre-bundling.
+  const plugin = sweatpants({ packages: ["@acme/tools"] });
+  const configHook = typeof plugin.config === "function" ? plugin.config : plugin.config?.handler;
+  const userConfig = await configHook?.call(
+    {} as never,
+    {},
+    { command: "serve", mode: "development" },
+  );
+  expect(userConfig).toEqual({
+    environments: {
+      client: {
+        optimizeDeps: {
+          exclude: ["@acme/tools"],
+        },
+      },
+    },
+  });
+});
+
+it("supports .samples() and .result() in any builder order", () => {
+  const schema = z.object({ ok: z.boolean() });
+  const samplesFirst = defineTool("fixture/order/samples-first/1")
+    .parameters(z.object({ prompt: z.string() }))
+    .samples()
+    .result(schema)
+    .execute(function* ({ prompt }, ctx) {
+      const text = yield* ctx.sample({ prompt });
+      return { ok: text.length > 0 };
+    });
+  const resultFirst = defineTool("fixture/order/result-first/1")
+    .parameters(z.object({ prompt: z.string() }))
+    .result(schema)
+    .samples()
+    .execute(function* ({ prompt }, ctx) {
+      const text = yield* ctx.sample({ prompt });
+      return { ok: text.length > 0 };
+    });
+  expect(samplesFirst.resultSchema).toBe(schema);
+  expect(resultFirst.resultSchema).toBe(schema);
+  expect("sample" in samplesFirst.capabilities).toBe(true);
+  expect("sample" in resultFirst.capabilities).toBe(true);
 });
 
 it("handles lexical shadowing, JSX member roots, runtime TS nodes, and emits accurate single-pass source maps", () => {
