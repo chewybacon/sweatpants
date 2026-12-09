@@ -199,7 +199,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 *run(child, branch, index) {
                   const childPath = `${path}/${index}`;
                   if (paused.has(childPath)) {
-                    return false;
+                    return { state: "blocked", reason: "unknown" } as const;
                   }
                   const result = yield* drive(child.journal, child.link.program, branch, childPath);
                   return childHostingResult(result);
@@ -233,7 +233,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         async function reply(name: string, value = "released") {
           const wait = waits.get(name)!;
           await start(() =>
-            wait.journal.interactions.answer(wait.grant, { ok: true, value: { ok: true, value } }),
+            wait.journal.interactions.respond(wait.grant, { ok: true, value: { ok: true, value } }),
           );
         }
         async function choose(topic: string, index: number, parent: number) {
@@ -266,7 +266,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         await choose("security", 0, 0);
         await expect(
           start(() =>
-            stale.journal.interactions.answer(stale.grant, {
+            stale.journal.interactions.respond(stale.grant, {
               ok: true,
               value: { ok: true, value: "too late" },
             }),
@@ -282,7 +282,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           for (const wait of performanceWaits) {
             await expect(
               start(() =>
-                wait.journal.interactions.answer(wait.grant, {
+                wait.journal.interactions.respond(wait.grant, {
                   ok: true,
                   value: { ok: true, value: "late after cancellation" },
                 }),

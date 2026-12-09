@@ -17,7 +17,7 @@ import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
 } from "@sweatpan.ts/hosting";
 import type { ModelInfo } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -201,8 +201,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             }),
           answer: (grant: ResolutionGrant) =>
             start(function* () {
-              const answers = yield* installEffectAnswers(host, granted, journal.interactions);
-              return yield* answers.answer(grant, { ok: true, value: true });
+              const answers = yield* installEffectReplies(host, granted, journal.interactions);
+              return yield* answers.respond(grant, { ok: true, value: true });
             }),
         };
       }

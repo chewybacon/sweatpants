@@ -1,5 +1,5 @@
 import type { Api, Composition } from "@standard-durability/core";
-import type { ProgramResolver, Kernel, PreparedProgram } from "./contracts.ts";
+import type { GuestPlacement, Kernel, PreparedProgram, ProgramResolver } from "./contracts.ts";
 
 /** Scoped artifact/placement selection. Keep live Guests out of resolver caches. */
 export function createProgramResolver<I, P, Y>(
@@ -18,4 +18,13 @@ export function createKernel<P, I, B extends PreparedProgram<unknown, unknown, u
   driver: Kernel<P, I, B, NoInfer<Y>>,
 ): Api<Kernel<P, I, B, Y>, Y> {
   return composition.createApi<Kernel<P, I, B, Y>>(name, driver);
+}
+
+/** Scoped guest placement selection. Middleware may observe or redirect acquisition by program. */
+export function createGuestPlacement<Y>(
+  composition: Composition<Y>,
+  name: string,
+  driver: GuestPlacement<Y>,
+): Api<GuestPlacement<Y>, Y> {
+  return composition.createApi<GuestPlacement<Y>>(name, driver);
 }

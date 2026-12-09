@@ -1,28 +1,37 @@
 import type { Outcome } from "@standard-durability/core";
+import type { ToolPart } from "@sweatpan.ts/chat-client";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { InvocationTarget, ToolInteractionRecord } from "@sweatpan.ts/tools";
 // Application-local JSON profile and delivery policy for the standalone example.
+/** One registered wait in the invocation tree. `target` addresses the root or an owned child. */
+export interface StandaloneWait {
+  readonly target: InvocationTarget;
+  readonly effect: string;
+  readonly input: unknown;
+  readonly grant: ResolutionGrant;
+}
 /** JSON HTTP profile for one root tool. Domain payloads must be JSON-compatible. */
 export type StandaloneView<R = unknown> = {
-  readonly version: "tool-http/1";
-  readonly questions: readonly QuestionRecord[];
+  readonly version: "tool-http/2";
+  /** The root tool's declared elicitations only, as projected by the tool host. */
+  readonly questions: readonly ToolInteractionRecord[];
   readonly execution: string;
   readonly program: string;
 } & (
   | { readonly status: "running" }
   | {
       readonly status: "waiting";
-      readonly question: {
-        readonly effect: string;
-        readonly input: unknown;
-        readonly grant: ResolutionGrant;
-      };
+      /** Non-empty pending waits across the root and owned child tree; parallel children may wait together. */
+      readonly waiting: readonly StandaloneWait[];
     }
   | { readonly status: "completed"; readonly value: R }
   | { readonly status: "cancelled"; readonly reason: string }
 );
 
 export interface StandaloneAnswer {
+  /** Omit for root waits; copy from the answered wait to reply to an owned child. */
+  readonly target?: InvocationTarget;
   readonly grant: ResolutionGrant;
   readonly outcome: Outcome<unknown, unknown>;
 }
@@ -32,20 +41,6 @@ export interface StandaloneHttpContext {
   readonly request: Request;
   readonly params: { readonly execution: string };
 }
-
-/** Detached question history for a direct tool. Sequence is stable across acceptance.
- * Only declared elicits are included; capability inputs are not published here. */
-export type QuestionRecord = {
-  readonly sequence: number;
-  readonly effect: string;
-  readonly input: unknown;
-} & (
-  | { readonly state: "answered"; readonly outcome: Outcome<unknown, unknown> }
-  | { readonly state: "failed"; readonly error: string }
-  | { readonly state: "waiting" }
-  | { readonly state: "blocked" }
-  | { readonly state: "cancelled" }
-);
 
 export interface StandaloneClientOptions {
   readonly endpoint: string;
@@ -61,6 +56,8 @@ export interface StandaloneSnapshot<R> {
   readonly pending: boolean;
   readonly view?: StandaloneView<R>;
   readonly error?: string;
+  /** Root execution and its interactions folded for `<ToolView>`; undefined until observed. */
+  readonly part?: ToolPart;
 }
 export type StandaloneInteraction<E> =
   E extends EffectDefinition<infer C, unknown, unknown, infer A, unknown>

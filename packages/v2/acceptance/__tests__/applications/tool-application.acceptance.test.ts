@@ -2,19 +2,17 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
-import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
+import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
+import { createToolHost, defineTool } from "@sweatpan.ts/tools";
 import {
-  createToolApplication,
   createToolSession,
-  defineTool,
   installElicitHandlers,
   installToolRouting,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -119,7 +117,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                     });
                     let result = yield* childSession.run();
                     if (answerChild && result.state === "waiting") {
-                      yield* childSession.answer(result.grant, { ok: true, value: true });
+                      yield* childSession.respond(result.grant, { ok: true, value: true });
                       result = yield* childSession.run();
                     }
                     return childHostingResult(result);
@@ -201,19 +199,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         delivered = 0,
         intercepted = 0,
         starts = 0;
-      const app = createToolApplication(runtime, tool, {
+      const app = createToolHost(runtime, {
         name: "approval-app",
-        matches: isDeepStrictEqual,
         recovery:
           placement === "serialized"
             ? (options) => createHostedRecovery(runtime, options)
             : undefined,
-        *open() {
-          opened++;
-          yield* runtime.composition.ensure(function* () {
-            closed++;
-          });
-          return store.open();
+        storage: {
+          matches: isDeepStrictEqual,
+          *acquire() {
+            opened++;
+            yield* runtime.composition.ensure(function* () {
+              closed++;
+            });
+            return store;
+          },
         },
         *configure({ effects, acquisition, recovery }) {
           requesters.push(yield* identity.expect());
@@ -229,8 +229,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           });
           yield* acquisition.around({
             *acquire([input], next) {
-              expectTypeOf(input).toEqualTypeOf<{ label: string }>();
-              acquired.push(input.label);
+              acquired.push((input as { label: string }).label);
               return yield* next(input);
             },
           });
@@ -251,7 +250,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         });
         let admissions = 0;
         yield* app.around({
-          *start(args, next) {
+          *resolve(args, next) {
             admissions++;
             return yield* next(...args);
           },
@@ -262,7 +261,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               return `child:${label}`;
             },
           });
-          return yield* app.operations.start(store.id, "  card  ");
+          return yield* app.operations.invoke(tool, store.id, "  card  ");
         });
         expect(admissions).toBe(1);
         expect(yield* port.operations.lookup("card")).toBe("parent:card");
@@ -275,16 +274,19 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(opened).toBe(closed);
       const snapshot = await runtime.start(function* () {
         yield* identity.set("alice");
-        return yield* app.operations.read(store.id);
+        return yield* app.operations.read(tool, store.id);
       }).result;
-      if (snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
+      if (!snapshot || snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
         throw new Error("Expected a parked question");
       }
       expect(snapshot.pending?.request.input).toBe("child:card");
       const grant = snapshot.interaction.grant;
       const accepted = await runtime.start(function* () {
         yield* identity.set("bob");
-        return yield* app.operations.answer(store.id, grant, { ok: true, value: true });
+        return yield* app.operations.respond(tool, store.id, {
+          grant,
+          outcome: { ok: true, value: true },
+        });
       }).result;
       expect(accepted.duplicate).toBe(false);
       expect(acquired).toHaveLength(1); // acceptance does not advance a Guest
@@ -296,7 +298,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             throw new Error("Accepted work was redelivered");
           },
         });
-        return yield* app.operations.run(store.id);
+        return yield* app.operations.run(tool, store.id);
       }).result;
       expect(completed).toMatchObject({
         state: "completed",
@@ -307,9 +309,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(intercepted).toBe(1);
       expect(starts).toBe(2);
       expect(acquired).toEqual(["card", "card"]);
-      expect(requesters).toEqual(["alice", "alice", "bob", "recovery-worker"]);
+      // Only advancement configures a session.
+      expect(requesters).toEqual(["alice", "recovery-worker"]);
       expect(opened).toBe(closed);
-      await expect(runtime.start(() => app.operations.read(store.id)).result).rejects.toThrow();
+      await expect(
+        runtime.start(() => app.operations.run(tool, store.id)).result,
+      ).rejects.toThrow();
       expect(opened).toBe(closed); // configuration failure still closes its command scope
     });
   }
@@ -330,11 +335,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       equals: isDeepStrictEqual,
     });
     onTestFinished(() => store.close());
-    const app = createToolApplication(runtime, tool, {
+    const app = createToolHost(runtime, {
       name: "server-answer",
-      matches: isDeepStrictEqual,
-      *open() {
-        return store.open();
+      storage: {
+        matches: isDeepStrictEqual,
+        *acquire() {
+          return store;
+        },
       },
       *configure({ host, effects }) {
         yield* installElicitHandlers(host, effects, tool, {
@@ -344,12 +351,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         });
       },
     });
-    expect(await runtime.start(() => app.operations.start(store.id, {})).result).toMatchObject({
+    expect(
+      await runtime.start(() => app.operations.invoke(tool, store.id, {})).result,
+    ).toMatchObject({
       state: "completed",
       value: true,
     });
     await expect(
-      runtime.start(() => app.operations.read("wrong-execution")).result,
+      runtime.start(() => app.operations.read(tool, "wrong-execution")).result,
     ).rejects.toThrow("does not match");
   });
 
@@ -399,7 +408,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     }
     const grant = waiting.interaction.grant;
     await expect(
-      runtime.start(() => wrong.answer(grant, { ok: true, value: "not-a-boolean" })).result,
+      runtime.start(() => wrong.respond(grant, { ok: true, value: "not-a-boolean" })).result,
     ).rejects.toThrow("program does not match");
     await expect(runtime.start(() => wrong.start({})).result).rejects.toThrow(
       "program does not match",
@@ -413,7 +422,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(unchanged.frontier).toEqual(waiting.frontier);
     expect(unchanged.interaction).toEqual(waiting.interaction);
     expect(configured).toBe(0);
-    await runtime.start(() => original.answer(grant, { ok: true, value: true })).result;
+    await runtime.start(() => original.respond(grant, { ok: true, value: true })).result;
     expect(await runtime.start(() => original.run()).result).toMatchObject({
       state: "completed",
       value: true,
@@ -440,27 +449,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         }
         return reply.value;
       });
-    const app = createToolApplication(runtime, tool, {
+    const app = createToolHost(runtime, {
       name: "detached-read",
-      matches: isDeepStrictEqual,
-      *open(execution) {
+      storage: sqliteToolStorage(runtime, () => {
         const db = new DatabaseSync(path);
         connections.push(db);
-        yield* runtime.composition.ensure(function* () {
-          db.close();
-        });
-        return createSqliteJournalStore<boolean, CapabilityRequest, unknown, string, unknown, Y>({
-          id: execution,
-          program: tool.id,
-          equals: isDeepStrictEqual,
-          connection: createNodeSqliteConnection(db),
-          serialization: {
-            *resolve() {
-              return v8Serializer;
-            },
-          },
-        }).open();
-      },
+        return db;
+      }),
       *configure({ host, effects }) {
         yield* installElicitHandlers(host, effects, tool, {
           *approve() {
@@ -469,15 +464,30 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         });
       },
     });
-    await runtime.start(() => app.operations.start("detached", {})).result;
-    const snapshot = await runtime.start(() => app.operations.read("detached")).result;
+    await runtime.start(function* () {
+      const driver = yield* app.drive(tool, "detached", { input: {} });
+      yield* driver.operations.next();
+    }).result;
+    const snapshot = await runtime.start(() => app.operations.read(tool, "detached")).result;
+    if (!snapshot) {
+      throw new Error("Expected completed snapshot");
+    }
     expect(snapshot).toMatchObject({ status: "completed", value: true, frontier: { position: 1 } });
+    expectTypeOf(snapshot.status === "completed" ? snapshot.value : true).toEqualTypeOf<boolean>();
+    // The host projects declared questions; no connection-bound history reader escapes.
+    expect(snapshot.interactionHistory).toEqual([
+      {
+        sequence: 0,
+        effect: approve.id,
+        input: "continue?",
+        state: "replied",
+        outcome: { ok: true, value: true },
+      },
+    ]);
     expect(snapshot).not.toHaveProperty("history");
-    expect(snapshot).not.toHaveProperty("questions");
-    expectTypeOf<"questions" extends keyof typeof snapshot ? true : false>().toEqualTypeOf<false>();
     expectTypeOf<"history" extends keyof typeof snapshot ? true : false>().toEqualTypeOf<false>();
     expect(structuredClone(snapshot)).toEqual(snapshot);
-    expect(connections).toHaveLength(2);
+    expect(connections).toHaveLength(3);
     for (const db of connections) {
       expect(() => db.prepare("SELECT 1")).toThrow();
     }

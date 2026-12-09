@@ -4,7 +4,7 @@ import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-s
 import { expect, it, onTestFinished } from "vitest";
 import type { Work } from "@standard-durability/core";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { ChatLoopRequest } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopRequest } from "@sweatpan.ts/chat";
 import { createActivationIntents } from "@sweatpan.ts/durable";
 import { createActivationReconciler } from "@sweatpan.ts/deployment";
 import type { ModelInfo, ModelResponse } from "@sweatpan.ts/providers";
@@ -15,7 +15,7 @@ import {
   createProtocolRig,
   createSqliteDatabaseRig,
 } from "@sweatpan.ts/testing";
-import type { ToolInteraction } from "@sweatpan.ts/tools";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import { createFileChat, fileChatProgram } from "../../examples/file-chat.ts";
 import { createPersistedSweep } from "../../examples/persisted-sweep.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -123,22 +123,23 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  {
-                    id: `${id}:${request.round}`,
-                    token: JSON.stringify(request),
-                  },
-                  signal,
-                ),
-              );
-              // Scripted protocol peer supplies the typed fixture envelope; this is not a wire adapter.
-              return {
-                ok: true,
-                value: { model, response: JSON.parse(reply.body) as ModelResponse },
-              };
-            },
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    {
+                      id: `${id}:${request.round}`,
+                      token: JSON.stringify(request),
+                    },
+                    signal,
+                  ),
+                );
+                // Scripted protocol peer supplies the typed fixture envelope; this is not a wire adapter.
+                return {
+                  ok: true as const,
+                  value: { model, response: JSON.parse(reply.body) as ModelResponse },
+                };
+              }),
           },
         });
         return { journal, intents, chat };
@@ -216,7 +217,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     async function loseAnswer(item: ToolInteraction) {
       await expect(
         task(function* () {
-          yield* app.bind("chat").chat.answer(item, { ok: true, value: "file contents" });
+          yield* app.bind("chat").chat.respond(item, { ok: true, value: "file contents" });
           throw new Error("Answer response lost before scheduling");
         }).result,
       ).rejects.toThrow("response lost");
@@ -239,7 +240,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(await task(app.bind("chat").journal.read).result).toMatchObject({ status: "running" });
     expect(scenario.peer.requests).toHaveLength(1);
     expect(
-      await task(() => app.bind("chat").chat.answer(body, { ok: true, value: "file contents" }))
+      await task(() => app.bind("chat").chat.respond(body, { ok: true, value: "file contents" }))
         .result,
     ).toMatchObject({ duplicate: true });
 
@@ -270,7 +271,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     app = scenario.assemble();
     const terminalAcquisitions = scenario.acquisitions;
     expect(
-      await task(() => app.bind("chat").chat.answer(cleanup, { ok: true, value: "file contents" }))
+      await task(() => app.bind("chat").chat.respond(cleanup, { ok: true, value: "file contents" }))
         .result,
     ).toMatchObject({ duplicate: true });
     expect(await task(app.tick).result).toEqual({ state: "wrapped" });

@@ -5,14 +5,15 @@ import { createRecovery } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createToolAcquisition } from "./acquisition.ts";
 import { createToolAdmission } from "./apis.ts";
+import { respondToInteraction } from "./interaction-request.ts";
 import { installElicitHandlers } from "./middleware.ts";
-import type { ToolDefinition, ToolSession, ToolSessionOptions } from "./contracts.ts";
+import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolSession, ToolSessionOptions } from "./contracts/internal.ts";
 
 /** Shared direct-tool/chat-child assembly. Construction acquires nothing. */
 export function createToolSession<
@@ -37,7 +38,13 @@ export function createToolSession<
   }
   const name = `tool:${journal.id}`;
   const effects = createEffectCapabilities(runtime, name);
-  const acquisition = createToolAcquisition(runtime, effects, tool, `${name}:acquire`);
+  const acquisition = createToolAcquisition(
+    runtime,
+    effects,
+    tool,
+    `${name}:acquire`,
+    options.placement,
+  );
   const admission = createToolAdmission(runtime, `${name}:admit`, tool, journal);
   const recovery = (
     options.recovery ?? ((config) => createRecovery(runtime.composition, config))
@@ -84,16 +91,22 @@ export function createToolSession<
         return yield* host.operations.run();
       });
     },
-    read: () => configured(() => journal.read()),
+    *read() {
+      const stored = yield* journal.read();
+      if (stored.program !== tool.id) {
+        throw new Error("Tool session program does not match journal");
+      }
+      return stored;
+    },
     run: () => configured(() => host.operations.run()),
-    answer(grant, outcome) {
-      return configured(function* () {
-        const ingress = yield* installEffectAnswers(
-          host,
-          effects.grant(tool.elicits),
-          journal.interactions,
-        );
-        return yield* ingress.answer(grant, outcome);
+    *respond(grant, outcome) {
+      const stored = yield* journal.read();
+      if (stored.program !== tool.id) {
+        throw new Error("Tool session program does not match journal");
+      }
+      return yield* respondToInteraction(runtime, journal.interactions, tool, {
+        grant,
+        outcome,
       });
     },
   };

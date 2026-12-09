@@ -242,7 +242,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             if (request.kind !== "approve") {
               throw new Error("Not an approval interaction");
             }
-            return yield* child.journal.interactions.answer(grant, {
+            return yield* child.journal.interactions.respond(grant, {
               ok: true,
               value: z.literal("approved").parse(value),
             });
@@ -260,7 +260,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               throw new Error("Not a repair obligation");
             }
             const decision = repairDecision.parse(value);
-            return yield* child.journal.interactions.answer(grant, { ok: true, value: decision });
+            return yield* child.journal.interactions.respond(grant, { ok: true, value: decision });
           }).result,
       };
     }

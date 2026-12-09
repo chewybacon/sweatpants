@@ -10,7 +10,7 @@ import {
   createJournalPresentation,
   type PresentationCursor,
 } from "@sweatpan.ts/hosting";
-import { createToolAdmission } from "@sweatpan.ts/tools";
+import { createToolAdmission } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery,
   createLatch,
@@ -123,7 +123,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             if (parsed.kind === "answer") {
               // This known application's answer schema is checked above. Production ingress
               // must additionally authorize the execution and supplied resolution authority.
-              yield* journal.interactions.answer(parsed.grant, { ok: true, value: parsed.answer });
+              yield* journal.interactions.respond(parsed.grant, { ok: true, value: parsed.answer });
               if (loseAnswerResponse) {
                 throw new Error("Response lost after answer acceptance");
               }

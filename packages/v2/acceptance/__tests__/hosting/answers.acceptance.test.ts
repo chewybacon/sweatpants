@@ -13,7 +13,7 @@ import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   type Hosting,
 } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -140,20 +140,20 @@ for (const ingress of ["direct", "host"] as const) {
                 if (ingress === "direct") {
                   const selected = wrongDefinition ? effects.grant({ unrelated }) : granted;
                   const request = yield* journal.interactions.request(grant);
-                  const outcome = yield* selected.respond(
+                  const outcome = yield* selected.validateOutcome(
                     request,
                     mode === "authored-failure"
                       ? { ok: false, error: { code: value } }
                       : { ok: true, value },
                   );
-                  return yield* journal.interactions.answer(grant, { ok: true, value: outcome });
+                  return yield* journal.interactions.respond(grant, { ok: true, value: outcome });
                 }
-                const answers = yield* installEffectAnswers(
+                const answers = yield* installEffectReplies(
                   host,
                   wrongDefinition ? effects.grant({ unrelated }) : granted,
                   journal.interactions,
                 );
-                return yield* answers.answer(
+                return yield* answers.respond(
                   grant,
                   mode === "authored-failure"
                     ? { ok: false, error: { code: value } }

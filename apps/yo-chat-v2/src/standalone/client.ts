@@ -3,12 +3,13 @@ import type {
   StandaloneSnapshot,
   StandaloneInteraction,
 } from "./contracts.ts";
-import { createChatClient, type ToolPresentationQuestion } from "@sweatpan.ts/chat-client";
+import type { ToolInteractionView, ToolPart } from "@sweatpan.ts/chat-client";
+import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolContract } from "@sweatpan.ts/tools";
+import type { ToolContract } from "@sweatpan.ts/tools/contract";
 import { parseStandaloneAnswer, parseStandaloneView } from "./protocol.ts";
-import type { StandaloneAnswer, StandaloneView } from "./contracts.ts";
+import type { StandaloneAnswer, StandaloneView, StandaloneWait } from "./contracts.ts";
 
 type Retained = {
   version: "tool-client/1";
@@ -18,6 +19,15 @@ type Retained = {
   pending?: StandaloneAnswer;
   pendingSequence?: number;
 };
+/** The wait this root contract can present; owned child waits need their own contracts. */
+function rootWait(view: StandaloneView | undefined): StandaloneWait | undefined {
+  if (view?.status !== "waiting") {
+    return undefined;
+  }
+  return view.waiting.find(
+    (wait) => wait.target.execution === view.execution && wait.target.program === view.program,
+  );
+}
 /** Application-owned retained command policy composed with the shared observation client.
  * This standalone example has no polling or automatic mutation on reconnect. */
 export function createStandaloneClient<
@@ -40,7 +50,7 @@ export function createStandaloneClient<
   });
   let context: unknown;
   let contexts = new Map<number, unknown>();
-  let presentation: readonly ToolPresentationQuestion[] = Object.freeze([]);
+  let interactions: readonly ToolInteractionView[] = Object.freeze([]);
   const listeners = new Set<() => void>();
   function createObservation() {
     const source = createChatClient<
@@ -50,7 +60,7 @@ export function createStandaloneClient<
     >({
       transport: {
         observe: () => request("GET", active!.signal),
-        answer: (method) => request(method, active!.signal),
+        respond: (method) => request(method, active!.signal),
       },
     });
     source.subscribe(() => {
@@ -64,14 +74,15 @@ export function createStandaloneClient<
   let observation = createObservation();
   async function advance(method: "POST" | "PUT") {
     const source = observation;
-    await source.answer(method);
+    await source.respond(method);
     // Reading after a command is this example's policy, not implicit client advancement.
     // Capture the receiver so an old request cannot refresh a reconnected owner.
     await source.refresh();
   }
   function publish(next: Partial<StandaloneSnapshot<R>>) {
     snapshot = Object.freeze({ ...snapshot, ...next });
-    updatePresentation();
+    updateInteractions();
+    snapshot = Object.freeze({ ...snapshot, part: toolPart() });
     for (const listener of listeners) {
       listener();
     }
@@ -152,10 +163,8 @@ export function createStandaloneClient<
       decodedQuestions.set(question.sequence, result.value);
     }
     const waiting = view.questions.filter((question) => question.state === "waiting");
-    if (
-      view.status === "waiting" &&
-      (waiting.length !== 1 || waiting[0]!.effect !== view.question.effect)
-    ) {
+    const root = rootWait(view);
+    if (root && (waiting.length !== 1 || waiting[0]!.effect !== root.effect)) {
       throw new Error("Invalid waiting question history");
     }
     if (signal.aborted) {
@@ -190,14 +199,13 @@ export function createStandaloneClient<
     }
   }
   function answer(view: StandaloneView<R>, outcome: StandaloneAnswer["outcome"]) {
-    if (view.status !== "waiting" || snapshot.view !== view || !saved || saved.pending) {
+    const wait = rootWait(view);
+    if (!wait || snapshot.view !== view || !saved || saved.pending) {
       return Promise.resolve();
     }
     const retained = saved;
     return perform(async (signal) => {
-      const effect = Object.values(contract.elicits).find(
-        (effect) => effect.id === view.question.effect,
-      )!;
+      const effect = Object.values(contract.elicits).find((effect) => effect.id === wait.effect)!;
       if (outcome.ok && effect.response) {
         const result = await effect.response["~standard"].validate(outcome.value);
         if (signal.aborted) {
@@ -209,28 +217,35 @@ export function createStandaloneClient<
       }
       remember({
         ...retained,
-        pending: { grant: view.question.grant, outcome },
+        pending: { target: wait.target, grant: wait.grant, outcome },
         pendingSequence: view.questions.find((question) => question.state === "waiting")!.sequence,
       });
       await advance("PUT");
     });
   }
-  function updatePresentation() {
+  /** Project the root question history onto session-bound interaction views. */
+  function updateInteractions() {
     const view = snapshot.view;
-    presentation = Object.freeze(
-      (view?.questions ?? []).map((question): ToolPresentationQuestion => {
-        const current = question.state === "waiting" && view?.status === "waiting";
+    const root = rootWait(view);
+    interactions = Object.freeze(
+      (view?.questions ?? []).map((question): ToolInteractionView => {
+        const current = question.state === "waiting" && !!root;
         const pending =
           saved?.pending &&
           (saved.pendingSequence === question.sequence ||
             (saved.pendingSequence === undefined &&
               current &&
-              view.status === "waiting" &&
-              saved.pending.grant.requestId === view.question.grant.requestId &&
-              saved.pending.grant.resolutionId === view.question.grant.resolutionId))
+              saved.pending.grant.requestId === root.grant.requestId &&
+              saved.pending.grant.resolutionId === root.grant.resolutionId))
             ? saved.pending
             : undefined;
         const canRespond = connected && current && !saved?.pending && !snapshot.busy;
+        const delivery = pending
+          ? sendingAnswer && !sendingAnswer.aborted
+            ? "sending"
+            : "unconfirmed"
+          : "idle";
+        const unconfirmed = delivery === "unconfirmed";
         return Object.freeze({
           id: JSON.stringify([view!.execution, question.sequence]),
           execution: view!.execution,
@@ -239,17 +254,14 @@ export function createStandaloneClient<
           input: contexts.get(question.sequence),
           state:
             question.state === "waiting" || question.state === "blocked"
-              ? "pending"
+              ? "waiting"
               : question.state,
-          delivery: pending
-            ? sendingAnswer && !sendingAnswer.aborted
-              ? "sending"
-              : "unconfirmed"
-            : "idle",
+          delivery,
           canRespond,
           submitted: pending?.outcome,
-          outcome: question.state === "answered" ? question.outcome : undefined,
-          error: question.state === "failed" ? question.error : undefined,
+          outcome: question.state === "replied" ? question.outcome : undefined,
+          error:
+            question.state === "failed" ? question.error : unconfirmed ? snapshot.error : undefined,
           respond: (value: unknown) =>
             canRespond ? answer(view!, { ok: true, value }) : Promise.resolve(),
           async decline(failure: unknown) {
@@ -257,13 +269,44 @@ export function createStandaloneClient<
               await answer(view!, { ok: false, error: failure });
             }
           },
+          retry: unconfirmed ? () => client.retry() : undefined,
+          check: unconfirmed ? () => client.refresh() : undefined,
         });
       }),
     );
   }
+  /** Fold the observed root execution and its interactions into one renderable tool part. */
+  function toolPart(): ToolPart | undefined {
+    const view = snapshot.view;
+    if (!view) {
+      return undefined;
+    }
+    const state =
+      view.status === "completed"
+        ? { state: "completed" as const, result: view.value }
+        : view.status === "cancelled"
+          ? { state: "cancelled" as const }
+          : { state: "running" as const };
+    return Object.freeze({
+      type: "tool" as const,
+      id: view.execution,
+      // Admitted parts match their UI by durable program; the name is display-only here.
+      name: view.program,
+      program: view.program,
+      invocation: { kind: "owned" as const, execution: view.execution },
+      parts: interactions.map((interaction) => ({ type: "interaction" as const, interaction })),
+      phase:
+        view.status === "waiting"
+          ? ("awaiting-input" as const)
+          : view.status === "running"
+            ? ("running" as const)
+            : view.status,
+      ...state,
+    });
+  }
   const client = {
-    presentation: {
-      getSnapshot: () => presentation,
+    interactions: {
+      getSnapshot: () => interactions,
       subscribe(notify: () => void) {
         listeners.add(notify);
         return () => {
@@ -352,11 +395,8 @@ export function createStandaloneClient<
     },
     interaction<K extends keyof L>(name: K): StandaloneInteraction<L[K]> | undefined {
       const view = snapshot.view;
-      if (
-        view?.status !== "waiting" ||
-        saved?.pending ||
-        contract.elicits[name].id !== view.question.effect
-      ) {
+      const wait = rootWait(view);
+      if (!view || !wait || saved?.pending || contract.elicits[name].id !== wait.effect) {
         return undefined;
       }
       return {

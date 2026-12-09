@@ -12,7 +12,7 @@ import {
 import { sendEmail } from "../fixtures/workflow-build/send-email.ts";
 import { draft, approval, send, remove } from "../fixtures/workflow-build/email-effects.ts";
 import { type CapabilityRequest } from "@sweatpan.ts/core";
-import { createToolAcquisition } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import { createEffectCapabilities } from "@sweatpan.ts/hosting";
 import { verifyWorkflowModule, type WorkflowModule } from "@sweatpan.ts/codemode-compiler";
 import { schemeWorkflowTarget } from "@sweatpan.ts/codemode-compiler-scheme";
@@ -274,7 +274,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             const result: Outcome<string, string> = failed
               ? { ok: false, error: "denied" }
               : { ok: true, value: key === effects.draft.id ? "draft-1" : "receipt-1" };
-            const validated = yield* grant.respond(turn.request, result);
+            const validated = yield* grant.validateOutcome(turn.request, result);
             turn = yield* guest.resume({ ok: true, value: validated });
           }
           expect(turn).toEqual({

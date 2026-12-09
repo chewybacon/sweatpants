@@ -2,7 +2,9 @@ import { expect, it, onTestFinished } from "vitest";
 import {
   createChatModel,
   createChatSampling,
+  drainSample,
   limitChatRounds,
+  singleSampleStream,
   type ChatLoopRequest,
 } from "@sweatpan.ts/chat";
 import type { ModelInfo, ModelResponse } from "@sweatpan.ts/providers";
@@ -55,11 +57,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     });
     const sampling = createChatSampling(runtime.composition, "policy.sample", {
       model: models.operations,
-      *sample(model, input) {
-        samples++;
-        return { model, response: response(input.round === 0) };
-      },
+      stream: (model, input) =>
+        singleSampleStream(function* () {
+          samples++;
+          return { model, response: response(input.round === 0) };
+        }),
     });
+    const sample = (req = request) => drainSample(sampling.operations.stream(req));
     const task = runtime.start(function* () {
       yield* sampling.around(limitChatRounds(4));
       const results = yield* runtime.all([
@@ -71,10 +75,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             },
           });
           yield* sampling.around(limitChatRounds(1));
-          return yield* sampling.operations.sample(request);
+          return yield* sample(request);
         },
         function* () {
-          return yield* sampling.operations.sample(request);
+          return yield* sample(request);
         },
       ]);
       expect(results[0]).toMatchObject({
@@ -82,40 +86,41 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         error: { code: "round-limit", sample: { model: { id: "child" } } },
       });
       expect(results[1]).toMatchObject({ ok: true, value: { model: { id: "parent" } } });
-      expect(yield* sampling.operations.sample(request)).toMatchObject({
+      expect(yield* sample(request)).toMatchObject({
         ok: true,
         value: { model: { id: "parent" } },
       });
       expect(selections).toBe(3);
       expect(samples).toBe(3);
       // A round outside the configured budget never resolves a model or dispatches.
-      expect(yield* sampling.operations.sample({ ...request, round: 4 })).toMatchObject({
+      expect(yield* sample({ ...request, round: 4 })).toMatchObject({
         ok: false,
         error: { code: "round-limit" },
       });
-      expect(yield* sampling.operations.sample({ ...request, round: -1 })).toMatchObject({
+      expect(yield* sample({ ...request, round: -1 })).toMatchObject({
         ok: false,
         error: { code: "invalid-round" },
       });
       expect(samples).toBe(3);
       expect(selections).toBe(3);
       // The last permitted round can return a final answer.
-      expect(yield* sampling.operations.sample({ ...request, round: 3 })).toMatchObject({
+      expect(yield* sample({ ...request, round: 3 })).toMatchObject({
         ok: true,
       });
       // Driver replacement still retains inherited sampling middleware.
       yield* runtime.composition.scoped(function* () {
         yield* sampling.install({
-          *sample() {
-            return { ok: true, value: { model: parent, response: response(true) } };
-          },
+          stream: () =>
+            singleSampleStream(function* () {
+              return { ok: true, value: { model: parent, response: response(true) } };
+            }),
         });
-        expect(yield* sampling.operations.sample({ ...request, round: 3 })).toMatchObject({
+        expect(yield* sample({ ...request, round: 3 })).toMatchObject({
           ok: false,
           error: { code: "round-limit" },
         });
       });
-      expect(yield* sampling.operations.sample({ ...request, round: 3 })).toMatchObject({
+      expect(yield* sample({ ...request, round: 3 })).toMatchObject({
         ok: true,
       });
     });
@@ -137,12 +142,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     });
     const sampling = createChatSampling(runtime.composition, "selection.sample", {
       model: models.operations,
-      *sample(model) {
-        samples++;
-        return { model, response: response(false) };
-      },
+      stream: (model) =>
+        singleSampleStream(function* () {
+          samples++;
+          return { model, response: response(false) };
+        }),
     });
-    const task = runtime.start(() => sampling.operations.sample(request));
+    const task = runtime.start(() => drainSample(sampling.operations.stream(request)));
     void task.result.catch(() => undefined);
     onTestFinished(() => task.cancel());
     await Promise.race([peer.waitForRequests(1), task.result]);

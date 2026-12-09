@@ -23,7 +23,7 @@ import {
   createEffectCapabilities,
   createAttemptNotifications,
 } from "@sweatpan.ts/hosting";
-import { installToolRouting, createToolAdmission } from "@sweatpan.ts/tools";
+import { installToolRouting, createToolAdmission } from "@sweatpan.ts/tools/internal";
 import { createBufferedSignal, type BufferedSignal, type Runtime } from "@sweatpan.ts/runtime";
 import {
   createNotificationRig,
@@ -421,7 +421,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         *run(child) {
           runs++;
           expect(child.link.input).toBe("input");
-          return false;
+          return { state: "blocked", reason: "unknown" } as const;
         },
       });
       yield* runtime.composition.scoped(function* () {

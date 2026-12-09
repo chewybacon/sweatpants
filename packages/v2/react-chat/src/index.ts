@@ -1,18 +1,41 @@
 export { useChat } from "./use-chat.ts";
-export { createChatContext } from "./chat-context.ts";
-export type { ChatProviderProps, ChatState } from "./contracts.ts";
-export { createReactElicitHost } from "./react-elicit.ts";
-export { ElicitViews } from "./elicit-views.ts";
+export { defineToolUI, type ToolUISource } from "./tool-ui-definition.ts";
+export { ToolView } from "./tool-view.ts";
 export type {
-  ReactElicitCapabilities,
-  ElicitRender,
-  ElicitRenderSource,
-  ElicitViewsProps,
+  ChatSession,
+  InteractionComponent,
+  InteractionComponentProps,
+  InteractionDecline,
+  InteractionGenerator,
+  InteractionHandler,
+  InteractionRenderContext,
+  InteractionSummaryPhase,
+  InteractionSummaryProps,
+  ToolResultRenderProps,
+  ToolUI,
+  ToolUIConfig,
+  ToolUICopy,
+  ToolUIError,
+  ToolUIRenderProps,
+  ToolViewFallback,
+  ToolViewProps,
+  UseChatConfig,
 } from "./contracts.ts";
-export { defineToolUI, ToolUIProvider, ToolOutlet } from "./tool-ui.ts";
 export type {
-  ToolUIProps,
-  ToolUIPlugin,
-  ToolUIProviderProps,
-  ToolOutletProps,
-} from "./contracts.ts";
+  AssistantPart,
+  ChatEventDecoder,
+  ChatMessage,
+  ChatPhase,
+  ChatStreamUpdate,
+  ChatThreadSummary,
+  HttpChatEnvironment,
+  InteractionPart,
+  Invocation,
+  Messages,
+  TextPart,
+  ToolChild,
+  ToolInteractionView,
+  ToolPart,
+  ToolPartPhase,
+  ToolState,
+} from "@sweatpan.ts/chat-client";

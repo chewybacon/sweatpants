@@ -1,14 +1,9 @@
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
 import { defineTool } from "@sweatpan.ts/tools";
-import { defineChatProgram } from "@sweatpan.ts/chat-host";
+import { defineChatProgram } from "@sweatpan.ts/agent/internal";
 
 // Application vocabulary, not new sampling or booking framework contracts.
-export const searchFlights = defineEffect({
-  key: "flight.search-v1",
-  context: z.string(),
-  response: z.array(z.object({ id: z.string(), airline: z.string() })),
-});
 const pickFlight = defineEffect({
   key: "flight.pick-v1",
   context: z.array(z.object({ id: z.string(), airline: z.string() })),
@@ -19,14 +14,9 @@ const pickSeat = defineEffect({
   context: z.object({ flight: z.string(), seats: z.array(z.string()) }),
   response: z.enum(["2A", "2B"]),
 });
-const travelTipResult = z.object({
+export const travelTipResult = z.object({
   text: z.string().min(1),
   model: z.object({ id: z.string(), api: z.string(), provider: z.string() }),
-});
-export const travelTip = defineEffect({
-  key: "flight.travel-tip-v1",
-  context: z.object({ destination: z.string() }),
-  response: travelTipResult,
 });
 export const flightInput = z.object({ destination: z.string().min(1) });
 export const flightResult = z.object({
@@ -35,7 +25,7 @@ export const flightResult = z.object({
   destination: z.string(),
   tip: travelTipResult,
 });
-const saveInput = z.object({
+export const saveInput = z.object({
   flight: z.enum(["flight-1", "flight-2"]),
   seat: z.enum(["2A", "2B"]),
 });
@@ -44,15 +34,27 @@ const confirmSave = defineEffect({
   context: saveInput,
   response: z.literal("save"),
 });
+export const itineraryResult = z.object({
+  saved: z.literal(true),
+  itinerary: z.object({ id: z.string() }),
+});
+
+export const searchFlights = defineEffect({
+  key: "flight.search-v1",
+  context: z.string(),
+  response: z.array(z.object({ id: z.string(), airline: z.string() })),
+});
+export const travelTip = defineEffect({
+  key: "flight.travel-tip-v1",
+  context: z.object({ destination: z.string() }),
+  response: travelTipResult,
+});
 export const saveItineraryRecord = defineEffect({
   key: "flight.save-itinerary-v1",
   context: saveInput,
   response: z.object({ id: z.string() }),
 });
-export const itineraryResult = z.object({
-  saved: z.literal(true),
-  itinerary: z.object({ id: z.string() }),
-});
+
 export const chooseFlight = defineTool("flight-choice-v1")
   .parameters(flightInput)
   .capabilities({ searchFlights, travelTip })

@@ -47,15 +47,23 @@ forEachRuntime((runtime) => {
     expect(started.status).toBe(200);
     const waiting = await started.json();
     expect(waiting).toMatchObject({
+      version: "tool-http/2",
       execution,
       status: "waiting",
-      question: { input: { prompt: "Pick one of these 3 cards:" } },
+      waiting: [
+        {
+          target: { execution, program: waiting.program },
+          input: { prompt: "Pick one of these 3 cards:" },
+        },
+      ],
     });
-    expect(waiting.question.input.cards).toHaveLength(3);
+    expect(waiting.waiting).toHaveLength(1);
+    const [question] = waiting.waiting;
+    expect(question.input.cards).toHaveLength(3);
     expect(
-      new Set(waiting.question.input.cards.map((card: { display: string }) => card.display)).size,
+      new Set(question.input.cards.map((card: { display: string }) => card.display)).size,
     ).toBe(3);
-    const [otherCard, selectedCard] = waiting.question.input.cards;
+    const [otherCard, selectedCard] = question.input.cards;
 
     // No retained host or database survives a request. Reconstruct from the file.
     handlers = createCardHandlers(runtime, open);
@@ -63,25 +71,28 @@ forEachRuntime((runtime) => {
     expect(await (await handlers.POST(context("POST", { input: {} }))).json()).toEqual(waiting);
 
     // Invalid values and another execution's grant cannot change this question.
-    await expect(
-      handlers.PUT(
-        context("PUT", { grant: waiting.question.grant, outcome: { ok: true, value: "joker" } }),
-      ),
-    ).rejects.toThrow();
+    const invalid = await handlers.PUT(
+      context("PUT", { grant: question.grant, outcome: { ok: true, value: "joker" } }),
+    );
+    expect(invalid.status).toBe(422);
+    expect(await invalid.json()).toMatchObject({
+      error: "REPLY_INVALID",
+      target: { execution, program: waiting.program },
+    });
     const foreignId = crypto.randomUUID();
     const foreign = await (await handlers.POST(context("POST", { input: {} }, foreignId))).json();
-    await expect(
-      handlers.PUT(
-        context("PUT", {
-          grant: foreign.question.grant,
-          outcome: { ok: true, value: otherCard },
-        }),
-      ),
-    ).rejects.toThrow();
+    const unknown = await handlers.PUT(
+      context("PUT", {
+        grant: foreign.waiting[0].grant,
+        outcome: { ok: true, value: otherCard },
+      }),
+    );
+    expect(unknown.status).toBe(409);
+    expect(await unknown.json()).toMatchObject({ error: "GRANT_UNKNOWN" });
     expect(await (await handlers.GET(context("GET"))).json()).toEqual(waiting);
 
     const command = {
-      grant: waiting.question.grant,
+      grant: question.grant,
       outcome: { ok: true, value: selectedCard },
     };
     const concurrent = await Promise.all([
@@ -98,9 +109,11 @@ forEachRuntime((runtime) => {
     handlers = createCardHandlers(runtime, open);
     const retried = await (await handlers.PUT(context("PUT", command))).json();
     expect(retried).toEqual({ ...answered, duplicate: true });
-    await expect(
-      handlers.PUT(context("PUT", { ...command, outcome: { ok: true, value: otherCard } })),
-    ).rejects.toThrow();
+    const conflict = await handlers.PUT(
+      context("PUT", { ...command, outcome: { ok: true, value: otherCard } }),
+    );
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ error: "REPLY_CONFLICT" });
     expect(await (await handlers.GET(context("GET"))).json()).toEqual(answered.view);
     expect(await (await handlers.POST(context("POST", { input: {} }))).json()).toEqual(
       answered.view,

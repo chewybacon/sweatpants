@@ -2,7 +2,7 @@ import {
   materializeConversation,
   type ConversationPart,
   type ConversationNode,
-} from "@sweatpan.ts/chat-client";
+} from "@sweatpan.ts/chat-client/view";
 import type { FileQuestionContract } from "../../examples/file-conversation-view.ts";
 import { act, fireEvent, within, waitFor } from "@testing-library/react";
 import { expect, it, onTestFinished } from "vitest";
@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Work } from "@standard-durability/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
+import { singleSampleStream } from "@sweatpan.ts/chat";
 import type { ModelInfo, ModelResponse } from "@sweatpan.ts/providers";
 import {
   createHostedRecovery,
@@ -102,21 +103,22 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  {
-                    id: `ui-model-${peer.requests.length}`,
-                    token: JSON.stringify(request),
-                  },
-                  signal,
-                ),
-              );
-              return {
-                ok: true,
-                value: { model, response: JSON.parse(reply.body) as ModelResponse },
-              };
-            },
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    {
+                      id: `ui-model-${peer.requests.length}`,
+                      token: JSON.stringify(request),
+                    },
+                    signal,
+                  ),
+                );
+                return {
+                  ok: true as const,
+                  value: { model, response: JSON.parse(reply.body) as ModelResponse },
+                };
+              }),
           },
         });
         return {
@@ -318,18 +320,19 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
             },
           }),
         sampling: {
-          *sample(request) {
-            const reply = yield* runtime.fromPromise((signal) =>
-              peer.send(
-                { id: `tree-model-${peer.requests.length}`, token: JSON.stringify(request) },
-                signal,
-              ),
-            );
-            return {
-              ok: true,
-              value: { model, response: JSON.parse(reply.body) as ModelResponse },
-            };
-          },
+          stream: (request) =>
+            singleSampleStream(function* () {
+              const reply = yield* runtime.fromPromise((signal) =>
+                peer.send(
+                  { id: `tree-model-${peer.requests.length}`, token: JSON.stringify(request) },
+                  signal,
+                ),
+              );
+              return {
+                ok: true as const,
+                value: { model, response: JSON.parse(reply.body) as ModelResponse },
+              };
+            }),
         },
       });
       return {
@@ -398,10 +401,10 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       ["read-first", "running"],
       ["review-second", "completed"],
     ]);
-    expect(tools[1]!.parts.map((part) => part.type)).toEqual(["question", "message"]);
+    expect(tools[1]!.parts.map((part) => part.type)).toEqual(["interaction", "message"]);
     expect(tools[1]!.parts[0]).toMatchObject({
       id: waiting.questions[1]!.id,
-      state: "answered",
+      state: "replied",
       response: "Review this content",
     });
     expect(JSON.stringify(partial)).not.toMatch(/private-reasoning|private-signature/);

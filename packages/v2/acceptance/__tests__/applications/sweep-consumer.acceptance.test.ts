@@ -9,7 +9,7 @@ import { createActivationIntents } from "@sweatpan.ts/durable";
 import { createActivationReconciler, type ActivationReconciliation } from "@sweatpan.ts/deployment";
 import { createScopedGuest } from "@sweatpan.ts/execution";
 import { createHosting } from "@sweatpan.ts/hosting";
-import { createToolAdmission } from "@sweatpan.ts/tools";
+import { createToolAdmission } from "@sweatpan.ts/tools/internal";
 
 import {
   createSqliteDatabaseRig,
@@ -303,7 +303,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       throw new Error("Expected approval");
     }
     const grant = snapshot.interaction.grant;
-    await start(() => journal.interactions.answer(grant, { ok: true, value: "yes" }));
+    await start(() => journal.interactions.respond(grant, { ok: true, value: "yes" }));
     scenario.rig.reopen();
     app = scenario.assemble(); // No notification or prompt wakeup exists.
     const completed = await visit("b");

@@ -6,9 +6,10 @@ import {
   createElicitResponder,
   type ElicitMetadata,
   type ElicitPlugin,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/participant";
 import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { ElicitRender, ReactElicitCapabilities } from "./contracts.ts";
+import type { ToolDefinition as _ToolDefinition } from "@sweatpan.ts/tools";
 import type { RespondingProps } from "./types.ts";
 /** One frontend session's local presentation store. It does not own handler tasks. */
 export function createReactElicitHost<Y>(runtime: Runtime<Y>) {

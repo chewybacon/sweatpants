@@ -1,4 +1,5 @@
-import { JournalConflict } from "./conflict.ts";
+import { admitUnstartedRoot } from "./root-admission.ts";
+import { JournalAuthorityError, JournalConflict } from "./conflict.ts";
 import type { AcceptanceTransition } from "./types.ts";
 import type { Operation } from "@standard-durability/core";
 import { acceptJournalOutcome, settleJournalAttempt } from "./acceptance.ts";
@@ -63,7 +64,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
     const request = (yield* records.request(identity, grant.requestId)) ?? {};
     const registration = request.registration;
     if (!registration || registration.grant.resolutionId !== grant.resolutionId) {
-      throw new Error("Unknown resolution authority");
+      throw new JournalAuthorityError("unknown-grant", "Unknown resolution authority");
     }
     return { request, registration };
   }
@@ -112,13 +113,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
         }
         return snapshot.admission.input;
       }
-      if (snapshot.status !== "running" || snapshot.revision !== 0) {
-        throw new Error("Admission requires an unstarted journal");
-      }
-      return yield* commit(
-        { ...snapshot, admission: { input }, revision: snapshot.revision + 1 },
-        input,
-      );
+      return yield* commit(admitUnstartedRoot(record, input), input);
     },
     cancellation: {
       *request(requestId, reason) {
@@ -168,7 +163,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
       *request(grant) {
         const { registration } = yield* registered(grant);
         if (registration.state === "invalidated") {
-          throw new Error("Resolution authority revoked");
+          throw new JournalAuthorityError("revoked-grant", "Resolution authority revoked");
         }
         const prior = yield* accepted(grant.requestId);
         if (prior) {
@@ -202,10 +197,10 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
         yield* records.setRequest(identity, requestId, { ...request, registration });
         return yield* commit({ ...state, revision: state.revision + 1 }, registration);
       },
-      *answer(grant, outcome) {
+      *respond(grant, outcome) {
         const { registration } = yield* registered(grant);
         if (registration.state === "invalidated") {
-          throw new Error("Resolution authority revoked");
+          throw new JournalAuthorityError("revoked-grant", "Resolution authority revoked");
         }
         return yield* accept(grant.requestId, outcome);
       },

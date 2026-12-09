@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolContract, ToolDefinition } from "./contracts.ts";
+import type { ToolContract } from "./contracts/internal.ts";
+import type { ToolDefinition } from "./contracts/authoring.ts";
 
 /**
  * Project a tool's typed public interface without acquiring or executing it.

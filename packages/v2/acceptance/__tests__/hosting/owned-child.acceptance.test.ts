@@ -249,7 +249,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       return start(() =>
         children
           .get(childId)!
-          .journal.interactions.answer(waits.get(childId)!.grant, { ok: true, value }),
+          .journal.interactions.respond(waits.get(childId)!.grant, { ok: true, value }),
       ).result;
     }
     async function finish() {
@@ -362,7 +362,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           start(() =>
             s.children
               .get(link.childId)!
-              .journal.interactions.answer(approval, { ok: true, value: "late" }),
+              .journal.interactions.respond(approval, { ok: true, value: "late" }),
           ).result,
         ).rejects.toThrow("revoked");
         expect((await s.run().result).state).toBe("child");
@@ -371,7 +371,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         await start(() =>
           s.children
             .get(link.childId)!
-            .journal.interactions.answer(
+            .journal.interactions.respond(
               close,
               failCleanup
                 ? { ok: false, error: "Child release failed" }
@@ -497,7 +497,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(
         (
           await start(() =>
-            historical.journal.interactions.answer(approval, { ok: true, value: "approved" }),
+            historical.journal.interactions.respond(approval, { ok: true, value: "approved" }),
           ).result
         ).duplicate,
       ).toBe(true);
@@ -636,14 +636,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await start(() => root.cancellation.request(before.pending!.id, "deadline")).result;
       // No host advancement or abort notification is required to fence the leaf.
       await expect(
-        start(() => leaf.interactions.answer(late.grant, { ok: true, value: "late" })).result,
+        start(() => leaf.interactions.respond(late.grant, { ok: true, value: "late" })).result,
       ).rejects.toThrow("revoked");
       for (const depth of [2, 1, 0]) {
         await run();
         const waiting = waits.get(depth)!;
         expect(waiting.request).toBe(`close:${depth}`);
         await start(() =>
-          journals.get(depth)!.interactions.answer(waiting.grant, { ok: true, value: "closed" }),
+          journals.get(depth)!.interactions.respond(waiting.grant, { ok: true, value: "closed" }),
         ).result;
       }
       expect(await run()).toEqual({ state: "cancelled", reason: "deadline" });

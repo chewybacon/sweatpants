@@ -600,7 +600,7 @@ snapshot references between changes. The view is caller-supplied readonly data;
 only the snapshot wrapper is frozen. This is not a streaming or pagination protocol.
 
 The file viewer now delegates to the same client instead of maintaining a separate
-refresh state machine. `useChat(client)` from `@sweatpan.tsx/chat` is a subscription-only React binding over
+refresh state machine. `useSyncExternalStore` subscribes to
 an externally owned client. Neither hook unmount nor the plain DOM binding's disposal
 closes the client or server work. The file entry still owns its viewer explicitly.
 Initialization/refresh and client shutdown remain embedding-application decisions.
@@ -689,7 +689,7 @@ These historical yo-chat-v2 journeys do not test the replacement TanStack Start 
 ### Public AG-UI run projection
 
 `applications/ag-ui-run.acceptance.test.ts` exercises the promoted
-`createAgUiRun` adapter: parked attempt completion, text replacement, public error
+`createChatRun` + `toAgUiEvents`: parked attempt completion, text replacement, public error
 projection, detached custom data per reader, native cancellation, joined cleanup,
 late callbacks and single-use execution. The existing `start-card-chat` journey now
 runs its actual app through the adapter, retaining independent-reader, offset-resume,

@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./view": {
+      "development": {
+        "types": "./src/view.ts",
+        "import": "./src/view.ts"
+      },
+      "types": "./dist/view.d.ts",
+      "import": "./dist/view.js"
     }
   },
   "scripts": {
@@ -25,7 +33,10 @@
   },
   "dependencies": {
     "@standard-durability/core": "workspace:*",
-    "@sweatpan.ts/runtime": "workspace:*"
+    "@sweatpan.ts/chat": "workspace:*",
+    "@sweatpan.ts/durable-streams": "workspace:*",
+    "@sweatpan.ts/runtime": "workspace:*",
+    "@sweatpan.ts/tools": "workspace:*"
   },
   "devDependencies": {
     "typescript": "catalog:"

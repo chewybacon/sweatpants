@@ -1,5 +1,5 @@
 import { childHostingResult, type ChildHostingResult } from "@sweatpan.ts/hosting";
-import { installToolRouting } from "@sweatpan.ts/tools";
+import { installToolRouting } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery as createRecovery,
   createProtocolRig,
@@ -15,10 +15,11 @@ import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
-import { createToolAcquisition, defineTool } from "@sweatpan.ts/tools";
+import { defineTool } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -264,12 +265,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                   throw new Error("Tool is not waiting");
                 }
                 const { host } = childHost(waiting.child);
-                const answers = yield* installEffectAnswers(
+                const answers = yield* installEffectReplies(
                   host,
                   effects.grant(investigate.elicits),
                   waiting.child.journal.interactions,
                 );
-                return yield* answers.answer(waiting.grant, { ok: true, value: raw });
+                return yield* answers.respond(waiting.grant, { ok: true, value: raw });
               }).result;
             },
             get wait() {

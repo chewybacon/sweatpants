@@ -1,18 +1,18 @@
-import type { QuestionContract, ConversationNode, ConversationPart } from "./contracts.ts";
+import type { InteractionContract, ConversationNode, ConversationPart } from "./contracts.ts";
 
 /** Materialize explicit placement. Missing parents, cycles and duplicate sibling
  * positions fail visibly; never infer a parent from the last message to arrive. */
-export function materializeConversation<Q extends QuestionContract, Result = string>(
-  nodes: readonly ConversationNode<Q, Result>[],
-): readonly ConversationPart<Q, Result>[] {
+export function materializeConversation<I extends InteractionContract, Result = string>(
+  nodes: readonly ConversationNode<I, Result>[],
+): readonly ConversationPart<I, Result>[] {
   // Traversal only inspects placement and container kinds. Erase application
   // payload types internally; retain the original objects without reinterpretation.
-  const records = nodes as readonly ConversationNode<QuestionContract, Result>[];
+  const records = nodes as readonly ConversationNode<InteractionContract, Result>[];
   const byId = new Map(records.map((node) => [node.id, node]));
   if (byId.size !== nodes.length) {
     throw new Error("Duplicate conversation node");
   }
-  const children = new Map<string | null, ConversationNode<QuestionContract, Result>[]>();
+  const children = new Map<string | null, ConversationNode<InteractionContract, Result>[]>();
   for (const node of records) {
     if (!Number.isSafeInteger(node.order) || node.order < 0) {
       throw new Error("Invalid conversation placement");
@@ -34,7 +34,9 @@ export function materializeConversation<Q extends QuestionContract, Result = str
     children.set(node.parentId, siblings);
   }
   const visited = new Set<string>();
-  function parts(parentId: string | null): readonly ConversationPart<QuestionContract, Result>[] {
+  function parts(
+    parentId: string | null,
+  ): readonly ConversationPart<InteractionContract, Result>[] {
     return [...(children.get(parentId) ?? [])]
       .sort((a, b) => a.order - b.order)
       .map((node) => {
@@ -52,14 +54,14 @@ export function materializeConversation<Q extends QuestionContract, Result = str
   if (visited.size !== nodes.length) {
     throw new Error("Unreachable conversation nodes");
   }
-  // Placement removal and child attachment never change a question's kind,
-  // context, state or response. Restore the caller's correlated payload union.
-  return result as readonly ConversationPart<Q, Result>[];
+  // Placement removal and child attachment never change an interaction's kind,
+  // context, state or reply. Restore the caller's correlated payload union.
+  return result as readonly ConversationPart<I, Result>[];
 }
 
 /** Concatenate only direct text parts; excludes nested messages and tool results. */
-export function conversationText<Q extends QuestionContract, Result = string>(
-  parts: readonly ConversationPart<Q, Result>[],
+export function conversationText<I extends InteractionContract, Result = string>(
+  parts: readonly ConversationPart<I, Result>[],
 ): string {
   return parts
     .filter((part) => part.type === "text")

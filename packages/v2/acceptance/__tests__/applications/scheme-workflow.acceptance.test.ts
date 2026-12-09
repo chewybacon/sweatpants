@@ -93,7 +93,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           throw new Error("Expected participant wait");
         }
         expect(yield* journal.interactions.request(state.interaction.grant)).toMatchObject({ key });
-        return yield* journal.interactions.answer(state.interaction.grant, {
+        return yield* journal.interactions.respond(state.interaction.grant, {
           ok: true,
           value: reply.parse(accepted),
         });

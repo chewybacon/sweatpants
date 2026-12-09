@@ -10,7 +10,7 @@ import {
   type Recovery,
 } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { Hosting, AttemptNotifications, EffectAnswers, EffectGrant } from "./contracts.ts";
+import type { Hosting, AttemptNotifications, EffectReplies, EffectGrant } from "./contracts.ts";
 import { createAttemptNotifications } from "./apis.ts";
 
 /**
@@ -120,19 +120,19 @@ export function installGuestRetention<R, Q, V, E, S, Y>(
  * The returned raw-answer view is valid only in this installation scope and descendants.
  * Install once on an ingress path; bypass/replacement remains explicit assembly policy.
  */
-export function* installEffectAnswers<R, E, Y>(
+export function* installEffectReplies<R, E, Y>(
   host: Hosting<R, CapabilityRequest, unknown, E, Y>,
-  effects: Pick<EffectGrant<{}, Y>, "respond">,
+  effects: Pick<EffectGrant<{}, Y>, "validateOutcome">,
   interactions: Pick<Interactions<CapabilityRequest, unknown, E, Y>, "request">,
-): Operation<EffectAnswers<E, Y>, Y> {
+): Operation<EffectReplies<E, Y>, Y> {
   yield* host.around({
-    *answer([grant, outcome], next) {
+    *respond([grant, outcome], next) {
       const request = yield* interactions.request(grant);
-      const value = yield* effects.respond(request, outcome);
+      const value = yield* effects.validateOutcome(request, outcome);
       return yield* next(grant, { ok: true, value });
     },
   });
   // The installed middleware accepts raw authored failures and wraps them in transport
   // success before the driver. Only this scoped ingress view widens the input type.
-  return { answer: host.operations.answer as EffectAnswers<E, Y>["answer"] };
+  return { respond: host.operations.respond as EffectReplies<E, Y>["respond"] };
 }

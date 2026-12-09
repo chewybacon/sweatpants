@@ -1,12 +1,10 @@
 import { randomInt } from "node:crypto";
-import type { ToolSession } from "@sweatpan.ts/tools";
-import { drawCards } from "../tools/pick-card.ts";
+import { implementTool } from "@sweatpan.ts/agent";
+import { pickCard } from "../tools/pick-card.ts";
 
-/** Install the card deck in the invoking host scope. */
-export function* installCardDeck<Y>({
-  effects,
-}: Pick<ToolSession<unknown, unknown, unknown, Y>, "effects">) {
-  yield* effects.install(drawCards, function* (count) {
+/** Exhaustive capability implementation for pickCard's deck draw (works in chat and standalone hosts). */
+export const installCardDeck = implementTool(pickCard, {
+  draw(count) {
     const deck = ["spades", "hearts", "diamonds", "clubs"].flatMap((suit, index) =>
       ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"].map((rank) => ({
         rank,
@@ -18,6 +16,6 @@ export function* installCardDeck<Y>({
       const j = randomInt(i + 1);
       [deck[i], deck[j]] = [deck[j]!, deck[i]!];
     }
-    return { ok: true, value: deck.slice(0, count) };
-  });
-}
+    return deck.slice(0, count);
+  },
+});

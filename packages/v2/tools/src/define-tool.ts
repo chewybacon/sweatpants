@@ -1,7 +1,15 @@
+import { z } from "zod";
+import { assertUniqueElicitIds } from "./elicit-support.ts";
+import { toolSample } from "./sampling.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolBuilder, ToolDefinition } from "./contracts.ts";
+import type {
+  ToolBuilder,
+  ToolContext,
+  ToolDefinition,
+  ToolSampler,
+} from "./contracts/authoring.ts";
 
 const authoredTools = new WeakSet<object>();
 
@@ -17,70 +25,150 @@ export function isAuthoredTool(effect: EffectDefinition): effect is AuthoredTool
   return authoredTools.has(effect);
 }
 
+interface ToolMetadataBuilder {
+  /** Declare the default model-facing name, separate from the versioned durable `id`. */
+  named(name: string): ToolMetadataBuilder;
+  /** Set the model-facing description. */
+  description(text: string): ToolMetadataBuilder;
+  /** Set the schema converting caller input to the body's normalized input. */
+  parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S>;
+}
+
 /**
  * Declare a callable tool and infer its result from an evaluator-owned body.
- * This creates no runtime or grant. Definitions retain schemas and executable
- * bodies; importing one is not a browser-safe contract splitting mechanism.
+ * This creates no runtime or grant. Definitions retain schemas, elicitations,
+ * and executable bodies. In Vite apps, `@sweatpan.ts/vite` strips server bodies,
+ * capabilities, and sampling from client builds automatically so browser UIs can
+ * import the same tool definition (relying only on `id`, `name`, `description`,
+ * `context`, and `elicits`).
  */
-export function defineTool(name: string) {
+export function defineTool(id: string): ToolMetadataBuilder {
+  return metadataBuilder(id);
+}
+
+function metadataBuilder(
+  id: string,
+  modelName?: string,
+  description?: string,
+): ToolMetadataBuilder {
   return Object.freeze({
-    ...parameterBuilder(name),
+    named(name: string) {
+      return metadataBuilder(id, name, description);
+    },
     description(text: string) {
-      return parameterBuilder(name, text);
+      return metadataBuilder(id, modelName, text);
+    },
+    parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S> {
+      return builder(id, schema, Object.freeze({}), Object.freeze({}), modelName, description);
     },
   });
 }
 
-function parameterBuilder(
-  name: string,
-  description?: string,
-): {
-  /** Set the schema converting caller input to the body's normalized input. */
-  parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S>;
-} {
-  return Object.freeze({
-    parameters<S extends StandardSchemaV1>(schema: S): ToolBuilder<S> {
-      return builder(name, schema, Object.freeze({}), Object.freeze({}), description);
-    },
-  });
+function* runToolSample(request: { prompt: string; schema?: z.ZodType }) {
+  const payload = request.schema
+    ? {
+        prompt: request.prompt,
+        schema: z.toJSONSchema(request.schema, { io: "input" }),
+      }
+    : { prompt: request.prompt };
+  const answer = yield* toolSample.call(payload);
+  if (!answer.ok) {
+    throw new Error("Tool sampling failed", { cause: answer.error });
+  }
+  return request.schema ? request.schema.parse(answer.value) : z.string().parse(answer.value);
 }
 
 function builder<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
+  Sampled extends boolean = false,
 >(
-  name: string,
+  id: string,
   schema: S,
   capabilities: D,
   elicits: L,
+  modelName?: string,
   description?: string,
-): ToolBuilder<S, D, L> {
-  return Object.freeze({
+  sampled = false,
+): ToolBuilder<S, D, L, Sampled> {
+  const api = Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
-      return builder(name, schema, Object.freeze({ ...definitions }), elicits, description);
+      for (const key of Object.keys(definitions)) {
+        if (Object.hasOwn(capabilities, key)) {
+          throw new Error(`Duplicate tool capability: ${key}`);
+        }
+      }
+      return builder(
+        id,
+        schema,
+        Object.freeze({ ...capabilities, ...definitions }),
+        elicits,
+        modelName,
+        description,
+        sampled,
+      );
     },
     elicits<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
-      return builder(name, schema, capabilities, Object.freeze({ ...definitions }), description);
+      for (const key of Object.keys(definitions)) {
+        if (Object.hasOwn(elicits, key)) {
+          throw new Error(`Duplicate tool elicitation: ${key}`);
+        }
+      }
+      const merged = Object.freeze({ ...elicits, ...definitions });
+      // Requests carry effect IDs, so each must name exactly one alias.
+      assertUniqueElicitIds(merged);
+      return builder(id, schema, capabilities, merged, modelName, description, sampled);
     },
-    execute<R>(body: ToolDefinition<S, D, L, R>["body"]): ToolDefinition<S, D, L, R> {
-      const effect = defineEffect({ key: name, context: schema }, function* (): Operation<
+    samples() {
+      if (sampled || Object.hasOwn(capabilities, "sample")) {
+        throw new Error("Reserved sampling capability");
+      }
+      return builder(
+        id,
+        schema,
+        Object.freeze({ ...capabilities, sample: toolSample }),
+        elicits,
+        modelName,
+        description,
+        true,
+      );
+    },
+    execute<R>(
+      body: <Y>(
+        input: StandardSchemaV1.InferOutput<S>,
+        ctx: ToolContext<D, L, Y> & ToolSampler,
+      ) => Operation<R, any>,
+    ): ToolDefinition<S, D, L, R> {
+      const effect = defineEffect({ key: id, context: schema }, function* (): Operation<
         Outcome<R, never>,
         never
       > {
         throw new Error("Tool body requires Guest acquisition");
       });
+      const wrappedBody: ToolDefinition<S, D, L, R>["body"] = sampled
+        ? function* (input, ctx) {
+            return yield* body(input, {
+              ...ctx,
+              sample: runToolSample as never,
+            });
+          }
+        : (body as ToolDefinition<S, D, L, R>["body"]);
       const tool = Object.freeze({
         id: effect.id,
+        name: modelName,
         description,
         context: schema,
         call: effect.call,
         capabilities,
         elicits,
-        body,
+        body: wrappedBody,
       });
       authoredTools.add(tool);
       return tool;
     },
   });
+  // Runtime builder enforces duplicate `.samples()` and composes in any order;
+  // type-level Sampled flag mirrors that state without duplicating the interface.
+  return api as unknown as ToolBuilder<S, D, L, Sampled>;
 }

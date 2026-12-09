@@ -1,115 +1,37 @@
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { EffectDefinition } from "@sweatpan.ts/core";
+import type { Api } from "@standard-durability/core";
 import {
-  createToolApplication,
-  type ToolDefinition,
-  type ToolApplicationOptions,
+  InvocationError,
+  type InvocationErrorKind,
+  type InvocationProgram,
+  type InvocationStep,
+  type ToolHostMethods,
+  type ToolInput,
+  type ToolResult,
 } from "@sweatpan.ts/tools";
-import type { StandaloneHttpContext, StandaloneView, QuestionRecord } from "./contracts.ts";
+import type { StandaloneHttpContext, StandaloneView, StandaloneWait } from "./contracts.ts";
 import { parseStandaloneAnswer } from "./protocol.ts";
 
-/** Standalone example policy over shared scoped commands and journal readers. The outer route
- * owns authentication. Scoped native interruption is not durable cancellation.
- * POST admits {input}; PUT accepts {grant,outcome} then advances; GET never advances. */
-export function createStandaloneHandlers<
-  S extends StandardSchemaV1,
-  D extends Record<string, EffectDefinition>,
-  L extends Record<string, EffectDefinition>,
-  R,
-  Y,
->(
+/** This example's HTTP statuses for wire-facing invocation failures. `usage` errors are
+ * local programming errors and stay on the 500 path. */
+const statuses = {
+  "not-found": 404,
+  conflict: 409,
+  stale: 409,
+  invalid: 422,
+  forbidden: 403,
+} as const satisfies Record<Exclude<InvocationErrorKind, "usage">, number>;
+
+/** Standalone example policy over a configured tool host. The outer route owns
+ * authentication. Scoped native interruption is not durable cancellation.
+ * POST admits {input}; PUT accepts {target?,grant,outcome} then advances; GET never advances.
+ * Waiting views list registered waits across the owned tree, each with its reply target. */
+export function createStandaloneHandlers<T extends InvocationProgram, Y>(
   runtime: Runtime<Y>,
-  tool: ToolDefinition<S, D, L, R>,
-  options: ToolApplicationOptions<
-    StandardSchemaV1.InferInput<S>,
-    StandardSchemaV1.InferOutput<S>,
-    NoInfer<R>,
-    Y
-  >,
+  host: Api<ToolHostMethods<Y>, Y>,
+  tool: T,
 ) {
-  const application = createToolApplication(runtime, tool, options);
-  function observe(execution: string) {
-    return runtime.composition.scoped(function* () {
-      const journal = yield* options.open(execution);
-      if (journal.id !== execution) {
-        throw new Error("Wrong standalone execution");
-      }
-      const { history, ...snapshot } = yield* journal.read();
-      if (snapshot.program !== tool.id) {
-        throw new Error("Wrong standalone program");
-      }
-      const declared = new Set(Object.values(tool.elicits).map((effect) => effect.id));
-      const questions: QuestionRecord[] = [];
-      for (let offset = 0; offset < history.end.position; ) {
-        const page = yield* history.read(offset, 128);
-        if (!page.length) {
-          throw new Error("Incomplete tool question history");
-        }
-        for (const entry of page) {
-          if (!declared.has(entry.request.effect)) {
-            continue;
-          }
-          const base = {
-            sequence: entry.sequence,
-            effect: entry.request.effect,
-            input: entry.request.input,
-          };
-          if (!entry.outcome.ok) {
-            questions.push({ ...base, state: "failed", error: entry.outcome.error });
-          } else {
-            const value = entry.outcome.value;
-            if (!value || typeof value !== "object" || !("ok" in value)) {
-              throw new Error("Invalid accepted tool Outcome");
-            }
-            if (value.ok === true && "value" in value) {
-              questions.push({
-                ...base,
-                state: "answered",
-                outcome: { ok: true, value: value.value },
-              });
-            } else if (value.ok === false && "error" in value) {
-              questions.push({
-                ...base,
-                state: "answered",
-                outcome: { ok: false, error: value.error },
-              });
-            } else {
-              throw new Error("Invalid accepted tool Outcome");
-            }
-          }
-        }
-        offset = page[page.length - 1]!.sequence + 1;
-      }
-      if (
-        snapshot.status === "running" &&
-        snapshot.pending &&
-        declared.has(snapshot.pending.request.effect)
-      ) {
-        questions.push({
-          sequence: snapshot.pending.sequence,
-          ...snapshot.pending.request,
-          state:
-            snapshot.interaction?.state === "waiting"
-              ? "waiting"
-              : snapshot.interaction?.state === "invalidated"
-                ? "cancelled"
-                : "blocked",
-        });
-      } else if (
-        snapshot.cancellation &&
-        declared.has(snapshot.cancellation.request.effect) &&
-        !questions.some((question) => question.sequence === snapshot.cancellation!.position)
-      ) {
-        questions.push({
-          sequence: snapshot.cancellation.position,
-          ...snapshot.cancellation.request,
-          state: "cancelled",
-        });
-      }
-      return { ...snapshot, questions };
-    });
-  }
+  const tools = host.operations;
   async function handle(
     { request, params }: StandaloneHttpContext,
     method: "GET" | "POST" | "PUT",
@@ -122,7 +44,7 @@ export function createStandaloneHandlers<
     if (method !== "GET" && origin !== null && origin !== new URL(request.url).origin) {
       return Response.json({ error: "foreign-origin" }, { status: 403 });
     }
-    let input: StandardSchemaV1.InferInput<S> | undefined;
+    let input: ToolInput<T> | undefined;
     let answer: ReturnType<typeof parseStandaloneAnswer> | undefined;
     if (method !== "GET") {
       try {
@@ -134,58 +56,69 @@ export function createStandaloneHandlers<
             throw new Error("Missing input");
           }
           // Public admission validates this wire input against the original schema.
-          input = (data as { input: StandardSchemaV1.InferInput<S> }).input;
+          input = (data as { input: ToolInput<T> }).input;
         }
       } catch {
         return Response.json({ error: "invalid-command" }, { status: 400 });
       }
     }
-    const value = await runtime.start(() =>
-      runtime.withSignal(request.signal, function* () {
-        let accepted: { receipt: string; duplicate: boolean } | undefined;
-        if (method === "POST") {
-          yield* application.operations.start(execution, input as StandardSchemaV1.InferInput<S>);
-        }
-        if (method === "PUT") {
-          const result = yield* application.operations.answer(
+    let value: unknown;
+    try {
+      value = await runtime.start(() =>
+        runtime.withSignal(request.signal, function* () {
+          let accepted: { receipt: string; duplicate: boolean } | undefined;
+          let step: InvocationStep<ToolResult<T>> | undefined;
+          if (method === "POST") {
+            step = yield* tools.invoke(tool, execution, input!);
+          }
+          if (method === "PUT") {
+            const result = yield* tools.respond(tool, execution, answer!);
+            accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
+            step = yield* tools.run(tool, execution);
+          }
+          const snapshot = yield* tools.read(tool, execution);
+          if (!snapshot) {
+            return undefined;
+          }
+          const base = {
+            version: "tool-http/2" as const,
             execution,
-            answer!.grant,
-            answer!.outcome,
-          );
-          accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
-          yield* application.operations.run(execution);
-        }
-        const snapshot = yield* observe(execution);
-        if (!snapshot.admission) {
-          return undefined;
-        }
-        const base = {
-          version: "tool-http/1" as const,
-          execution,
-          program: snapshot.program,
-          questions: snapshot.questions,
-        };
-        let view: StandaloneView<R>;
-        if (snapshot.status === "completed") {
-          view = { ...base, status: "completed", value: snapshot.value };
-        } else if (snapshot.status === "cancelled") {
-          view = { ...base, status: "cancelled", reason: snapshot.reason };
-        } else if (snapshot.pending && snapshot.interaction?.state === "waiting") {
-          view = {
-            ...base,
-            status: "waiting",
-            question: {
-              effect: snapshot.pending.request.effect,
-              input: snapshot.pending.request.input,
-              grant: snapshot.interaction.grant,
-            },
+            program: snapshot.program,
+            questions: snapshot.interactionHistory,
           };
-        } else {
-          view = { ...base, status: "running" };
-        }
-        return accepted ? { ...accepted, view } : view;
-      }),
-    ).result;
+          let view: StandaloneView<ToolResult<T>>;
+          if (snapshot.status === "completed") {
+            view = { ...base, status: "completed", value: snapshot.value };
+          } else if (snapshot.status === "cancelled") {
+            view = { ...base, status: "cancelled", reason: snapshot.reason };
+          } else {
+            // A non-terminal step already carries discovered waits; GET reads them directly.
+            const interactions =
+              step && !step.done ? step.interactions : yield* tools.interactions(tool, execution);
+            const waiting = interactions.map(
+              (interaction): StandaloneWait => ({
+                target: interaction.target,
+                effect: interaction.request.effect,
+                input: interaction.request.input,
+                grant: interaction.grant,
+              }),
+            );
+            view = waiting.length
+              ? { ...base, status: "waiting", waiting }
+              : { ...base, status: "running" };
+          }
+          return accepted ? { ...accepted, view } : view;
+        }),
+      ).result;
+    } catch (error) {
+      if (error instanceof InvocationError && error.kind !== "usage") {
+        return Response.json(
+          { error: error.code, message: error.message, target: error.target },
+          { status: statuses[error.kind] },
+        );
+      }
+      throw error;
+    }
     return value === undefined
       ? Response.json({ error: "not-found" }, { status: 404 })
       : Response.json(value, { headers: { "Cache-Control": "no-store" } });

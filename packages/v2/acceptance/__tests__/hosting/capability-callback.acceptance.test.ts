@@ -184,7 +184,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             },
           });
           const outcome = yield* grant.handle(waiting.request);
-          return yield* child.journal.interactions.answer(waiting.grant, outcome);
+          return yield* child.journal.interactions.respond(waiting.grant, outcome);
         }).result;
       }
       return {

@@ -1,7 +1,7 @@
 import {
   createJournalBinding,
   createJournalTransaction,
-  createJournalRecord,
+  resolveRoot,
   type JournalRecord,
   type PendingActivation,
   type RequestRecord,
@@ -26,7 +26,7 @@ export function createMemoryJournalStore<R, Q, V, E, S = unknown>(
   const assembly = { ...options };
   const id = crypto.randomUUID();
   let pending: PendingActivation | undefined;
-  const records = new Map<string, JournalRecord>([[id, createJournalRecord(assembly.program)]]);
+  const records = new Map<string, JournalRecord>();
   const requests = new Map<string, RequestRecord>();
   const history = new Map<string, Accepted<unknown, unknown, unknown>[]>();
   const receipts = new Map<string, Accepted<unknown, unknown, unknown>>();
@@ -115,6 +115,7 @@ export function createMemoryJournalStore<R, Q, V, E, S = unknown>(
   };
   return {
     id,
+    resolve: (request) => resolveRoot(backend, assembly, id, request),
     open: () => createJournalBinding<R, Q, V, E, S>(assembly, backend, id),
     activations: {
       *read() {

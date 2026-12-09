@@ -1,4 +1,11 @@
-export type { Runtime, RuntimeExecution, Attempt, AttemptProducer, Session } from "./contracts.ts";
+export type {
+  Runtime,
+  RuntimeExecution,
+  Attempt,
+  AttemptProducer,
+  StreamingRun,
+  Session,
+} from "./contracts.ts";
 export { createSession } from "./session.ts";
 export type {
   RuntimeType,

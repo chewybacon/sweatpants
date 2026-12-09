@@ -1,14 +1,14 @@
 import { useStandaloneTool } from "../standalone/use-standalone-tool.ts";
-import { ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
+import { ToolView } from "@sweatpan.tsx/chat";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { cardUI } from "./card-ui.tsx";
-import { pickCard } from "../tools/pick-card";
+import { pickCard } from "../tools/pick-card.ts";
 
-const plugins = [cardUI];
+const tools = [cardUI];
 
 export function CardPicker({
   fetch: send,
@@ -36,9 +36,7 @@ export function CardPicker({
         {tool.error && <Text role="alert">{tool.error}</Text>}
         {tool.pending && !terminal && <Text>Waiting for confirmation.</Text>}
       </VStack>
-      <ToolUIProvider source={tool.presentation} plugins={plugins}>
-        <ToolOutlet />
-      </ToolUIProvider>
+      {tool.part && <ToolView part={tool.part} tools={tools} />}
       <HStack gap={3} wrap="wrap">
         {tool.loaded && (!tool.execution || terminal) && (
           <Button

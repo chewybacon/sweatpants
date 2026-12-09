@@ -239,8 +239,8 @@ not live model schema conformance, browser imports or process-crash recovery.
 
 `createChatModel(composition, name, driver)` exposes `select(request)` through scoped
 installation and middleware. `createChatSampling(composition, name, driver)` exposes
-`sample(request)` and consumes that model facade's operations internally. Bind one
-facade per intended policy boundary; give distinct capabilities distinct names.
+stream-first `stream(request)` and consumes that model facade's operations internally.
+Bind one facade per intended policy boundary; give distinct capabilities distinct names.
 
 ```ts
 const models = createChatModel(runtime.composition, "chat.selection", {
@@ -250,22 +250,16 @@ const models = createChatModel(runtime.composition, "chat.selection", {
 });
 const sampling = createChatSampling(runtime.composition, "chat.sampling", {
   model: models.operations,
-  *sample(model, request) {
+  stream(model, request) {
     // Application driver: use context.prepare, counter.count and provider.stream.
-    return yield* infer(model, request);
+    return inferStream(model, request);
   },
 });
 yield * sampling.around(limitChatRounds(4));
-yield * effects.install(sampleEffect, sampling.operations.sample);
+yield * effects.install(sampleEffect, (req) => drainSample(sampling.operations.stream(req)));
 ```
 
-`infer` returns `{ model: { provider, api, id }, response }` and may retain additional
-accepted metadata such as prepared input and token counts. The default sampling driver
-checks returned provenance against the selected model. Replacement drivers and
-short-circuit middleware are trusted assembly and own those obligations themselves.
-Sampling returns one complete result; live progress remains on the existing provider
-stream and independent presentation streams. No second provider stream implementation
-is introduced.
+`inferStream` yields provisional text deltas and completes with `{ model: { provider, api, id }, response }` (and may retain additional accepted metadata such as prepared input and token counts). Use `drainSample(sampling.operations.stream(request), onDelta?)` when draining to the terminal `Outcome`. The default sampling driver checks returned provenance against the selected model. Replacement drivers and short-circuit middleware are trusted assembly and own those obligations themselves. No second provider stream implementation is introduced.
 
 `limitChatRounds(maxRounds)` is optional ordinary sampling middleware. Configuration
 must be a positive safe integer. It rejects exhausted/invalid rounds before selection

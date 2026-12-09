@@ -67,6 +67,13 @@ export function SiteChrome({ pathname, children }: { pathname: string; children:
               Flight chat
             </RouterLink>
             <RouterLink
+              to="/chat/dice"
+              xstyle={pathname === "/chat/dice" && styles.active}
+              aria-current={pathname === "/chat/dice" ? "page" : undefined}
+            >
+              Dice chat
+            </RouterLink>
+            <RouterLink
               to="/examples/tool-rpc"
               aria-current={pathname === "/examples/tool-rpc" ? "page" : undefined}
             >

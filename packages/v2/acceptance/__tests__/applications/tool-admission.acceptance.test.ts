@@ -7,16 +7,16 @@ import { createRecovery } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
+import { defineTool } from "@sweatpan.ts/tools";
 import {
   createToolAdmission,
   createToolAcquisition,
   admitTool,
-  defineTool,
   installElicitHandlers,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import { createLatch, createProtocolRig, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import { createMemoryJournalStore } from "@sweatpan.ts/storage-memory";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -183,12 +183,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             },
             answer(grant: Parameters<typeof journal.interactions.request>[0]) {
               return start(function* () {
-                const answers = yield* installEffectAnswers(
+                const answers = yield* installEffectReplies(
                   host,
                   effects.grant(tool.elicits),
                   journal.interactions,
                 );
-                return yield* answers.answer(grant, { ok: true, value: "yes" });
+                return yield* answers.respond(grant, { ok: true, value: "yes" });
               }).result;
             },
           };

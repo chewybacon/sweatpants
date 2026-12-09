@@ -13,7 +13,9 @@ import {
   createChatContext,
   createChatModel,
   createChatSampling,
+  drainSample,
   limitChatRounds,
+  singleSampleStream,
   type ChatLoopSample,
   prepareChatCompaction,
   applyChatCompaction,
@@ -122,12 +124,13 @@ export function* chatSamplingConsumer<Y>(
   });
   const sampling = createChatSampling(composition, "sample", {
     model: models.operations,
-    *sample() {
-      return value;
-    },
+    stream: () =>
+      singleSampleStream(function* () {
+        return value;
+      }),
   });
   yield* sampling.around(limitChatRounds(3));
-  return yield* sampling.operations.sample({ round: 0, history: [], tools: [] });
+  return yield* drainSample(sampling.operations.stream({ round: 0, history: [], tools: [] }));
 }
 
 /** Batch mode needs declarations, not throwaway per-tool callbacks. */

@@ -298,8 +298,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           const selected = answer.denied
             ? capabilities.grant({ cleanup: effects.cleanup })
             : granted;
-          const outcome = yield* selected.respond(request, { ok: true, value: answer.value });
-          yield* host.operations.answer(answer.grant, { ok: true, value: outcome });
+          const outcome = yield* selected.validateOutcome(request, {
+            ok: true,
+            value: answer.value,
+          });
+          yield* host.operations.respond(answer.grant, { ok: true, value: outcome });
         }
         return yield* host.operations.run();
       }).result;

@@ -1,8 +1,7 @@
-import { useChat } from "@sweatpan.tsx/chat";
 import type { ReactNode } from "react";
-import type { ConversationPart } from "@sweatpan.ts/chat-client";
+import type { ConversationPart } from "@sweatpan.ts/chat-client/view";
 import type { FileQuestionContract } from "./file-conversation-view.ts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ConversationQuestion, ConversationAnswerReceipt } from "./file-conversation-view.ts";
 import type { createConversationViewer } from "./conversation-viewer.ts";
 
@@ -99,7 +98,11 @@ export function FileQuestion({ question, answer }: FileQuestionProps) {
 /** Thin React consumer of the headless viewer. Caller owns the viewer and server
  * execution. Unmount never closes their lifetime; reconnect is explicit and read-only. */
 export function FileConversationPanel({ viewer }: { readonly viewer: Viewer }) {
-  const { view, status } = useChat(viewer);
+  const { view, status } = useSyncExternalStore(
+    viewer.subscribe,
+    viewer.getSnapshot,
+    viewer.getSnapshot,
+  );
   const loading = status === "idle" || status === "loading";
   useEffect(() => {
     void viewer.refresh().catch(() => undefined);
@@ -126,17 +129,17 @@ export function FileConversationPanel({ viewer }: { readonly viewer: Viewer }) {
         );
       }
       const target = view?.questions.find((question) => question.id === part.id);
-      return part.state === "pending" && target ? (
+      return part.state === "waiting" && target ? (
         <FileQuestion
           key={part.id}
           question={target}
           answer={(question, text) => viewer.answer(question, text)}
         />
       ) : (
-        <section key={part.id} aria-label={`Question about ${part.question.path}`}>
+        <section key={part.id} aria-label={`Question about ${part.context.path}`}>
           <p>
-            {part.question.path}:{" "}
-            {part.state === "answered"
+            {part.context.path}:{" "}
+            {part.state === "replied"
               ? "Answer recorded."
               : part.state === "cancelled"
                 ? "Question cancelled."

@@ -32,7 +32,7 @@ export function createFlightDomView(container: HTMLElement, client: FlightClient
           return;
         }
         void client
-          .answer(firstFlightAnswer(target))
+          .respond(firstFlightAnswer(target))
           .then(() => client.refresh())
           .catch(() => {
             if (!active) {

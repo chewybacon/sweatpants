@@ -1,5 +1,5 @@
 import { act, fireEvent, render, within, waitFor } from "@testing-library/react";
-import { createChatClient } from "@sweatpan.ts/chat-client";
+import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import { createFlightConversationView } from "../../examples/flight-conversation-view.ts";
 import { StrictMode } from "react";
 import { ChatProvider, FlightMessages, FlightPanel } from "../../examples/flight-view-ui.tsx";
@@ -18,10 +18,12 @@ import {
   createChatContext,
   createChatModel,
   createChatSampling,
+  drainSample,
+  singleSampleStream,
   type ChatInference,
   type ChatLoopResult,
 } from "@sweatpan.ts/chat";
-import { createChatToolBinding } from "@sweatpan.ts/chat-host";
+import { createChatToolBinding } from "@sweatpan.ts/agent/internal";
 import {
   createModelProvider,
   type ModelInfo,
@@ -35,7 +37,7 @@ import {
   createSqliteJournalRig,
   createProtocolRig,
 } from "@sweatpan.ts/testing";
-import type { ToolInteraction } from "@sweatpan.ts/tools";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import {
   chooseFlight,
   flightChat,
@@ -182,24 +184,25 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       );
       const sampling = createChatSampling(runtime.composition, "flight-sampling", {
         model: models.operations,
-        *sample(model, request) {
-          const inference = yield* context.operations.prepare({
-            model,
-            history: request.history,
-            tools: request.tools,
-            options: { maxTokens: model.id === planner.id ? 512 : 100 },
-          });
-          return yield* runtime.composition.scoped(function* () {
-            const stream = yield* provider.operations.stream(inference);
-            while (true) {
-              const item = yield* stream.next();
-              if (item.done) {
-                return { model: inference.model, response: item.value };
+        stream: (model, request) =>
+          singleSampleStream(function* () {
+            const inference = yield* context.operations.prepare({
+              model,
+              history: request.history,
+              tools: request.tools,
+              options: { maxTokens: model.id === planner.id ? 512 : 100 },
+            });
+            return yield* runtime.composition.scoped(function* () {
+              const stream = yield* provider.operations.stream(inference);
+              while (true) {
+                const item = yield* stream.next();
+                if (item.done) {
+                  return { model: inference.model, response: item.value };
+                }
+                // Provider events are provisional, not accepted samples or tool results.
               }
-              // Provider events are provisional, not accepted samples or tool results.
-            }
-          });
-        },
+            });
+          }),
       });
       function bind() {
         const recovery = <R,>(
@@ -235,16 +238,18 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
                   },
                 });
                 // This is one application-owned inference, not recursion into the outer chat loop.
-                const sampled = yield* sampling.operations.sample({
-                  round: 0,
-                  tools: [],
-                  history: [
-                    {
-                      role: "user",
-                      content: `Give a brief travel tip for ${destination} airport.`,
-                    },
-                  ],
-                });
+                const sampled = yield* drainSample(
+                  sampling.operations.stream({
+                    round: 0,
+                    tools: [],
+                    history: [
+                      {
+                        role: "user",
+                        content: `Give a brief travel tip for ${destination} airport.`,
+                      },
+                    ],
+                  }),
+                );
                 if (!sampled.ok) {
                   throw new Error(sampled.error.message);
                 }
@@ -352,7 +357,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
             }
             return view;
           },
-          async answer(command) {
+          async respond(command) {
             return wire(
               await task(() =>
                 createFlightConversationView(runtime, journal, chat).answer(wire(command)),
@@ -430,7 +435,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         await refresh();
         expect(client.getSnapshot().view).toEqual(cancelled);
         await expect(
-          client.answer({ kind: "flight", target: stale, value: { flight: "flight-1" } }),
+          client.respond({ kind: "flight", target: stale, value: { flight: "flight-1" } }),
         ).rejects.toThrow();
         expect(peer.requests).toHaveLength(1);
         sameNodes();
@@ -441,19 +446,19 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         await waitFor(() => expect(client.getSnapshot().view!.questions).toEqual([]));
         expect(native.getByText("flight: answered (flight-1)")).toBeTruthy();
       } else {
-        await task(() => chat.answer(flight!, { ok: true, value: "flight-1" })).result;
+        await task(() => chat.respond(flight!, { ok: true, value: "flight-1" })).result;
       }
       expect(await task(chat.run).result).toMatchObject({ state: "child", reason: "waiting" });
       reopen();
       const [seat] = await questions();
       expect(seat!.input).toEqual({ flight: "flight-1", seats: ["2A", "2B"] });
       await expect(
-        task(() => chat.answer(seat!, { ok: true, value: "99Z" })).result,
+        task(() => chat.respond(seat!, { ok: true, value: "99Z" })).result,
       ).rejects.toThrow();
       await refresh();
       // Envelope kind and exact durable request are checked together on the server.
       await expect(
-        client.answer({
+        client.respond({
           kind: "flight",
           target: client.getSnapshot().view!.questions[0]!,
           value: { flight: "flight-1" },
@@ -464,7 +469,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         await waitFor(() => expect(client.getSnapshot().view!.questions).toEqual([]));
         expect(reactUI.getByText("seat: answered (2A)")).toBeTruthy();
       } else {
-        await task(() => chat.answer(seat!, { ok: true, value: "2A" })).result;
+        await task(() => chat.respond(seat!, { ok: true, value: "2A" })).result;
       }
       expect(peer.requests).toHaveLength(1); // Answers never start advancement.
       reopen();
@@ -558,7 +563,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         fireEvent.click(reactUI.getByRole("button", { name: "Answer save" }));
         await waitFor(() => expect(client.getSnapshot().view!.questions).toEqual([]));
       } else {
-        await task(() => chat.answer(confirmation!, { ok: true, value: "save" })).result;
+        await task(() => chat.respond(confirmation!, { ok: true, value: "save" })).result;
       }
       expect(saves).toBe(0);
       reopen();
@@ -597,12 +602,12 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         output: { flight: "flight-1", seat: "2A" },
         parts: expect.arrayContaining([
           expect.objectContaining({
-            type: "question",
+            type: "interaction",
             kind: "flight",
             response: { flight: "flight-1" },
           }),
           expect.objectContaining({
-            type: "question",
+            type: "interaction",
             kind: "seat",
             response: { seat: "2A" },
           }),
@@ -652,7 +657,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
                 .result,
             );
           },
-          answer: (command) => client.answer(command),
+          respond: (command) => client.respond(command),
         },
       });
       onTestFinished(() => second.close());

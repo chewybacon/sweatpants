@@ -7,11 +7,11 @@ import {
   createChatToolBinding,
   defineChatProgram,
   type ChatRecoveryFactory,
-} from "@sweatpan.ts/chat-host";
+} from "@sweatpan.ts/agent/internal";
 import { installHostingMiddleware } from "@sweatpan.ts/hosting";
 import { defineTool } from "@sweatpan.ts/tools";
 import { createSqliteJournalRig } from "@sweatpan.ts/testing";
-import type { ChatLoopResult, ChatLoopSample } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopResult, type ChatLoopSample } from "@sweatpan.ts/chat";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -93,36 +93,37 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           }),
         ],
         sampling: {
-          *sample(request) {
-            const content =
-              request.round === 0
-                ? [
-                    {
-                      type: "tool-call" as const,
-                      toolCall: {
-                        id: "read",
-                        name: "read",
-                        input: "guide",
-                        thoughtSignature: null,
+          stream: (request) =>
+            singleSampleStream(function* () {
+              const content =
+                request.round === 0
+                  ? [
+                      {
+                        type: "tool-call" as const,
+                        toolCall: {
+                          id: "read",
+                          name: "read",
+                          input: "guide",
+                          thoughtSignature: null,
+                        },
                       },
-                    },
-                  ]
-                : [{ type: "text" as const, text: "Done" }];
-            return {
-              ok: true,
-              value: {
-                model: { id: "fixture", provider: "fixture", api: "scripted" },
-                response: {
-                  message: { role: "assistant", content },
-                  source: null,
-                  usage: null,
-                  stopReason: request.round === 0 ? "toolUse" : "stop",
-                  responseId: null,
-                  errorMessage: null,
-                },
-              } satisfies ChatLoopSample,
-            };
-          },
+                    ]
+                  : [{ type: "text" as const, text: "Done" }];
+              return {
+                ok: true as const,
+                value: {
+                  model: { id: "fixture", provider: "fixture", api: "scripted" },
+                  response: {
+                    message: { role: "assistant" as const, content },
+                    source: null,
+                    usage: null,
+                    stopReason: request.round === 0 ? "toolUse" : "stop",
+                    responseId: null,
+                    errorMessage: null,
+                  },
+                } satisfies ChatLoopSample,
+              };
+            }),
         },
       });
       yield* journal.admit(program.id, {});

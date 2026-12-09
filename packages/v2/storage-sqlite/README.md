@@ -45,6 +45,16 @@ request/scope correspondence as entries are consumed. Format checks happen at th
 storage boundary without recursive domain validation. There is no multi-format
 reader registry; changing writers requires an explicit representation decision.
 
+## Tool host storage
+
+`sqliteToolStorage(runtime, openDatabase)` from `@sweatpan.ts/storage-sqlite/node` is
+the `ToolStorage` port for `createToolHost`. Each command calls `openDatabase()` for a
+fresh `DatabaseSync`, binds the requested execution and program, and closes the
+connection when that command's scope exits. Requests round-trip through `v8Serializer`,
+so replay compares them with `isDeepStrictEqual`. It does not depend on tools; the host
+checks program identity. Use a file path, not `:memory:`: each close discards an
+in-memory database.
+
 ## Serializer
 
 `v8Serializer` uses Node's native binary serialize/deserialize with format identity
@@ -131,3 +141,13 @@ pages, reopen and format rejection under both runtimes. ONI's actual inspector
 acceptance additionally checks completed children, occupied pending attempts,
 round attribution, filtering, redaction and page boundaries. This is in-process
 SQLite evidence, not process-crash durability or a live game test.
+
+## Conversation catalog
+
+`createSqliteConversationStore({ connection, serializer })` implements the portable
+`ChatConversationStore` contract from `@sweatpan.ts/chat` using `chat_turns`. Use collision-free conversation keys
+(such as `JSON.stringify([appId, thread])`) to isolate apps sharing a database.
+Input preparation runs before a synchronous reservation transaction; the transaction
+rechecks command identity and the latest predecessor before inserting. Admission is
+separate and repaired by `createChatConversation` on an identical retry. The caller
+owns and closes the connection. This table does not migrate legacy `card_chat_turns`.

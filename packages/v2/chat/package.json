@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./wire": {
+      "development": {
+        "types": "./src/wire.ts",
+        "import": "./src/wire.ts"
+      },
+      "types": "./dist/wire.d.ts",
+      "import": "./dist/wire.js"
     }
   },
   "scripts": {
@@ -26,9 +34,11 @@
   "dependencies": {
     "@standard-durability/core": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
+    "@sweatpan.ts/durable": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/providers": "workspace:*",
-    "@sweatpan.ts/runtime": "workspace:*"
+    "@sweatpan.ts/runtime": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:"

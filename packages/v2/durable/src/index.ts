@@ -39,12 +39,24 @@ export type {
   JournalBackend,
 } from "./contracts.ts";
 export { createJournalBinding } from "./journal-binding.ts";
+export {
+  resolveRoot,
+  resolveRootAdmission,
+  type RootAdmissionRequest,
+  type RootAdmissionCode,
+  type RootAdmissionResult,
+} from "./root-admission.ts";
 export { createJournalRecord } from "./journal-tree.ts";
 
 export type { JournalTransaction, TransactionInstruction } from "./contracts.ts";
 export { createJournalTransaction } from "./transaction.ts";
 
-export { JournalConflict } from "./conflict.ts";
+export {
+  JournalConflict,
+  JournalProgramMismatch,
+  JournalAuthorityError,
+  type JournalAuthorityReason,
+} from "./conflict.ts";
 export { createAttempts } from "./apis.ts";
 
 export type { PendingActivation, ActivationIntents } from "./contracts.ts";

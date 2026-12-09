@@ -11,10 +11,11 @@ import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
-import { admitTool, createToolAcquisition, defineTool } from "@sweatpan.ts/tools";
+import { defineTool } from "@sweatpan.ts/tools";
+import { admitTool, createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -168,12 +169,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         await start(function* () {
           // Participant ingress does not acquire a Guest or run its input schema.
           const { host } = assemble();
-          const ingress = yield* installEffectAnswers(
+          const ingress = yield* installEffectReplies(
             host,
             effects.grant(tool.elicits),
             journal.interactions,
           );
-          yield* ingress.answer(waiting.grant, { ok: true, value: "yes" });
+          yield* ingress.respond(waiting.grant, { ok: true, value: "yes" });
         });
       }
       const expected = cancel

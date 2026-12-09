@@ -98,7 +98,7 @@ for (const storage of ["memory", "sqlite"] as const) {
       expect(await start(() => readJournal(root))).toEqual(before);
       expect(await start(() => store.activations.read())).toEqual(intent);
       const accepted = await start(() =>
-        ingress.journal.interactions.answer(wait.grant, { ok: true, value: "yes" }),
+        ingress.journal.interactions.respond(wait.grant, { ok: true, value: "yes" }),
       );
       expect(accepted.duplicate).toBe(false);
       expect(await start(() => readJournal(root))).toEqual(before);
@@ -108,7 +108,7 @@ for (const storage of ["memory", "sqlite"] as const) {
       const retry = await start(() => root.openDescendantInteractions(leaf.journal.id));
       expect(
         await start(() =>
-          retry.journal.interactions.answer(wait.grant, { ok: true, value: "yes" }),
+          retry.journal.interactions.respond(wait.grant, { ok: true, value: "yes" }),
         ),
       ).toEqual({ ...accepted, duplicate: true });
       expect(projections).toBe(0);
@@ -165,7 +165,7 @@ for (const storage of ["memory", "sqlite"] as const) {
         ),
       );
       expect(Object.keys(ingress.journal).sort()).toEqual(["id", "interactions"]);
-      expect(Object.keys(ingress.journal.interactions).sort()).toEqual(["answer", "request"]);
+      expect(Object.keys(ingress.journal.interactions).sort()).toEqual(["request", "respond"]);
       expect(ingress.link).toEqual(child.link);
       expect(await start(() => ingress.journal.interactions.request(registration.grant))).toBe(
         "Approve?",
@@ -181,7 +181,7 @@ for (const storage of ["memory", "sqlite"] as const) {
       ).rejects.toThrow("direct owned child");
       await expect(
         start(() =>
-          ingress.journal.interactions.answer(
+          ingress.journal.interactions.respond(
             { ...registration.grant, resolutionId: "forged" },
             { ok: true, value: "yes" },
           ),
@@ -190,7 +190,7 @@ for (const storage of ["memory", "sqlite"] as const) {
       expect(await start(() => readJournal(parent))).toEqual(before);
       expect(await start(() => store.activations.read())).toEqual(intent);
       const accepted = await start(() =>
-        ingress.journal.interactions.answer(registration.grant, { ok: true, value: "yes" }),
+        ingress.journal.interactions.respond(registration.grant, { ok: true, value: "yes" }),
       );
       expect(accepted.duplicate).toBe(false);
       expect(projections).toBe(0);
@@ -221,12 +221,12 @@ for (const storage of ["memory", "sqlite"] as const) {
         "Approve?",
       );
       const duplicate = await start(() =>
-        historical.journal.interactions.answer(registration.grant, { ok: true, value: "yes" }),
+        historical.journal.interactions.respond(registration.grant, { ok: true, value: "yes" }),
       );
       expect(duplicate).toEqual({ ...accepted, duplicate: true });
       await expect(
         start(() =>
-          historical.journal.interactions.answer(registration.grant, { ok: true, value: "no" }),
+          historical.journal.interactions.respond(registration.grant, { ok: true, value: "no" }),
         ),
       ).rejects.toThrow();
       expect(await start(() => readJournal(parent))).toEqual(terminalBefore);

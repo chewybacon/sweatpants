@@ -50,9 +50,9 @@ export function createChatClient<V, Command, Receipt>({
       }
       return snapshot.view;
     },
-    answer(command: Command) {
+    respond(command: Command) {
       check();
-      return transport.answer(command);
+      return transport.respond(command);
     },
     close() {
       if (closed) {

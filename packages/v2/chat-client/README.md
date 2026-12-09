@@ -14,7 +14,9 @@ Reply caching, reconnect logic, server answer validation and durable deduplicati
 remain outside the handler facade. Canceling a pending handler releases its own UI
 work; an in-memory reply cache does not establish durable exactly-once behavior.
 
-## Observable chat client
+## Observable chat client (`@sweatpan.ts/chat-client/view`)
+
+Use this entry point for an application-defined view transport. For the threaded HTTP client, import `createHttpChatClient` from `@sweatpan.ts/chat-client`.
 
 `createChatClient({ transport })` is a caller-owned client over an application-defined
 public view, command and receipt. Construction is idle. It exposes `getSnapshot()`,
@@ -24,7 +26,7 @@ public view, command and receipt. Construction is idle. It exposes `getSnapshot(
 const client = createChatClient({ transport });
 const unsubscribe = client.subscribe(() => render(client.getSnapshot()));
 await client.refresh();
-const receipt = await client.answer(command);
+const receipt = await client.respond(command);
 await client.refresh(); // Explicit presentation policy; does not advance execution.
 unsubscribe();
 client.close();
@@ -54,12 +56,12 @@ type BookingQuestions =
   | { kind: "seat"; context: { seats: readonly string[] }; response: { seat: string } }
   | { kind: "confirm"; context: { itinerary: string }; response: { confirm: true } };
 
-type History = QuestionHistory<BookingQuestions>;
-type Command = QuestionAnswer<BookingQuestions, AnswerTarget>;
+type History = InteractionHistory<BookingQuestions>;
+type Command = InteractionReply<BookingQuestions, AnswerTarget>;
 type Part = ConversationPart<BookingQuestions, BookingResult>;
 ```
 
-`QuestionContext`, `QuestionHistory` and `QuestionAnswer` derive from that same union.
+`InteractionContext`, `InteractionHistory` and `InteractionReply` derive from that same union.
 In an answered `seat` history node, `question.seats` and `response.seat` are both
 known without casts. Pending/cancelled nodes cannot contain a response. Commands
 keep kind/value correlation, while `AnswerTarget` remains application-defined and
@@ -87,33 +89,80 @@ answered and cancelled history after SQLite reopen, independent subscriber lifet
 lost acknowledgements and overlapping/nested tools. The application decoders and
 renderers remain examples; no framework-specific render objects enter the shared view.
 
-## Tool presentation sources
+## Tool interaction sources
 
-`ToolPresentationSource` is a transport-independent subscription boundary for typed
-UI registration. The application supplies stable question snapshots, decoded contexts,
-accepted Outcomes and receiver-bound commands. It does not prescribe HTTP methods,
-browser storage, retry or connection ownership.
+`ToolInteractionSource` is a transport-independent subscription boundary over
+`ToolInteractionView` snapshots. The application supplies stable interaction snapshots,
+decoded contexts, accepted Outcomes and receiver-bound commands. It does not prescribe HTTP
+methods, browser storage, retry or connection ownership.
 
 The [standalone example](../../../apps/yo-chat-v2/README.md#standalone-picker-durable-rpc)
 composes `createChatClient` with its own HTTP adapter and retained-command policy.
 The conversation example uses its own conversation projection. Neither requires a
 public tool-specific protocol or a second framework client implementation.
 
-Question snapshots separate durable observation (`state`), local answer delivery
-(`delivery`) and current response policy (`canRespond`). A pending question may be
-locally unavailable, and an answered question may coexist with an unresolved delivery.
-`idle` only means there is no local delivery to report. Sources choose retry and
-availability policy; callbacks still validate current identity and authority. Consumers
-must not infer permission from state or treat `canRespond` as a durable grant.
+Interaction views separate durable observation (`state`: `waiting`, `replied`, `cancelled`,
+`failed`), local reply delivery (`delivery`: `idle`, `sending`, `unconfirmed`) and current
+response policy (`canRespond`). A waiting interaction may be locally unavailable, and a replied
+interaction may coexist with an unresolved delivery. `idle` only means there is no local delivery
+to report. Sources choose retry and availability policy; callbacks still validate current
+identity and authority. Consumers must not infer permission from state or treat `canRespond` as
+a durable grant — keep controls mounted and treat it as advisory.
 
-Sources publish `outcome` exactly for answered questions and `submitted` whenever
-local delivery is sending or unconfirmed. A domain decline is an answered error
-Outcome. `unconfirmed` describes missing confirmation, not proof of an error.
-`pending` includes blocked work; it is not a promise that this session can advance it.
-Unsupported decline commands are absent. Commands revalidate at call time and stale
-or disallowed callbacks are inert; a resolved promise does not prove acceptance.
+Sources publish `outcome` exactly for replied interactions and `submitted` whenever local
+delivery is sending or unconfirmed. A domain decline is a replied error Outcome.
+`unconfirmed` describes missing confirmation, not proof of an error; while unconfirmed a source
+may expose `error`, `retry()` (resend the exact retained reply) and `check()` (read durable
+state). `waiting` includes blocked work; it is not a promise that this session can advance it.
+Unsupported decline commands are absent. Commands revalidate at call time and stale or
+disallowed callbacks are inert; a resolved promise does not prove acceptance.
 
 Snapshots stay referentially stable until changed, and subscribers are notified after
 publication. Immutable sources can instead be replaced by their owner, provided that
 replacement reaches consumers; they need no notifications for internal changes because
 they never change internally.
+
+## HTTP chat sessions
+
+`createHttpChatClient({ endpoint, tools, decodeEvent }, environment)` owns a browser SSE
+connection, thread selection and explicit command retries. `tools` contains declarations (or
+projected contracts) for displayed interactions' programs. Inputs are decoded once per arriving
+view through Standard Schema, including asynchronous schemas; invalid contexts fail closed. An
+interaction whose `(program, effect)` is not in `tools` (an unregistered or retired tool in
+persisted history) keeps its raw wire input instead of failing the thread, so UI layers can
+render their own fallback. Completed tool results that are structurally unchanged between views
+keep their previous identity, so result renderers do not revalidate or blank on every snapshot.
+
+The client exposes `{ subscribe, getSnapshot, interactions, connect, disconnect, send,
+createThread, selectThread, retry, resume, refresh }`. Snapshots (`HttpChatState`) carry
+`phase`, folded `messages` (with session-bound `ToolInteractionView`s inside nested
+`InteractionPart`s), `error`, `threads` (`{ id, title }[]`), `current`, `busy` and the raw `view`.
+`interactions` is a flat `ToolInteractionSource` over the selected thread.
+
+`phase` is a total discriminated union:
+
+| `kind`        | When                                                          | Actions          |
+| ------------- | ------------------------------------------------------------- | ---------------- |
+| `loading`     | Before restore, or reading a thread with no view yet          | —                |
+| `idle`        | Nothing in flight, nothing retained, latest turn completed    | —                |
+| `sending`     | A retained command POST is actively in flight                 | —                |
+| `running`     | A read (including `check`) is in flight                       | —                |
+| `waiting`     | An interaction is waiting for a reply                         | —                |
+| `unavailable` | Initial load or thread switch failed; no view loaded yet      | `retry`          |
+| `unconfirmed` | A retained command is not in flight (lost ack or page reload) | `retry`, `check` |
+| `paused`      | The latest turn is still running and nothing is in flight     | `resume`         |
+
+Call `connect()` to restore threads and read the selected conversation, and `disconnect()`
+to abort transport observation. Neither reconnect nor `refresh()` retries a mutation.
+`send(prompt)`, `createThread()`, `selectThread(id)`, `resume()` and `retry()` are bound actions.
+Each waiting interaction's `respond(value)` sends an `answer` command and `decline(error)` sends a
+`decline` command (`{ ok: false, error }` for the tool's `ctx.elicit`); both persist before
+sending. Accepted declines project as `state: "replied"` with `outcome: { ok: false, error }`.
+A lost confirmation retains the exact serialized body and interaction ID; conflicting
+commands stay disabled until an explicit retry receives both a matching view and
+`RUN_FINISHED`. Server-side idempotency and authorization remain server responsibilities.
+
+The default environment resolves fetch and session storage at call time. SSR or denied
+storage access falls back to instance-local memory. Inject `{ fetch, storage }` to provide
+another transport or retention policy. Storage keys are `sweatpants:chat:` followed by the
+URI-encoded endpoint. Storage write failures stop delivery and leave the command pending.

@@ -1,3 +1,4 @@
+import { declaredInteraction, waitingRequest } from "./interaction-request.ts";
 import type { JournalReader } from "@sweatpan.ts/durable";
 import { createJournalTreeStream, type JournalTreeObservation } from "@sweatpan.ts/hosting";
 import {
@@ -6,7 +7,7 @@ import {
   type Stream,
   type Subscription,
 } from "@sweatpan.ts/runtime";
-import type { ToolInteraction, ToolInteractionContract } from "./contracts.ts";
+import type { ToolInteraction, ToolInteractionContract } from "./contracts/internal.ts";
 
 /**
  * Pull-only authored-tool question discovery over persisted owned journals. One owner,
@@ -15,10 +16,9 @@ import type { ToolInteraction, ToolInteractionContract } from "./contracts.ts";
  * Missing/inconsistent waiting contracts fail the stream; earlier values remain partial.
  * Empty completion means no observed questions, not that all execution has finished.
  *
- * Multiple aliases may share an effect ID only with identical context/response schema
- * references. Conflicting matches reject before emitting that question; the first
- * equivalent declaration is retained. Catalog/objects are trusted assembly and must
- * stay stable during traversal. Visibility, rendering and encoding belong to the caller.
+ * Each effect ID must name exactly one alias per program (declarations enforce this);
+ * an ambiguous catalog rejects before emitting that question. Catalog/objects are
+ * trusted assembly and must stay stable during traversal. Visibility, rendering and encoding belong to the caller.
  */
 export function createToolInteractionStream<Y>(
   owner: PullStreamScope<Y>,
@@ -39,40 +39,12 @@ export function createToolInteractionStream<Y>(
         if (state.status !== "running" || state.interaction?.state !== "waiting") {
           continue;
         }
-        const pending = state.pending;
-        if (!pending || pending.id !== state.interaction.grant.requestId) {
-          throw new Error("Registered interaction has no matching pending request");
-        }
-        const contract = contracts.get(node.program);
-        if (!contract || contract.id !== node.program) {
-          throw new Error("Unknown interaction program");
-        }
-        const request = pending.request;
-        if (
-          !request ||
-          typeof request !== "object" ||
-          !("effect" in request) ||
-          typeof request.effect !== "string" ||
-          !("input" in request)
-        ) {
-          throw new Error("Malformed authored interaction request");
-        }
-        const matches = Object.values(contract.elicits).filter(
-          (effect) => effect.id === request.effect,
+        const pending = waitingRequest(state.pending, state.interaction.grant);
+        const { key, declaration, request } = declaredInteraction(
+          node.program,
+          contracts.get(node.program),
+          pending.request,
         );
-        const declaration = matches[0];
-        if (!declaration) {
-          throw new Error("Undeclared interaction");
-        }
-        if (
-          matches.some(
-            (candidate) =>
-              candidate.context !== declaration.context ||
-              candidate.response !== declaration.response,
-          )
-        ) {
-          throw new Error("Ambiguous interaction declaration");
-        }
         return {
           done: false,
           value: {
@@ -81,6 +53,7 @@ export function createToolInteractionStream<Y>(
             parent: node.parent,
             revision: state.revision,
             grant: state.interaction.grant,
+            key,
             declaration,
             input: request.input,
             scope: pending.scope,

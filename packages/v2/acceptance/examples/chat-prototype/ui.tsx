@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { createChatContext } from "@sweatpan.tsx/chat";
+import { createChatContext } from "@sweatpan.tsx/chat/internal";
 import {
   SubmissionRejected,
   type View,
@@ -16,7 +16,7 @@ import {
   type Question,
 } from "./contracts.ts";
 import type { BrowserChat } from "./transport.ts";
-import { ElicitViews } from "@sweatpan.tsx/chat";
+import { ElicitViews } from "@sweatpan.tsx/chat/internal";
 import { questionKey, type FlightFrontend } from "./flight-frontend.tsx";
 const FlightContext = createContext<FlightFrontend | undefined>(undefined);
 const binding = createChatContext<View, Answer, AnswerReceipt>();

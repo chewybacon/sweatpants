@@ -120,7 +120,7 @@ create an executing attempt or accept a synthetic registration result. The live
 Guest is already disposed when hosting returns. A UI can present this registered
 request without an external creation effect.
 
-Submit the answer through `host.operations.answer(grant, outcome)`, then run a new
+Submit the answer through `host.operations.respond(grant, outcome)`, then run a new
 activation. Identical delivery recovers its receipt; conflicting delivery fails.
 Transport adapters must authenticate the participant and validate the response
 before calling this trusted API. A resolution ID alone is not authentication.
@@ -146,40 +146,6 @@ answers, foreign authority and mode changes. These are in-process simulations;
 lexical deadlines, alarm scheduling and recoverable cancellation unwinding remain
 separate work. In particular, an answer winning this request race does not decide
 whether an enclosing deadline scope has been cancelled.
-
-## Alarm boundary scaffold
-
-`AlarmScheduler<Y>` and `AlarmReceiver<Y>` are type-only proposed contracts;
-`AlarmIntent` is exported from durable and re-exported here. No scheduler, receiver,
-deadline builder, persisted alarm store or alarm acceptance evidence exists yet.
-They do not add required options to `createHosting` or change authored tools.
-
-An adapter is bound to one execution. `schedule({ id, dueAt })` installs a wakeup
-from already-committed intent; the immutable ID identifies a deadline instance,
-and `dueAt` is an absolute Unix timestamp. Repeated identical installation is
-idempotent. Changing a deadline creates a new ID so old installation/removal cannot
-change a newer deadline. `cancel(id)` removes delivery infrastructure; it does not
-cancel the workflow. `deliver(id)` asks the host to consult durable state.
-
-Implementation still requires these durable transitions, not just an alarm adapter:
-
-- Record scope/deadline identity and scheduling intent atomically. Resolve relative
-  duration once using authoritative time; recovery must retain the original expiry.
-- Reconcile committed intents with platform alarms, via a scan or transactional
-  outbox, including recovery from lost installation acknowledgements.
-- Record scope expiry/cancellation and invalidate its current wait atomically.
-  An accepted answer must not erase cancellation of its enclosing scope. Enforcing
-  strict deadlines also requires answer admission to consult that scope/time state;
-  the current standalone interaction invalidation cannot establish this guarantee.
-- Retire intent on scope exit. Ignore late/duplicate wakeups by checking durable
-  state even if physical alarm removal appeared to succeed.
-- Reconstruct and unwind the cancelled scope through the evaluator, allowing cleanup
-  to park again. Scheduling an alarm alone does not provide this behavior.
-
-A platform with one physical alarm per execution can multiplex several logical
-intents onto its earliest wakeup. That bookkeeping belongs in the adapter; each
-logical intent keeps its own immutable ID. These boundaries leave room for
-Cloudflare alarms and an in-process scripted scheduler without leaking their types.
 
 ## Invalidating a live attempt
 
@@ -394,8 +360,8 @@ Answer-only consumers can compose the existing operations without a Host:
 
 ```ts
 const request = yield * journal.interactions.request(resolutionGrant);
-const outcome = yield * grantedEffects.respond(request, { ok: true, value: rawAnswer });
-const receipt = yield * journal.interactions.answer(resolutionGrant, { ok: true, value: outcome });
+const outcome = yield * grantedEffects.validateOutcome(request, { ok: true, value: rawAnswer });
+const receipt = yield * journal.interactions.respond(resolutionGrant, { ok: true, value: outcome });
 ```
 
 The application must resolve the intended execution and select its original effect
@@ -407,10 +373,10 @@ must recheck authority atomically. No Guest acquisition is needed.
 For an existing Host, install effect-aware answer middleware in the ingress scope:
 
 ```ts
-const answers = yield * installEffectAnswers(host, grantedEffects, journal.interactions);
-yield * answers.answer(resolutionGrant, { ok: true, value: rawAnswer });
+const replies = yield * installEffectReplies(host, grantedEffects, journal.interactions);
+yield * replies.respond(resolutionGrant, { ok: true, value: rawAnswer });
 // Structured authored failures do not become transport failures:
-// yield* answers.answer(resolutionGrant, { ok: false, error: { code: "declined" } });
+// yield* replies.respond(resolutionGrant, { ok: false, error: { code: "declined" } });
 ```
 
 Use the returned answer view within its installation scope or descendants. It accepts

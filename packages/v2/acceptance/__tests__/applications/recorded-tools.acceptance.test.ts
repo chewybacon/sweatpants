@@ -14,7 +14,8 @@ import {
   createEffectCapabilities,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
-import { defineTool, createToolAcquisition } from "@sweatpan.ts/tools";
+import { defineTool } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { forEachRuntime } from "../runtime/assembly.ts";
 

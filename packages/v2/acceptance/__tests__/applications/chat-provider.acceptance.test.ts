@@ -4,7 +4,7 @@ import {
   createChatExecution,
   createChatToolBinding,
   ChatAnswerValidationError,
-} from "@sweatpan.ts/chat-host";
+} from "@sweatpan.ts/agent/internal";
 import {
   childHostingResult,
   type ChildHostingResult,
@@ -17,7 +17,7 @@ import {
   createToolInteractionStream,
   type ToolInteraction,
   type ToolInteractionContract,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
@@ -29,7 +29,9 @@ import {
   type ChatSamplingError,
   createChatModel,
   createChatSampling,
+  drainSample,
   limitChatRounds,
+  singleSampleStream,
   type ChatInference,
   runChat,
   type ModelSelection,
@@ -65,7 +67,8 @@ import type {
   ModelStreamEvent,
 } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { createToolAcquisition, defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery,
   createSqliteJournalRig,
@@ -560,45 +563,48 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 });
                 const sampling = createChatSampling(runtime.composition, "chat-sampling", {
                   model: models.operations,
-                  *sample(model, input) {
-                    const prepared = yield* context.operations.prepare({
-                      ...input,
-                      model,
-                      foreignReasoning: "omit",
-                    });
-                    const count = yield* counter.operations.count(model, prepared.request);
-                    if (model.maxOutputTokens === null) {
-                      throw new Error("Model output budget unavailable");
-                    }
-                    if (!measureContextBudget(model, count, model.maxOutputTokens).fits) {
-                      throw new Error("Context budget exceeded");
-                    }
-                    return yield* runtime.composition.scoped(function* () {
-                      const subscription = yield* provider.operations.stream(prepared);
-                      while (true) {
-                        const next = yield* subscription.next();
-                        if (next.done) {
-                          if (next.value.errorMessage) {
-                            throw new Error(next.value.errorMessage);
-                          }
-                          return {
-                            model: prepared.model,
-                            prepared: inferenceSchema.parse(prepared),
-                            count,
-                            response: responseDataSchema.parse(next.value),
-                          };
-                        }
-                        if (next.value.type === "error") {
-                          throw new Error("Provider error event");
-                        }
-                        events.push(next.value);
-                        emit(next.value);
+                  stream: (model, input) =>
+                    singleSampleStream(function* () {
+                      const prepared = yield* context.operations.prepare({
+                        ...input,
+                        model,
+                        foreignReasoning: "omit",
+                      });
+                      const count = yield* counter.operations.count(model, prepared.request);
+                      if (model.maxOutputTokens === null) {
+                        throw new Error("Model output budget unavailable");
                       }
-                    });
-                  },
+                      if (!measureContextBudget(model, count, model.maxOutputTokens).fits) {
+                        throw new Error("Context budget exceeded");
+                      }
+                      return yield* runtime.composition.scoped(function* () {
+                        const subscription = yield* provider.operations.stream(prepared);
+                        while (true) {
+                          const next = yield* subscription.next();
+                          if (next.done) {
+                            if (next.value.errorMessage) {
+                              throw new Error(next.value.errorMessage);
+                            }
+                            return {
+                              model: prepared.model,
+                              prepared: inferenceSchema.parse(prepared),
+                              count,
+                              response: responseDataSchema.parse(next.value),
+                            };
+                          }
+                          if (next.value.type === "error") {
+                            throw new Error("Provider error event");
+                          }
+                          events.push(next.value);
+                          emit(next.value);
+                        }
+                      });
+                    }),
                 });
                 yield* sampling.around(limitChatRounds(4));
-                yield* effects.install(selectedSample, sampling.operations.sample);
+                yield* effects.install(selectedSample, (req) =>
+                  drainSample(sampling.operations.stream(req)),
+                );
                 const recovery = createHostedRecovery<
                   string,
                   CapabilityRequest,
@@ -672,11 +678,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               }
               const interactions = waiting.child.journal.interactions;
               const request = yield* interactions.request(waiting.grant);
-              const outcome = yield* effects.grant(confirm.elicits).respond(request, {
+              const outcome = yield* effects.grant(confirm.elicits).validateOutcome(request, {
                 ok: true,
                 value,
               });
-              return yield* interactions.answer(waiting.grant, { ok: true, value: outcome });
+              return yield* interactions.respond(waiting.grant, { ok: true, value: outcome });
             });
           },
         };
@@ -1032,7 +1038,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const review = defineEffect({ key: "cleanup.review", context, response: z.boolean() });
     const tool = defineTool("cleanup-discovery")
       .parameters(z.string())
-      .elicits({ review, reviewAlias: review })
+      .elicits({ review })
       .execute(function* (input, ctx) {
         yield* ctx.scope.ensure(function* () {
           yield* ctx.elicit("review", input);
@@ -1117,19 +1123,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       cancellation: undefined,
       cancellationRequested: undefined,
     });
-    // Projection creates distinct declaration views for aliases, but retains schema identity.
-    expect(contract.elicits.reviewAlias).not.toBe(contract.elicits.review);
-    expect(contract.elicits.reviewAlias.context).toBe(contract.elicits.review.context);
+    // Discovery retains the catalog declaration and names its authored alias.
+    expect(first[0]!.key).toBe("review");
     expect(first[0]!.declaration).toBe(contract.elicits.review);
     const discoveryBefore = await start(() => readJournal(journal));
     const discoveryIntent = await start(() => store.activations.read());
-    for (const field of ["context", "response"] as const) {
+    // A hand-assembled catalog naming one effect ID under two aliases cannot pick a key,
+    // even when the aliases share schemas.
+    for (const alias of [
+      contract.elicits.review,
+      { ...contract.elicits.review, context: z.string() },
+      { ...contract.elicits.review, response: z.string() },
+    ]) {
       const conflicting: ToolInteractionContract = {
         id: tool.id,
-        elicits: {
-          review: contract.elicits.review,
-          conflicting: { ...contract.elicits.review, [field]: z.string() },
-        },
+        elicits: { review: contract.elicits.review, alias },
       };
       await start(function* () {
         const stream = yield* createToolInteractionStream(
@@ -1141,7 +1149,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           yield* runtime.composition.catchError(
             function* () {
               yield* stream.next();
-              throw new Error("Expected conflicting schemas to fail");
+              throw new Error("Expected ambiguous aliases to fail");
             },
             function* (error) {
               expect(String(error)).toContain("Ambiguous interaction declaration");
@@ -1191,8 +1199,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await start(function* () {
       const request = yield* journal.interactions.request(waiting.grant);
       const effects = createEffectCapabilities(runtime, "cleanup.answer");
-      const answer = yield* effects.grant(tool.elicits).respond(request, { ok: true, value: true });
-      yield* journal.interactions.answer(waiting.grant, { ok: true, value: answer });
+      const answer = yield* effects
+        .grant(tool.elicits)
+        .validateOutcome(request, { ok: true, value: true });
+      yield* journal.interactions.respond(waiting.grant, { ok: true, value: answer });
     });
     expect(await discover()).toEqual([]); // accepted, even though execution has not advanced yet
     expect(await run()).toMatchObject({ state: "cancelled", reason: "stop requested" });
@@ -1530,7 +1540,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         if (stored.effect !== item.effect) {
           throw new Error("Wrong interaction contract");
         }
-        return yield* execution().answer(
+        return yield* execution().respond(
           { execution: item.execution, grant: item.grant },
           { ok: true, value },
         );
@@ -1778,7 +1788,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await expect(start(() => staleExecution.run()).result).rejects.toThrow();
       await expect(
         start(() =>
-          staleExecution.answer(
+          staleExecution.respond(
             { execution: approvalItem.execution, grant: approvalItem.grant },
             { ok: true, value: true },
           ),
@@ -1788,7 +1798,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await expect(start(() => wrongProgram.run()).result).rejects.toThrow("program mismatch");
       await expect(
         start(() =>
-          wrongProgram.answer(
+          wrongProgram.respond(
             { execution: approvalItem.execution, grant: approvalItem.grant },
             { ok: true, value: true },
           ),
@@ -2297,27 +2307,28 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  { id: `sample-${request.round}`, token: JSON.stringify(request) },
-                  signal,
-                ),
-              );
-              if (scenario === "denied") {
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    { id: `sample-${request.round}`, token: JSON.stringify(request) },
+                    signal,
+                  ),
+                );
+                if (scenario === "denied") {
+                  return {
+                    ok: false as const,
+                    error: { code: "budget", message: "Sampling budget exhausted" },
+                  };
+                }
                 return {
-                  ok: false,
-                  error: { code: "budget", message: "Sampling budget exhausted" },
+                  ok: true as const,
+                  value: {
+                    model: scenario === "invalid-sample" ? { ...planner, id: "" } : planner,
+                    response: responseDataSchema.parse(JSON.parse(reply.body)),
+                  },
                 };
-              }
-              return {
-                ok: true,
-                value: {
-                  model: scenario === "invalid-sample" ? { ...planner, id: "" } : planner,
-                  response: responseDataSchema.parse(JSON.parse(reply.body)),
-                },
-              };
-            },
+              }),
           },
         });
       }
@@ -2342,7 +2353,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       function answer(items: readonly ToolInteraction[]) {
         return task(function* () {
           for (const item of items) {
-            yield* chat.answer(
+            yield* chat.respond(
               { execution: item.execution, grant: item.grant },
               { ok: true, value: `answer:${item.grant.requestId}` },
             );
@@ -2514,24 +2525,25 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
             }),
           sampling: {
-            *sample(request) {
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send(
-                  {
-                    id: `conversation-model-${peer.requests.length}`,
-                    token: JSON.stringify(request),
+            stream: (request) =>
+              singleSampleStream(function* () {
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send(
+                    {
+                      id: `conversation-model-${peer.requests.length}`,
+                      token: JSON.stringify(request),
+                    },
+                    signal,
+                  ),
+                );
+                return {
+                  ok: true as const,
+                  value: {
+                    model: planner,
+                    response: responseDataSchema.parse(JSON.parse(reply.body)),
                   },
-                  signal,
-                ),
-              );
-              return {
-                ok: true,
-                value: {
-                  model: planner,
-                  response: responseDataSchema.parse(JSON.parse(reply.body)),
-                },
-              };
-            },
+                };
+              }),
           },
         },
         function* () {
@@ -2604,7 +2616,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await task(() =>
       conversation
         .turn(first.execution)
-        .answer(
+        .respond(
           { execution: question.execution, grant: question.grant },
           { ok: true, value: "accepted first file" },
         ),

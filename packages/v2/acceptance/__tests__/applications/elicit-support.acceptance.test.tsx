@@ -1,28 +1,34 @@
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { isValidElement, StrictMode } from "react";
-import { createReactElicitHost, ElicitViews } from "@sweatpan.tsx/chat";
+import { createReactElicitHost, ElicitViews } from "@sweatpan.tsx/chat/internal";
 import { SeatPicker } from "../../examples/chat-prototype/react-elicit.tsx";
 import { isDeepStrictEqual } from "node:util";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import type { Work } from "@standard-durability/core";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { ChatLoopResult } from "@sweatpan.ts/chat";
-import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/chat-host";
+import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
+import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { createHostedRecovery, createSqliteJournalRig } from "@sweatpan.ts/testing";
+import { defineTool } from "@sweatpan.ts/tools";
+import { defineToolContract } from "@sweatpan.ts/tools/contract";
+import type { ToolInteraction } from "@sweatpan.ts/tools/internal";
 import {
   installSelectedElicitHandlers,
   createElicitResponder,
-  type ToolInteraction,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/participant";
 import {
   chooseFlight,
   flightResult,
   searchFlights,
   travelTip,
 } from "../../examples/flight-chat.ts";
-import { defineElicitPlugin, defineElicitPlugins, selectToolSupport } from "@sweatpan.ts/tools";
+import {
+  defineElicitPlugin,
+  defineElicitPlugins,
+  selectToolSupport,
+} from "@sweatpan.ts/tools/participant";
 import { selectionSchema } from "../../examples/chat-prototype/elicit-support.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -45,6 +51,26 @@ const supportedFlightChat = defineChatProgram({
   result(completed) {
     return completed;
   },
+});
+
+it("declarations reject one elicit effect under two aliases", () => {
+  const { pickFlight } = chooseFlight.elicits;
+  const declared = defineTool("duplicate-elicits").parameters(z.object({}));
+  // Requests carry effect IDs, so a second alias would make the reply key ambiguous.
+  expect(() => declared.elicits({ pickFlight, duplicate: pickFlight })).toThrow(
+    "Duplicate elicit effect ID",
+  );
+  expect(() => declared.elicits({ pickFlight }).elicits({ duplicate: pickFlight })).toThrow(
+    "Duplicate elicit effect ID",
+  );
+  expect(() =>
+    defineToolContract({
+      id: "duplicate-elicits",
+      parameters: z.object({}),
+      elicits: { pickFlight, duplicate: pickFlight },
+      result: z.null(),
+    }),
+  ).toThrow("Duplicate elicit effect ID");
 });
 
 forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
@@ -282,40 +308,43 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
           recovery,
           matches: isDeepStrictEqual,
           sampling: {
-            *sample(request) {
-              samples++;
-              expect(request.tools.map((definition) => definition.name)).toEqual(["choose_flight"]);
-              return {
-                ok: true,
-                value: {
-                  model,
-                  response: {
-                    message: {
-                      role: "assistant",
-                      content:
-                        request.round === 0
-                          ? [
-                              {
-                                type: "tool-call",
-                                toolCall: {
-                                  id: "booking",
-                                  name: "choose_flight",
-                                  input: { destination: "LAX" },
-                                  thoughtSignature: null,
+            stream: (request) =>
+              singleSampleStream(function* () {
+                samples++;
+                expect(request.tools.map((definition) => definition.name)).toEqual([
+                  "choose_flight",
+                ]);
+                return {
+                  ok: true as const,
+                  value: {
+                    model,
+                    response: {
+                      message: {
+                        role: "assistant" as const,
+                        content:
+                          request.round === 0
+                            ? [
+                                {
+                                  type: "tool-call" as const,
+                                  toolCall: {
+                                    id: "booking",
+                                    name: "choose_flight",
+                                    input: { destination: "LAX" },
+                                    thoughtSignature: null,
+                                  },
                                 },
-                              },
-                            ]
-                          : [{ type: "text", text: "Booked" }],
+                              ]
+                            : [{ type: "text" as const, text: "Booked" }],
+                      },
+                      source: null,
+                      usage: null,
+                      stopReason: null,
+                      responseId: null,
+                      errorMessage: null,
                     },
-                    source: null,
-                    usage: null,
-                    stopReason: null,
-                    responseId: null,
-                    errorMessage: null,
                   },
-                },
-              };
-            },
+                };
+              }),
           },
         });
       }
@@ -405,7 +434,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
       const answer = await task(() =>
         session.responder.operations.respond(selected.available[0]!, flight!),
       ).result;
-      await task(() => chat.answer(flight!, answer)).result;
+      await task(() => chat.respond(flight!, answer)).result;
       expect(samples).toBe(1); // Answering does not advance the execution.
       const progressed = await task(() => chat.run()).result;
       if (!serverSeat) {
@@ -485,7 +514,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
         expect(outcome!).toEqual({ ok: true, value: "2A" });
         expect(session.host.getSnapshot()).toEqual([]);
         expect(await questions()).toHaveLength(1); // UI completion is not durable acceptance.
-        await task(() => chat.answer(restored!, outcome!)).result;
+        await task(() => chat.respond(restored!, outcome!)).result;
         journal = store.reopen();
         chat = await bind();
         expect(await task(() => chat.run()).result).toMatchObject({ state: "completed" });

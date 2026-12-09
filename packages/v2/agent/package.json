@@ -15,6 +15,46 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./worker": {
+      "development": {
+        "types": "./src/worker.ts",
+        "import": "./src/worker.ts"
+      },
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    },
+    "./infrastructure": {
+      "development": {
+        "types": "./src/infrastructure.ts",
+        "import": "./src/infrastructure.ts"
+      },
+      "types": "./dist/infrastructure.d.ts",
+      "import": "./dist/infrastructure.js"
+    },
+    "./node": {
+      "development": {
+        "types": "./src/node.ts",
+        "import": "./src/node.ts"
+      },
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
+    "./helpers": {
+      "development": {
+        "types": "./src/helpers.ts",
+        "import": "./src/helpers.ts"
+      },
+      "types": "./dist/helpers.d.ts",
+      "import": "./dist/helpers.js"
+    },
+    "./internal": {
+      "development": {
+        "types": "./src/internal.ts",
+        "import": "./src/internal.ts"
+      },
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
     }
   },
   "scripts": {
@@ -24,12 +64,21 @@
     "format:check": "cd ../../.. && oxfmt packages/v2/agent --check"
   },
   "dependencies": {
+    "@noble/hashes": "^2.2.0",
     "@standard-durability/core": "workspace:*",
-    "@sweatpan.ts/chat-host": "workspace:*",
+    "@standard-schema/spec": "catalog:",
+    "@sweatpan.ts/chat": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/durable": "workspace:*",
+    "@sweatpan.ts/durable-streams": "workspace:*",
+    "@sweatpan.ts/execution": "workspace:*",
+    "@sweatpan.ts/execution-worker": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
+    "@sweatpan.ts/providers": "workspace:*",
+    "@sweatpan.ts/providers-pi-ai": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
+    "@sweatpan.ts/runtime-effection": "workspace:*",
+    "@sweatpan.ts/storage-sqlite": "workspace:*",
     "@sweatpan.ts/tools": "workspace:*",
     "zod": "catalog:"
   },

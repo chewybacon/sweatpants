@@ -1,7 +1,7 @@
-import { defineChatProgram, createChatToolBinding } from "@sweatpan.ts/chat-host";
+import { defineChatProgram, createChatToolBinding } from "@sweatpan.ts/agent/internal";
 import { createSqliteJournalStore } from "@sweatpan.ts/storage-sqlite";
 import { createNodeSqliteConnection, v8Serializer } from "@sweatpan.ts/storage-sqlite/node";
-import type { ChatLoopResult } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatLoopResult } from "@sweatpan.ts/chat";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -16,14 +16,14 @@ import {
   createHosting,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
+import { defineTool } from "@sweatpan.ts/tools";
 import {
   admitTool,
   createToolAcquisition,
-  defineTool,
   installElicitHandlers,
   resolveToolExecution,
   type ToolInteraction,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 
 import {
   createHostedRecovery,
@@ -201,8 +201,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           const request = yield* current.interactions.request(grant);
           const outcome = yield* effects
             .grant(tool.elicits)
-            .respond(request, { ok: true, value: raw });
-          return yield* current.interactions.answer(grant, { ok: true, value: outcome });
+            .validateOutcome(request, { ok: true, value: raw });
+          return yield* current.interactions.respond(grant, { ok: true, value: outcome });
         },
         *run(id: string) {
           const current = journal(id);
@@ -502,20 +502,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           recovery,
           matches: isDeepStrictEqual,
           sampling: {
-            *sample(request) {
-              expect(request.tools.map((entry) => entry.name)).toEqual(["review_document"]);
-              modelInputs.push({ id, history: structuredClone(request.history) });
-              const reply = yield* runtime.fromPromise((signal) =>
-                peer.send({ id: `${id}:${request.round}`, token: "model" }, signal),
-              );
-              return {
-                ok: true,
-                value: {
-                  model: { id: "planner", api: "scripted", provider: "scripted" },
-                  response: modelResponse(z.enum(["call", "done"]).parse(reply.body) === "call"),
-                },
-              };
-            },
+            stream: (request) =>
+              singleSampleStream(function* () {
+                expect(request.tools.map((entry) => entry.name)).toEqual(["review_document"]);
+                modelInputs.push({ id, history: structuredClone(request.history) });
+                const reply = yield* runtime.fromPromise((signal) =>
+                  peer.send({ id: `${id}:${request.round}`, token: "model" }, signal),
+                );
+                return {
+                  ok: true as const,
+                  value: {
+                    model: { id: "planner", api: "scripted", provider: "scripted" },
+                    response: modelResponse(z.enum(["call", "done"]).parse(reply.body) === "call"),
+                  },
+                };
+              }),
           },
         });
       }
@@ -553,7 +554,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         },
         *answer(id: string, question: ToolInteraction, raw: string) {
           const chat = yield* bind(id);
-          return yield* chat.answer(question, { ok: true, value: raw });
+          return yield* chat.respond(question, { ok: true, value: raw });
         },
         *resolve(id: string, execution: string) {
           const owner = journal(id);

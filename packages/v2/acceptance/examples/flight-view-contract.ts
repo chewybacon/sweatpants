@@ -1,9 +1,9 @@
-import type { QuestionContext, QuestionAnswer } from "@sweatpan.ts/chat-client";
+import type { InteractionContext, InteractionReply } from "@sweatpan.ts/chat-client/view";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { z } from "zod";
 import type { flightResult, itineraryResult } from "./flight-chat.ts";
-import type { ConversationPart } from "@sweatpan.ts/chat-client";
-import type { ChatClient } from "@sweatpan.ts/chat-client";
+import type { ConversationPart } from "@sweatpan.ts/chat-client/view";
+import type { ChatClient } from "@sweatpan.ts/chat-client/view";
 
 export type FlightQuestionContract =
   | {
@@ -23,13 +23,13 @@ export type FlightQuestionContract =
       readonly context: { readonly flight: string; readonly seat: string };
       readonly response: { readonly confirm: true };
     };
-export type FlightQuestion = QuestionContext<FlightQuestionContract>;
+export type FlightQuestion = InteractionContext<FlightQuestionContract>;
 export interface FlightTarget {
   readonly id: string;
   readonly execution: string;
   readonly grant: ResolutionGrant;
 }
-export type FlightCommand = QuestionAnswer<FlightQuestionContract, FlightTarget>;
+export type FlightCommand = InteractionReply<FlightQuestionContract, FlightTarget>;
 export type FlightOutput = z.infer<typeof flightResult> | z.infer<typeof itineraryResult>;
 export type FlightPart = ConversationPart<FlightQuestionContract, FlightOutput>;
 export interface FlightView {

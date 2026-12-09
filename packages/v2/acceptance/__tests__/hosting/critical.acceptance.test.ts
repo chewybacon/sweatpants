@@ -115,7 +115,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       answer: (
         grant: ResolutionGrant,
         outcome: Outcome<string, string> = { ok: true, value: "ok" },
-      ) => invoke((host) => host.operations.answer(grant, outcome)).result,
+      ) => invoke((host) => host.operations.respond(grant, outcome)).result,
     };
   }
   describe(`${runtime.name}: critical logical regions`, () => {

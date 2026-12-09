@@ -1,174 +1,267 @@
-# React chat bindings
+# @sweatpan.tsx/chat
 
-Declare a typed context once in an application module. This creates a provider/hook
-pair, not a client or conversation:
+React bindings for durable chat tools. The whole runtime surface is three values:
 
-```tsx
-import { createChatContext } from "@sweatpan.tsx/chat";
+- `useChat(config, environment?)` — own one HTTP chat session.
+- `defineToolUI(tool, config)` — declare a tool's browser UI once, at module level.
+- `<ToolView part tools />` — render one tool part with its nested interactions and result.
 
-export const { ChatProvider, useChat } = createChatContext<
-  ConversationView,
-  AnswerCommand,
-  AnswerReceipt
->();
+No providers, outlets or runners. React 19 is the supported peer.
+
+## 1. `tool.ts` — single-file tool definition
+
+Define each tool once with `defineTool(...)`. Add `sweatpants()` from `@sweatpan.ts/vite`
+to `vite.config.ts` so browser builds strip `.capabilities(...)`, `.samples()`, `.execute(...)`,
+and server-only imports automatically while SSR and server builds keep the full body.
+
+```ts
+// share/tool.ts
+import { z } from "zod";
+import { defineEffect } from "@sweatpan.ts/core";
+import { defineTool } from "@sweatpan.ts/tools";
+
+export const confirm = defineEffect({
+  key: "app/share/confirm/1",
+  context: z.object({ topic: z.string() }),
+  response: z.object({ approved: z.literal(true) }),
+});
+
+// ctx.elicit returns an Outcome so the body can branch on a decline (ctx.ask.<key> throws instead).
+export const shareTopic = defineTool("app/share/1")
+  .named("share_topic")
+  .description("Ask the user before sharing a topic.")
+  .parameters(z.object({ topic: z.string() }))
+  .elicits({ confirm })
+  .execute(function* (input, ctx) {
+    const reply = yield* ctx.elicit("confirm", { topic: input.topic });
+    return reply.ok ? { shared: true, reason: null } : { shared: false, reason: "declined" };
+  });
 ```
 
-Supply the shared client at the session boundary:
+Without Vite, you can declare a contract-only module with `defineToolContract` from
+`@sweatpan.ts/tools/contract` and pass it to `defineToolUI`.
+
+## 2. `ui.tsx` — tool UI
+
+`defineToolUI(tool, config)` is a pure declaration with no runtime, client or reply
+authority. Import the tool directly; `@sweatpan.ts/vite` turns it into a browser-safe
+contract in client bundles.
 
 ```tsx
-<ChatProvider client={chat}>
-  <Conversation />
-  <PendingQuestions />
-</ChatProvider>
+// share/ui.tsx
+import { defineToolUI } from "@sweatpan.tsx/chat";
+import { shareTopic } from "./tool.ts";
+
+function ConfirmShare({
+  topic,
+  onRespond,
+  onDecline,
+  isDisabled,
+}: {
+  readonly topic: string;
+  readonly onRespond: (value: { approved: true }) => void;
+  readonly onDecline?: (reason?: unknown) => void;
+  readonly isDisabled?: boolean;
+}) {
+  return (
+    <>
+      <Button
+        label={`Share ${topic}`}
+        isDisabled={isDisabled}
+        onClick={() => onRespond({ approved: true })}
+      />
+      <Button
+        label="Not now"
+        isDisabled={isDisabled}
+        onClick={() => onDecline?.({ reason: "not now" })}
+      />
+    </>
+  );
+}
+
+export const shareUI = defineToolUI(shareTopic, {
+  copy: { label: "Share", working: "Asking…", completed: "Done" },
+  interactions: {
+    // Single-step: a component receiving the effect context plus onRespond / onDecline / isDisabled.
+    confirm: ConfirmShare,
+    // …or multi-step: a generator that renders as many steps as it needs.
+    // *confirm(input, ctx) {
+    //   yield* ctx.ensure(() => analytics.close());
+    //   const choice = yield* ctx.render(YesNo, { question: `Share ${input.topic}?` });
+    //   return choice === "yes" ? { approved: true } : ctx.decline({ reason: "not now" });
+    // },
+  },
+  summary: {
+    confirm: (props) => (
+      <Text>
+        {props.input.topic}: {props.phase}
+      </Text>
+    ),
+  },
+  result: ({ value }) => <Text>{value.shared ? "Shared" : "Not shared"}</Text>,
+});
 ```
 
-Components subscribe without passing a client or creating a session:
+| Option         | Renders                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `interactions` | A waiting interaction, keyed by elicit alias. A component or a `function*` generator.          |
+| `summary`      | An interaction once a reply is in flight, unconfirmed, replied, declined, cancelled or failed. |
+| `result`       | The completed tool result, only after the contract's result schema accepts it.                 |
+| `render`       | Optional framing for this tool (overrides `<ToolView renderTool>`).                            |
+| `copy`         | Display labels passed to `renderTool` / `render` as `copy`.                                    |
+
+Input, reply, summary and result types are inferred from the contract. Unknown option keys,
+unknown elicit aliases and duplicate effect identities throw at definition time.
+
+### Single-step components vs generators
+
+- **Components** render directly during render (SSR-safe, no first-frame flash) with
+  `{ ...input, onRespond, onDecline, isDisabled }`. Inline arrow components need annotated props;
+  named components are inferred.
+- **Generators** (`function*`) run in a local hook owned by the mounted interaction.
+  `ctx.render(Component, props)` shows a step (injecting reactive `isDisabled` automatically) and
+  resumes with its `onRespond(value)`; `ctx.ensure(cleanup)` registers local cleanup; return a
+  reply value or `ctx.decline(error)`.
+
+While an interaction is waiting with idle delivery its controls stay mounted, even when
+`canRespond` dips because of unrelated activity: single-step components receive
+`isDisabled: true` and clicks are ignored; generator steps receive reactive `isDisabled: true`,
+can still advance purely local intermediate steps (such as a roll animation), and hold any
+terminal submission until `canRespond` returns. Generators run their `ctx.ensure` cleanups as
+soon as the interaction leaves that state or the view unmounts (including StrictMode remounts).
+
+A decline on a source without `decline`, a throwing generator, or a rejected reply is reported
+through `<ToolView onError>` (default `console.error`) and the interaction renders the `error`
+fallback.
+
+### Summary phases
+
+`summary` components receive `{ input, phase, … }`. Only `replied` and `declined` reflect what the
+server accepted. For `sending` and `unconfirmed`, the local reply has already passed through
+`effect.response` and `effect.resolve`, so `value` is always the domain value `R`.
+
+| `phase`               | Meaning                                      | Extra fields                           |
+| --------------------- | -------------------------------------------- | -------------------------------------- |
+| `sending`             | Local reply in flight                        | `value`                                |
+| `unconfirmed`         | Local reply delivery uncertain               | `value`, `error?`, `retry?`, `check?`  |
+| `replied`             | Server accepted a reply (schema-transformed) | `value`                                |
+| `declining`           | Local decline in flight                      | `reason`                               |
+| `decline-unconfirmed` | Local decline delivery uncertain             | `reason`, `error?`, `retry?`, `check?` |
+| `declined`            | Server accepted a domain decline             | `reason`                               |
+| `cancelled`           | The interaction was cancelled                | —                                      |
+| `failed`              | The source reports delivery failure          | `error?`                               |
+
+## 4. Run a chat session and render tools
+
+Define `renderTool` as a stable module-level component (never an inline arrow function), because
+`<ToolView>` renders it as a React component (`createElement(renderTool, props)`); an inline
+function would remount nested interactions and reset running generators on every parent render.
 
 ```tsx
-function PendingQuestions() {
-  const { view, status, error, answer, refresh } = useChat();
-  // Render view.questions. Submit with answer(command), then explicitly refresh.
+// share/ShareChat.tsx
+import { ToolView, useChat, type ToolUIRenderProps } from "@sweatpan.tsx/chat";
+import { shareUI } from "./ui.tsx";
+
+const tools = [shareUI];
+
+function ToolCard({ part, copy, children, result }: ToolUIRenderProps) {
+  return (
+    <Card title={copy?.label === false ? undefined : (copy?.label ?? part.name)}>
+      {part.phase === "starting" && <Text>{copy?.working ?? "Working…"}</Text>}
+      {children}
+      {result}
+    </Card>
+  );
+}
+
+export function ShareChat() {
+  const chat = useChat({ endpoint: "/api/chat", tools });
+  const { phase } = chat;
+  return (
+    <>
+      {chat.messages.map((message) => (
+        <Bubble key={message.id} from={message.role}>
+          {message.parts.map((part, index) =>
+            part.type === "tool" ? (
+              <ToolView key={part.id} part={part} tools={tools} renderTool={ToolCard} />
+            ) : (
+              <Markdown key={index}>{part.text}</Markdown>
+            ),
+          )}
+        </Bubble>
+      ))}
+      {chat.error && <Text role="alert">{chat.error}</Text>}
+      {phase.kind === "sending" && <Text role="status">Sending…</Text>}
+      {phase.kind === "unconfirmed" && (
+        <>
+          <Button label="Retry same command" onClick={() => void phase.retry()} />
+          <Button label="Check status" onClick={() => void phase.check()} />
+        </>
+      )}
+      {phase.kind === "unavailable" && (
+        <Button label="Retry connection" onClick={() => void phase.retry()} />
+      )}
+      {phase.kind === "paused" && <Button label="Continue" onClick={() => void phase.resume()} />}
+      <Composer disabled={phase.kind !== "idle"} onSubmit={chat.send} />
+    </>
+  );
 }
 ```
 
-The hook returns observation state and typed, receiver-bound `answer`/`refresh`
-actions. It does not flatten application-specific view fields or invent submission
-commands. The application declaration preserves the view/command/receipt types:
-React cannot infer those types from a distant provider into a universal hook.
-Calling the returned hook without its matching provider throws a descriptive error.
-Nested providers select the nearest client; separate context declarations are isolated.
-Changing a provider's client switches subscriptions and actions.
+`useChat({ endpoint, tools?, decodeEvent? }, environment?)` derives interaction contracts from
+`tools`, connects on mount and disconnects on unmount. Config and `environment`
+(`{ fetch, storage }`) are captured on first render; remount to change them. StrictMode
+reconnects only read state. It returns:
 
-The embedding application creates the client, performs initial observation and closes
-it when its owner ends. Providers do not create, refresh or close clients; mounting
-multiple consumers or React StrictMode does not start work. Unmount only unsubscribes,
-leaving other React or non-React observers and server execution alive. Existing pending
-commands retain their original client when the provider changes.
-
-For explicit composition without context, the package also exports `useChat(client)`
-over the portable `ChatViewSource`. That lower-level hook returns only the snapshot.
-Application components normally import the zero-argument hook from their context module.
-React 19 is the supported peer.
-
-The file and flight acceptance consumers exercise these bindings with SQLite and both
-runtimes. Flight renders messages and questions through independent context subscribers,
-with a plain DOM subscriber on the same client. Its journeys cover StrictMode, nested
-providers, client replacement and externally owned lifetime.
-
-No provider-owned client lifecycle, automatic startup/retry, optimistic acceptance,
-or global plugin registry is included. SSR/hydration and Vue/Svelte/native
-integrations have not been validated. Server rendering needs an application-prepared
-snapshot; the hook does not fetch during render.
-
-## Typed elicitation rendering
-
-`createReactElicitHost(runtime)` binds existing tool plugin declarations and scoped
-responders to a session-local React presentation store. The concrete component's
-`onRespond` parameter determines `render`'s return type:
-
-```tsx
-const host = createReactElicitHost(runtime);
-const plugin = host.definePlugin(chooseFlight).onElicit({
-  *pickSeat(args, ctx) {
-    const value = yield* ctx.render(SeatPicker, args.context);
-    return { ok: true, value };
-  },
-});
-const responder = host.bindPlugin(plugin);
-// Session owner runs responder.operations.respond(selection, interaction).
-// The same plugin.support advertises the elicits this frontend handles.
+```ts
+interface ChatSession {
+  phase: ChatPhase; // loading | idle | sending | running | waiting | unavailable | unconfirmed | paused
+  messages: Messages;
+  error?: string;
+  send(prompt: string): Promise<void>;
+  refresh(): Promise<void>;
+  threads: {
+    current?: string;
+    list: readonly { id: string; title: string }[];
+    create(): Promise<void>;
+    select(id: string): Promise<void>;
+  };
+}
 ```
 
-`SeatPicker` declares `onRespond: (seat: "2A" | "2B") => void`; the host supplies
-that callback, and `value` infers as `"2A" | "2B"`. Props and the declared elicit's
-reply remain checked. Existing `defineElicitPlugins<ReactElicitCapabilities<Y>>()`
-can also declare plugins separately from a host; `bindPlugin` supplies a session's
-capabilities through `createElicitResponder`, including its existing scoped middleware.
+A healthy in-flight command is `sending`; `unconfirmed` (with `retry` and `check`) appears only
+when a retained command is not being delivered, after a lost confirmation or a page reload.
+Retained commands are never retried automatically.
 
-```tsx
-<ElicitViews host={host} execution={executionId} />
-```
+### `<ToolView>`
 
-The optional filter selects one execution; omitting it displays all active slots.
-`ElicitRenderSource` is the subscription contract for custom presentation. Snapshot
-references are stable between updates. Listeners must not throw; consumers must not
-mutate snapshots. React nodes are frontend-local and never serialized into history.
-`ElicitViews` is a live client surface; SSR/hydration is not supported for it.
+`<ToolView part tools nested? renderTool? fallback? onError? />` renders one `ToolPart` anywhere —
+inside a transcript or a standalone widget — with no provider. It indexes `tools` by durable
+program and by model-facing name, so a pre-admission `phase === "starting"` part already receives
+its tool's `copy`. Nested child tools and interactions render recursively in order.
 
-The calling operation owns each render's lifetime. The first response settles it;
-completion or cancellation removes the slot and makes stale callbacks inert. Multiple
-views and StrictMode only subscribe: unmount does not cancel the handler. A duplicate
-active render for the same execution/request/resolution rejects without removing the
-original. This does not deduplicate handler work before `render`.
+- A tool-level `render` frames its part; otherwise `renderTool`; otherwise children and result
+  render unframed. Both receive `{ part, nested, copy, children, result, value }`. `result` is
+  `null` unless the part completed and its tool registered `result`; `value` is the validated
+  completed result.
+- `fallback(info)` replaces the default `<p role="status">` / `<p role="alert">` output for
+  `unregistered-tool`, `unregistered-interaction`, `error` and `invalid-result`. Interactions of a
+  retired tool in persisted history render the fallback; the rest of the thread renders normally.
+- Mounting or unmounting a `ToolView` never replies to, starts or cancels a durable tool; it only
+  ends local generator scopes.
 
-The host does not start handlers, dispatch snapshots, submit answers, retry delivery,
-or establish durable acceptance. The flight frontend continues to own those policies.
-Selecting a response completes local UI work; only the server's accepted receipt
-establishes the answer. Accepted-history presentation comes from the conversation
-view, not retained live React nodes. Completed-component replay, progressive Markdown,
-and a general nested render pipeline remain separate work.
+Any `ToolInteractionView` source works: convert a standalone snapshot into a `ToolPart` and
+render `<ToolView part={part} tools={tools} />`.
 
-## Register a tool UI and choose its placement
+## Internal subpath (`@sweatpan.tsx/chat/internal`)
 
-```tsx
-const cardUI = defineToolUI(pickCard, {
-  chooseCard: ({ input, respond, disabled, outcome }) => (
-    <CardChoices
-      cards={input.cards}
-      disabled={disabled}
-      selected={outcome?.ok ? outcome.value : undefined}
-      onChoose={respond}
-    />
-  ),
-});
+Low-level participant bindings, kept off the documented surface:
 
-// The application supplies a transport-independent presentation source.
-<ToolUIProvider source={presentation} plugins={[cardUI]}>
-  <ToolOutlet />
-</ToolUIProvider>;
-```
+- `createChatContext<V, Command, Receipt>()` returns a `{ ChatProvider, useChat }` pair bound to
+  an externally owned `ChatClient` from `@sweatpan.ts/chat-client/view`. This `useChat` is a
+  zero-argument observer, unrelated to the root `useChat` HTTP session hook.
+- `createReactElicitHost(runtime)` and `<ElicitViews host execution? />` render runtime-hosted
+  elicitation handlers (`ctx.render(Component, props)`) into a session-local presentation store.
 
-The declaration infers each component's input and response from the authored tool.
-`submitted` contains the original response input; `outcome` contains the accepted,
-schema-transformed result. Renderers must not transform accepted results again.
-`state` reports the last observed question state: pending, answered, cancelled or failed.
-`delivery` independently reports local answer delivery: idle, sending or unconfirmed.
-`disabled` comes from the source's `canRespond` policy, not from either state alone.
-For example, a pending question can be disabled while another command is unresolved;
-an accepted answer can be observed while its local delivery is still finishing.
-Idle delivery does not prove acceptance. These are rendering facts, not a prescribed
-transition sequence or authority to answer. A domain decline is
-an error Outcome, not workflow cancellation.
-
-A conversation adapter supplies the same `ToolPresentationSource`: a stable snapshot
-and subscription over its validated question history and receiver-bound commands.
-The source supplies schema-decoded context, accepted Outcomes, and invocation/question
-identities. It owns delivery policy; renderer registration does not validate an
-arbitrary source or confer answer authority. The flight-chat acceptance consumer
-adapts its existing conversation vocabulary and renders each question with
-`<ToolOutlet question={part.id} />` inside the message tree. Surrounding text, nested
-sampling, tool progress and results remain in that tree.
-
-For an external surface, select `placement={(question) => question.state === "pending"
-? "sidebar" : "inline"}` on the provider and render `<ToolOutlet placement="sidebar" />`
-in the sidebar. Keep one matching outlet per destination/selector; registration does
-not enforce exclusive ownership between duplicate outlets. Placement only selects
-where a question appears. Moving/unmounting an outlet never answers, starts, cancels
-or closes its source. The owner still chooses when to connect, refresh and retry.
-
-Applications reconstruct answered components from their accepted history. Connection,
-command retention and retries belong to their client/transport assembly; this package
-exports no standalone-tool lifecycle hook. `createReactElicitHost` remains available
-for generator handlers that need multiple renders or other scoped work. Those live
-render slots and durable question presentation have different lifetimes; neither runs
-the other's handlers.
-
-Sources omit `decline` when domain failure answers are unsupported. A renderer can
-conditionally offer it with `decline && ...`; its argument still has the authored
-failure type. An accepted decline is `state: "answered"` with `outcome.ok === false`,
-not cancellation or delivery failure. Calls revalidate current session availability;
-stale callbacks are inert. Awaiting `respond` or `decline` does not establish acceptance:
-render accepted results from `outcome`, and uncertainty from `delivery`/`error`.
-Unknown programs and effects render a status fallback without hiding other questions.
-An outlet renders nothing when placement selects another destination; the application
-must provide that destination's outlet.
+These are used by acceptance consumers that own their own clients and runtimes. Threaded HTTP
+chat should use the root surface above.

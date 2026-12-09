@@ -5,49 +5,69 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { createCardChatHandlers } from "../../../../../apps/yo-chat-v2/src/server/card-chat-handlers.ts";
-import { chatView, type ChatCommand } from "../../../../../apps/yo-chat-v2/src/chat/contract.ts";
+import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
+import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
+import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";
+import { toAgUiEvents } from "@sweatpan.ts/protocol-ag-ui";
+import { singleSampleStream, type ChatCommand } from "@sweatpan.ts/chat";
+import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
 forEachRuntime((runtime) => {
   it(`${runtime.name}: AG-UI interrupts reconstruct all pending questions and disappear after durable answers`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "ag-ui-interactions-"));
-    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const connections: DatabaseSync[] = [];
+    onTestFinished(() => {
+      for (const db of connections) {
+        expect(() => db.prepare("SELECT 1")).toThrow();
+      }
+      rmSync(directory, { recursive: true, force: true });
+    });
     let samples = 0;
-    const handlers = createCardChatHandlers(
+    const { handlers } = createAcceptanceChatApp(
       runtime,
-      () => new DatabaseSync(join(directory, "chat.sqlite")),
+      { ...cardChatConfig, effects: installCardDeck, projectEvents: toAgUiEvents },
+      () => {
+        const db = new DatabaseSync(join(directory, "chat.sqlite"));
+        connections.push(db);
+        return db;
+      },
       async () => ({
-        *sample(request) {
-          samples++;
-          return {
-            ok: true,
-            value: {
-              model: { id: "scripted", api: "scripted", provider: "scripted" },
-              response: {
-                message: {
-                  role: "assistant",
-                  content: request.history.some((entry) => entry.role === "tool")
-                    ? [{ type: "text", text: "Both selections accepted" }]
-                    : ["first", "second"].map((id) => ({
-                        type: "tool-call" as const,
-                        toolCall: {
-                          id,
-                          name: "pick_card",
-                          input: { count: 1 },
-                          thoughtSignature: null,
-                        },
-                      })),
+        stream: (request) =>
+          singleSampleStream(function* () {
+            samples++;
+            return {
+              ok: true as const,
+              value: {
+                model: { id: "scripted", api: "scripted", provider: "scripted" },
+                response: {
+                  message: {
+                    role: "assistant" as const,
+                    content: request.history.some((entry) => entry.role === "tool")
+                      ? [{ type: "text" as const, text: "Both selections accepted" }]
+                      : [
+                          { type: "text" as const, text: "Pick one from each hand." },
+                          ...["first", "second"].map((id) => ({
+                            type: "tool-call" as const,
+                            toolCall: {
+                              id,
+                              name: "pick_card",
+                              input: { count: 1 },
+                              thoughtSignature: null,
+                            },
+                          })),
+                        ],
+                  },
+                  source: null,
+                  usage: null,
+                  stopReason: null,
+                  responseId: null,
+                  errorMessage: null,
                 },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
               },
-            },
-          };
-        },
+            };
+          }),
       }),
     );
     async function read(command?: ChatCommand) {
@@ -64,10 +84,10 @@ forEachRuntime((runtime) => {
         params: { thread: "interrupts" },
       };
       const response = await (command ? handlers.POST(context) : handlers.GET(context));
-      const events = (await response.text())
-        .split("\n\n")
-        .filter((frame) => frame.startsWith("data: "))
-        .map((frame) => EventSchemas.parse(JSON.parse(frame.slice(6))));
+      const events: ReturnType<typeof EventSchemas.parse>[] = [];
+      await readDurableStreamResponse(response, (item) => {
+        events.push(EventSchemas.parse(item));
+      });
       return {
         terminal: events.at(-1),
         view: chatView.parse(events.find((event) => event.type === EventType.CUSTOM)?.value),
@@ -79,9 +99,26 @@ forEachRuntime((runtime) => {
       prompt: "Pick two cards",
       after: null,
     });
-    const questions = initial.view.turns.flatMap((turn) =>
-      turn.parts.flatMap((part) => (part.type === "tool" ? part.questions : [])),
-    );
+    const questions = initial.view.turns.flatMap((turn) => [
+      ...iterateChatPartQuestions(turn.messages[0].parts),
+    ]);
+    const [message] = initial.view.turns[0].messages;
+    expect(initial.view.turns[0].messages).toHaveLength(1);
+    expect(message.parts).toMatchObject([
+      { type: "text", text: "Pick one from each hand." },
+      {
+        type: "tool",
+        invocation: { kind: "model", callId: "first" },
+        state: "running",
+        parts: [{ type: "interaction", question: { state: "open" } }],
+      },
+      {
+        type: "tool",
+        invocation: { kind: "model", callId: "second" },
+        state: "running",
+        parts: [{ type: "interaction", question: { state: "open" } }],
+      },
+    ]);
     expect(questions).toHaveLength(2);
     const expected = questions.map((question) => ({
       id: question.id,
@@ -96,19 +133,44 @@ forEachRuntime((runtime) => {
       outcome: { type: "interrupt", interrupts: expected },
     });
     expect(samples).toBe(1);
-    for (const [index, question] of questions.entries()) {
+    for (const [index, question] of [...questions].reverse().entries()) {
+      if (question.state !== "open") {
+        throw new Error("Expected open question");
+      }
       const input = question.input as { cards: unknown[] };
       const answered = await read({
         type: "answer",
         root: question.root,
         execution: question.execution,
-        grant: question.grant!,
+        grant: question.grant,
         value: input.cards[0],
       });
       if (index === 0) {
         expect(answered.terminal).toMatchObject({
-          outcome: { type: "interrupt", interrupts: [expected[1]] },
+          outcome: { type: "interrupt", interrupts: [expected[0]] },
         });
+        const restored = await read();
+        expect(restored.view).toEqual(answered.view);
+        expect(restored.view.turns[0].messages).toMatchObject([
+          {
+            id: message.id,
+            parts: [
+              { type: "text", text: "Pick one from each hand." },
+              {
+                type: "tool",
+                invocation: { kind: "model", callId: "first" },
+                parts: [{ type: "interaction", question: { id: questions[0].id, state: "open" } }],
+              },
+              {
+                type: "tool",
+                invocation: { kind: "model", callId: "second" },
+                parts: [
+                  { type: "interaction", question: { id: questions[1].id, state: "answered" } },
+                ],
+              },
+            ],
+          },
+        ]);
         const terminal = answered.terminal;
         if (terminal?.type === EventType.RUN_FINISHED && terminal.outcome?.type === "interrupt") {
           expect(terminal.outcome.interrupts).toHaveLength(1);

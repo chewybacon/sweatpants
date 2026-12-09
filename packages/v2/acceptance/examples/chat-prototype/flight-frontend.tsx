@@ -2,7 +2,7 @@ import type { Runtime, RuntimeExecution } from "@sweatpan.ts/runtime";
 import type { Outcome } from "@standard-durability/core";
 import type { z } from "zod";
 import { chooseFlight, flightId, seatId, type flightOption } from "./flight.ts";
-import { createReactElicitHost } from "@sweatpan.tsx/chat";
+import { createReactElicitHost } from "@sweatpan.tsx/chat/internal";
 import { SeatPicker } from "./react-elicit.tsx";
 import type { BrowserChat } from "./transport.ts";
 import { supportSchema } from "./elicit-support.ts";
@@ -84,7 +84,7 @@ export function createFlightFrontend<Y>(runtime: Runtime<Y>, client: BrowserChat
     entry.phase = "sending";
     publish();
     try {
-      await client.answer(entry.command);
+      await client.respond(entry.command);
       entry.phase = "answered";
     } catch {
       entry.phase = "error";

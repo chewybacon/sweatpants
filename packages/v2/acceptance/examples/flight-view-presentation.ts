@@ -28,8 +28,8 @@ export function flightPartLabel(part: FlightPart): string {
   if (part.type === "message") {
     return part.role;
   }
-  if (part.type === "question") {
-    if (part.state === "answered") {
+  if (part.type === "interaction") {
+    if (part.state === "replied") {
       switch (part.kind) {
         case "flight":
           return `flight: answered (${part.response.flight})`;
@@ -39,7 +39,7 @@ export function flightPartLabel(part: FlightPart): string {
           return part.response.confirm ? "save: answered (confirmed)" : "save: answered";
       }
     }
-    return `${part.kind}: ${part.state}`;
+    return `${part.kind}: ${part.state === "waiting" ? "pending" : part.state}`;
   }
   if (part.output && "itinerary" in part.output) {
     return `Saved itinerary: ${part.output.itinerary.id}`;

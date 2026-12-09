@@ -46,6 +46,12 @@ export interface ProgramInvocation<Input = unknown> {
   readonly input: Input;
 }
 
+/** Placement for trusted, versioned program invocations. The caller binds the result and
+ * request types from the matching local declaration. Acquisition does not advance the body. */
+export interface GuestPlacement<Y> {
+  acquire<R, Q>(invocation: ProgramInvocation): Operation<Guest<R, Q, Y, unknown, string>, Y>;
+}
+
 /** Acquire a fresh guest and its physical resources without advancing the authored body. */
 export type GuestWork<Result, Request, Y, Value = unknown, Error = unknown> = Work<
   Guest<Result, Request, Y, Value, Error>,

@@ -138,7 +138,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       await expect(start(() => app.read(cursor))).rejects.toThrow();
     }
     await expect(start(() => app.read(undefined, 0))).rejects.toThrow("page limit");
-    await start(() => app.journal.interactions.answer(grant, { ok: true, value: "yes" }));
+    await start(() => app.journal.interactions.respond(grant, { ok: true, value: "yes" }));
     const answered = await start(() => app.read(page.after, 1));
     expect(answered.entries).toHaveLength(1);
     expect(answered.state.status === "running" && answered.state.interaction).toBeUndefined();
@@ -228,7 +228,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await read.result;
     expect(acquisitions).toBe(acquired);
     const late = runtime.start(() =>
-      reopened.interactions.answer(grant, { ok: true, value: "late" }),
+      reopened.interactions.respond(grant, { ok: true, value: "late" }),
     );
     onTestFinished(() => late.cancel());
     await expect(late.result).rejects.toThrow();

@@ -8,6 +8,14 @@
   ],
   "type": "module",
   "exports": {
+    "./node": {
+      "development": {
+        "types": "./src/node.ts",
+        "import": "./src/node.ts"
+      },
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
     ".": {
       "development": {
         "types": "./src/index.ts",
@@ -30,6 +38,7 @@
     "@sweatpan.ts/runtime": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "typescript": "catalog:"
   }
 }

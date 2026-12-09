@@ -4,6 +4,8 @@ import type {
   JournalBindingOptions,
   OwnedJournal,
   ActivationIntents,
+  RootAdmissionRequest,
+  RootAdmissionResult,
 } from "@sweatpan.ts/durable";
 import type { Serializer } from "@sweatpan.ts/storage";
 
@@ -38,6 +40,8 @@ export interface SqliteJournalStore<R, Q, V, E, S, Y> {
   readonly id: string;
   /** Root-tree intent committed atomically with journal writes. */
   readonly activations: ActivationIntents<Y>;
+  /** Atomically select or admit a root using already validated input. */
+  resolve(request: RootAdmissionRequest): Operation<RootAdmissionResult, Y>;
   /** Root-only access; rebind child projections through ensureChild. Does not own the connection. */
   open(): OwnedJournal<R, Q, V, E, S, Y>;
 }
@@ -76,4 +80,10 @@ export interface SqliteHistoryReader {
    * transaction isolation and connection lifetime. No schema setup or writes occur.
    */
   read(options: { readonly after?: number; readonly limit: number }): readonly SqliteHistoryEntry[];
+}
+
+/** Caller-owned connection and codec for retained conversation turns. */
+export interface SqliteConversationStoreOptions {
+  readonly connection: SqliteConnection;
+  readonly serializer: Serializer;
 }

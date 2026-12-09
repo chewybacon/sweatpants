@@ -4,7 +4,7 @@ import { viewSchema } from "../../examples/chat-prototype/contracts.ts";
 import { chooseFlight } from "../../examples/chat-prototype/flight.ts";
 import { completedSampling } from "../../examples/yo-chat-sampling.ts";
 import { createSqliteDatabaseRig } from "@sweatpan.ts/testing";
-import type { ChatSampling } from "@sweatpan.ts/chat";
+import { singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -30,67 +30,68 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 ? "while true do end"
                 : 'error("authored failure")';
       const sampling: ChatSampling<Y> = {
-        *sample(request) {
-          samples++;
-          expect(request.tools.map((tool) => tool.name)).toEqual(["run_lua"]);
-          if (scenario === "unsupported") {
-            expect(request.tools[0]!.description).not.toContain('"name":"choose_flight"');
-          }
-          if (samples === 2) {
-            const result = request.history.find((message) => message.role === "tool");
-            const value = JSON.parse(String(result?.content));
-            if (scenario === "pairs") {
-              expect(value.status).toBe("completed");
-              const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-              expect(value.value.split(" ")).toEqual(
-                [...alphabet].flatMap((a) => [...alphabet].map((b) => a + b)),
-              );
-              expect(request.tools[0]!.description).toContain("string.sub");
-            } else {
-              expect(value).toMatchObject({ status: "failed" });
+        stream: (request) =>
+          singleSampleStream(function* () {
+            samples++;
+            expect(request.tools.map((tool) => tool.name)).toEqual(["run_lua"]);
+            if (scenario === "unsupported") {
+              expect(request.tools[0]!.description).not.toContain('"name":"choose_flight"');
             }
-          }
-          return {
-            ok: true,
-            value: {
-              model: {
-                id: "local",
-                name: "Local",
-                provider: "test",
-                api: "scripted",
-                input: ["text"],
-                output: ["text"],
-                contextWindow: 8192,
-                maxOutputTokens: 1024,
-                reasoningLevels: [],
-              },
-              response: {
-                message: {
-                  role: "assistant",
-                  content:
-                    samples === 1
-                      ? [
-                          {
-                            type: "tool-call",
-                            toolCall: {
-                              id: "code",
-                              name: "run_lua",
-                              input: { source },
-                              thoughtSignature: null,
-                            },
-                          },
-                        ]
-                      : [{ type: "text", text: "The program failed; no flight was selected." }],
+            if (samples === 2) {
+              const result = request.history.find((message) => message.role === "tool");
+              const value = JSON.parse(String(result?.content));
+              if (scenario === "pairs") {
+                expect(value.status).toBe("completed");
+                const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+                expect(value.value.split(" ")).toEqual(
+                  [...alphabet].flatMap((a) => [...alphabet].map((b) => a + b)),
+                );
+                expect(request.tools[0]!.description).toContain("string.sub");
+              } else {
+                expect(value).toMatchObject({ status: "failed" });
+              }
+            }
+            return {
+              ok: true as const,
+              value: {
+                model: {
+                  id: "local",
+                  name: "Local",
+                  provider: "test",
+                  api: "scripted",
+                  input: ["text"],
+                  output: ["text"],
+                  contextWindow: 8192,
+                  maxOutputTokens: 1024,
+                  reasoningLevels: [],
                 },
-                source: null,
-                usage: null,
-                stopReason: null,
-                responseId: null,
-                errorMessage: null,
+                response: {
+                  message: {
+                    role: "assistant",
+                    content:
+                      samples === 1
+                        ? [
+                            {
+                              type: "tool-call",
+                              toolCall: {
+                                id: "code",
+                                name: "run_lua",
+                                input: { source },
+                                thoughtSignature: null,
+                              },
+                            },
+                          ]
+                        : [{ type: "text", text: "The program failed; no flight was selected." }],
+                  },
+                  source: null,
+                  usage: null,
+                  stopReason: null,
+                  responseId: null,
+                  errorMessage: null,
+                },
               },
-            },
-          };
-        },
+            };
+          }),
       };
       let app = createApplication(runtime, database.database, {
         sampling: completedSampling(runtime, sampling),

@@ -258,8 +258,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             });
             if (command && "answer" in command) {
               const request = yield* journal.interactions.request(command.answer);
-              const outcome = yield* grant.respond(request, { ok: true, value: command.value });
-              yield* host.operations.answer(command.answer, { ok: true, value: outcome });
+              const outcome = yield* grant.validateOutcome(request, {
+                ok: true,
+                value: command.value,
+              });
+              yield* host.operations.respond(command.answer, { ok: true, value: outcome });
             } else if (command) {
               yield* host.operations.cancel(command.cancel, "stop");
             }
@@ -547,7 +550,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await runtime.start(() =>
       store
         .open()
-        .interactions.answer(approvalGrant, { ok: true, value: { ok: true, value: "yes" } }),
+        .interactions.respond(approvalGrant, { ok: true, value: { ok: true, value: "yes" } }),
     ).result;
     store.reopen();
     const accepted = await runtime.start(() => assembly().read()).result;

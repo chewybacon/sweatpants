@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { flight, seatMap } from "../flights/contracts.ts";
+import type { flight, seatMap } from "../tools/book-flight.ts";
 type Flight = z.infer<typeof flight>;
 type SeatMap = z.infer<typeof seatMap>;
 

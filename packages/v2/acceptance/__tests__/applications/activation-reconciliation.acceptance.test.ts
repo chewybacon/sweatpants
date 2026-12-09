@@ -126,7 +126,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const raced = await start(function* () {
         yield* app.intents.around({
           *acknowledge(args, next) {
-            yield* ingress.interactions.answer(grant, { ok: true, value: "yes" });
+            yield* ingress.interactions.respond(grant, { ok: true, value: "yes" });
             return yield* next(...args);
           },
         });
@@ -436,7 +436,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       yieldChild = false;
       await start(app.operations.reconcile);
       expect(await start(app.intents.operations.read)).toBeUndefined();
-      await start(() => child!.interactions.answer(grant!, { ok: true, value: "leaf answer" }));
+      await start(() => child!.interactions.respond(grant!, { ok: true, value: "leaf answer" }));
       const answered = (await start(app.intents.operations.read))!;
       expect(answered.execution).toBe(store.id);
       failProjection = true;

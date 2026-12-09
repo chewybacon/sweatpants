@@ -9,9 +9,8 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { expect, it, onTestFinished } from "vitest";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
-import { defineAgent } from "@sweatpan.ts/agent";
-import { prepareChatInference, type ChatSampling } from "@sweatpan.ts/chat";
-import { defineChatProgram } from "@sweatpan.ts/chat-host";
+import { defineAgent, defineChatProgram } from "@sweatpan.ts/agent/internal";
+import { prepareChatInference, singleSampleStream, type ChatSampling } from "@sweatpan.ts/chat";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import { installHostingMiddleware } from "@sweatpan.ts/hosting";
 import { createPiAiProvider, describePiAiModel } from "@sweatpan.ts/providers-pi-ai";
@@ -116,20 +115,21 @@ async function serve<Y>(runtime: Runtime<Y>, replies: (Call | null)[]) {
       streamSimple({ ...selected, api: "openai-completions" }, context, options),
   });
   const sampling: ChatSampling<Y> = {
-    *sample(request) {
-      const inference = prepareChatInference({
-        model: info,
-        history: request.history,
-        tools: request.tools,
-      });
-      const stream = yield* provider.stream(inference.request);
-      while (true) {
-        const item = yield* stream.next();
-        if (item.done) {
-          return { ok: true, value: { model: info, response: item.value } };
+    stream: (request) =>
+      singleSampleStream(function* () {
+        const inference = prepareChatInference({
+          model: info,
+          history: request.history,
+          tools: request.tools,
+        });
+        const stream = yield* provider.stream(inference.request);
+        while (true) {
+          const item = yield* stream.next();
+          if (item.done) {
+            return { ok: true as const, value: { model: info, response: item.value } };
+          }
         }
-      }
-    },
+      }),
   };
   return { sampling, bodies };
 }
@@ -266,11 +266,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await expect(runtime.start(() => revoked.run()).result).rejects.toThrow(/not granted/);
     await expect(
       runtime.start(() =>
-        chat.answer({ ...target, execution: journal.id }, { ok: true, value: "approved" }),
+        chat.respond({ ...target, execution: journal.id }, { ok: true, value: "approved" }),
       ).result,
     ).rejects.toThrow();
     await expect(
-      runtime.start(() => chat.answer(target, { ok: true, value: false })).result,
+      runtime.start(() => chat.respond(target, { ok: true, value: false })).result,
     ).rejects.toThrow();
     // The same program and elicit in another root do not identify this wait.
     const otherJournal = store().open();
@@ -295,22 +295,22 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       return item.value;
     }).result;
     await expect(
-      runtime.start(() => chat.answer(second, { ok: true, value: "approved" })).result,
+      runtime.start(() => chat.respond(second, { ok: true, value: "approved" })).result,
     ).rejects.toThrow();
     await expect(
       runtime.start(() =>
-        chat.answer({ ...target, grant: second.grant }, { ok: true, value: "approved" }),
+        chat.respond({ ...target, grant: second.grant }, { ok: true, value: "approved" }),
       ).result,
     ).rejects.toThrow();
-    await runtime.start(() => chat.answer(target, { ok: true, value: "declined" })).result;
+    await runtime.start(() => chat.respond(target, { ok: true, value: "declined" })).result;
     expect(received).toEqual([]);
     expect(await runtime.start(() => chat.run()).result).toMatchObject({ state: "completed" });
     expect(predictions).toEqual(["OAK"]);
     expect(received).toEqual([{ ok: true, value: "declined" }]);
     await expect(
-      runtime.start(() => chat.answer(target, { ok: true, value: "approved" })).result,
+      runtime.start(() => chat.respond(target, { ok: true, value: "approved" })).result,
     ).rejects.toThrow();
-    await runtime.start(() => other.answer(second, { ok: true, value: "approved" })).result;
+    await runtime.start(() => other.respond(second, { ok: true, value: "approved" })).result;
     expect(await runtime.start(() => other.run()).result).toMatchObject({ state: "completed" });
     expect(received.at(-1)).toEqual({ ok: true, value: "approved" });
     expect(peer.bodies[1]).toMatchObject({

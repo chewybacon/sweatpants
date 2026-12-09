@@ -11,7 +11,6 @@ import type {
   Activation,
   RootCancellation,
   AttemptControl,
-  AlarmIntent,
   AttemptGrant,
   RetrySafety,
   Attempts,
@@ -40,13 +39,12 @@ export type ActivationDecision =
       readonly reason: string;
     };
 
-/** Why a nonterminal child tree stopped. Unknown includes legacy boolean callbacks. */
+/** Why a nonterminal child tree stopped. */
 export type ChildBlockingReason = "waiting" | "occupied" | "invalidated" | "unknown";
 
-/** Terminal settlement (true), legacy unknown blocking (false), or an explicit disposition.
- * Use childHostingResult and joinChildHostingResults rather than truthiness checks. */
+/** Reactivate the parent, propagate a yield, or report why its child blocked. */
 export type ChildHostingResult =
-  | boolean
+  | { readonly state: "reactivate" }
   | ActivationYield
   | {
       readonly state: "blocked";
@@ -99,12 +97,12 @@ export interface HostingMethods<R, Q, V, E, Y> {
   /** Choose local participant registration or attempted handler execution; defaults to execute. */
   deliveryMode(request: Q): Operation<"execute" | "wait", Y>;
   /**
-   * Record a participant answer without advancing computation. Effect-answer middleware
+   * Record a participant reply without advancing computation. Effect-reply middleware
    * accepts a raw authored Outcome and validates it against the grant's stored request;
    * the generic driver accepts prepared transport Outcomes. Call run to recover afterward.
    */
-  answer(grant: ResolutionGrant, outcome: Outcome<V, E>): Operation<Acceptance<Q, V, E>, Y>;
-  /** Fence a pending reply, or observe the answer that already won. Does not unwind the workflow. */
+  respond(grant: ResolutionGrant, outcome: Outcome<V, E>): Operation<Acceptance<Q, V, E>, Y>;
+  /** Fence a pending reply, or observe the outcome that already won. Does not unwind the workflow. */
   invalidate(grant: ResolutionGrant, reason: string): Operation<Invalidation<Q, V, E>, Y>;
   /** Revoke an executing attempt, or observe its accepted result. Does not unwind the workflow. */
   invalidateAttempt(grant: AttemptGrant, reason: string): Operation<Invalidation<Q, V, E>, Y>;
@@ -114,14 +112,14 @@ export interface HostingMethods<R, Q, V, E, Y> {
   retrySafety(request: Q): Operation<RetrySafety, Y>;
 }
 
-/** Raw participant-answer view, usable in the scope where effect-answer middleware is installed. */
-export interface EffectAnswers<E, Y> {
+/** Raw participant-reply view, usable in the scope where effect-reply middleware is installed. */
+export interface EffectReplies<E, Y> {
   /**
    * Submit an authored Outcome, including structured failures. Success is normalized
    * by the selected effect schema; the journal retains its transport error type E.
    * Use only within the installation scope (or its descendants).
    */
-  answer(
+  respond(
     grant: ResolutionGrant,
     outcome: Outcome<unknown, unknown>,
   ): Operation<Acceptance<CapabilityRequest, unknown, E>, Y>;
@@ -147,42 +145,6 @@ export interface HostingOptions<R, Q, V, E, S, Y> {
   /** Required when deliveryMode selects wait; must share this journal's execution. */
   readonly interactions?: Interactions<Q, V, E, Y>;
   readonly handle: Handler<Q, Y, Outcome<V, E>>;
-}
-
-/**
- * Proposed platform alarm adapter, bound to one execution. No implementation yet.
- * Hosting reconciles this delivery mechanism against durable AlarmIntent records;
- * the scheduler does not decide whether a scope has expired or may be unwound.
- * Methods can be composed with existing OperationMiddleware and scoped APIs.
- */
-export interface AlarmScheduler<Y> {
-  /**
-   * Install a wakeup from committed intent. Repeating the same ID/time is idempotent;
-   * reusing an ID with a different time must reject. Scheduling an overdue intent
-   * requests prompt delivery. Installation must survive disposal of this host.
-   * Duplicate or delayed deliveries are allowed; no callback or live scope is retained.
-   */
-  schedule(intent: AlarmIntent): Operation<void, Y>;
-  /**
-   * Idempotently remove this ID's platform wakeup. First retire its durable intent.
-   * Delivery may already be in flight, and a stale installation may race removal;
-   * the receiver must consult durable state rather than trusting physical removal.
-   */
-  cancel(id: string): Operation<void, Y>;
-}
-
-/**
- * Proposed ingress for platform wakeups, bound to the same execution. No implementation yet.
- * Remote adapters authenticate/route delivery; an alarm ID is not cancellation authority.
- */
-export interface AlarmReceiver<Y> {
-  /**
-   * Re-read durable intent, scope state and authoritative time before acting.
-   * Ignore retired/duplicate deliveries. Acknowledge only after recording the
-   * applicable durable transition (or ensuring another wakeup for an early delivery).
-   * Expiry requests scope cancellation; it does not directly unwind a live Guest.
-   */
-  deliver(id: string): Operation<void, Y>;
 }
 
 /** Optional execution-bound notifications. Loss/delay never grants permission to commit. */
@@ -211,11 +173,11 @@ export type EffectGrant<D extends Record<string, EffectDefinition>, Y> = {
   };
   /**
    * Validate/transform an already received authored Outcome using the granted request's
-   * response schema, without executing a handler or parsing request context again.
-   * Failures bypass the success schema. Dynamic ingress accepts unknown payloads;
-   * the selected definition restores the response contract at runtime.
+   * response schema and optional accept predicate, without executing a handler.
+   * Failures bypass the success schema and accept predicate. Dynamic ingress accepts
+   * unknown payloads; the selected definition restores the response contract at runtime.
    */
-  respond(
+  validateOutcome(
     request: CapabilityRequest,
     outcome: Outcome<unknown, unknown>,
   ): Operation<Outcome<unknown, unknown>, Y>;
@@ -235,6 +197,12 @@ export interface EffectCapabilities<Y> {
   install<C, R, I, O, E>(
     definition: EffectDefinition<C, R, I, O, E>,
     handler: (context: NoInfer<C>) => Operation<Outcome<NoInfer<O>, NoInfer<E>>, Y>,
+  ): Operation<void, Y>;
+  /** Install a synchronous value-returning handler that wraps its return value as
+   * `{ ok: true, value }`. Exceptions remain delivery errors; use `install` for Operations or domain failures. */
+  provide<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E>,
+    handler: (context: NoInfer<C>) => NoInfer<O>,
   ): Operation<void, Y>;
   /** Access scoped handler middleware over normalized context and raw success values. */
   api<C, R, I, O, E>(

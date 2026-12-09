@@ -41,7 +41,10 @@
   },
   "dependencies": {
     "@standard-durability/core": "workspace:*",
+    "@sweatpan.ts/chat": "workspace:*",
+    "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/durable": "workspace:*",
+    "@sweatpan.ts/runtime": "workspace:*",
     "@sweatpan.ts/storage": "workspace:*"
   },
   "devDependencies": {

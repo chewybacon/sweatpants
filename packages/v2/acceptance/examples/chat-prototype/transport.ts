@@ -1,4 +1,4 @@
-import { createChatClient } from "@sweatpan.ts/chat-client";
+import { createChatClient } from "@sweatpan.ts/chat-client/view";
 import {
   viewSchema,
   answerReceiptSchema,
@@ -20,7 +20,7 @@ export function createBrowserChat(send: typeof fetch = fetch) {
         }
         return viewSchema.parse(await response.json());
       },
-      async answer(command: Answer) {
+      async respond(command: Answer) {
         const response = await send("/api/conversation/answers", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

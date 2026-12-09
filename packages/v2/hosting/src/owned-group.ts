@@ -97,7 +97,7 @@ export function createOwnedGroup<C, I, Y>(
                 return runtime.composition.scoped(function* () {
                   const state = yield* journal.read();
                   if (state.status !== "running" || state.pending?.id !== pending.id) {
-                    return true; // Parent advanced; ask its host to reactivate.
+                    return { state: "reactivate" } as const; // Parent advanced; ask its host to reactivate.
                   }
                   // Never inherit an ancestor's registry. Every routed group rebuilds
                   // its own parent in this scope, even if a same-slot registry is visible.
@@ -150,7 +150,7 @@ export function createOwnedGroup<C, I, Y>(
                     },
                   );
                   if (!children) {
-                    return true;
+                    return { state: "reactivate" } as const;
                   }
                   const settled = yield* runtime.all(
                     children.map(

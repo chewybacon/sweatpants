@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
-import type { ChatSampling, ChatHistoryMessage, ChatLoopResult } from "@sweatpan.ts/chat";
+import {
+  drainSample,
+  type ChatSampling,
+  type ChatHistoryMessage,
+  type ChatLoopResult,
+} from "@sweatpan.ts/chat";
 import {
   defineChatProgram,
   createChatToolBinding,
   type ChatRecoveryFactory,
-} from "@sweatpan.ts/chat-host";
+} from "@sweatpan.ts/agent/internal";
 import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { defineTool } from "@sweatpan.ts/tools";
@@ -165,11 +170,13 @@ export function createFileConversationTurn<Y>(
         matches: dependencies.matches,
         *configure({ effects }) {
           yield* effects.install(fileReviewSample, function* ({ text }) {
-            const sampled = yield* dependencies.sampling.sample({
-              round: 0,
-              history: [{ role: "user", content: text }],
-              tools: [],
-            });
+            const sampled = yield* drainSample(
+              dependencies.sampling.stream({
+                round: 0,
+                history: [{ role: "user", content: text }],
+                tools: [],
+              }),
+            );
             if (!sampled.ok) {
               return sampled;
             }

@@ -66,13 +66,10 @@ export function createHosting<R, Q, V, E, S, Y>(
               throw new Error("Cannot replace an effect attempt with an owned call");
             }
             const result = yield* child.run();
-            if (typeof result !== "boolean") {
+            if (result.state !== "reactivate") {
               return result.state === "yielded"
                 ? result
                 : { state: "child", childId: child.id, reason: result.reason };
-            }
-            if (!result) {
-              return { state: "child", childId: child.id };
             }
             continue;
           }
@@ -134,11 +131,11 @@ export function createHosting<R, Q, V, E, S, Y>(
     *deliveryMode() {
       return "execute";
     },
-    *answer(grant, outcome) {
+    *respond(grant, outcome) {
       if (!options.interactions) {
         throw new Error("Participant interaction capability is not installed");
       }
-      return yield* options.interactions.answer(grant, outcome);
+      return yield* options.interactions.respond(grant, outcome);
     },
     *invalidate(grant, reason) {
       if (!options.interactions) {

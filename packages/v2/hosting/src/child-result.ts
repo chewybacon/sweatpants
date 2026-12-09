@@ -6,7 +6,7 @@ export function childHostingResult<R, Q>(result: HostedResult<R, Q>): ChildHosti
   switch (result.state) {
     case "completed":
     case "cancelled":
-      return true;
+      return { state: "reactivate" };
     case "yielded":
       return result;
     case "child":
@@ -26,12 +26,10 @@ export function joinChildHostingResults(
 ): ChildHostingResult {
   const reasons = new Set<ChildBlockingReason>();
   for (const result of results) {
-    if (result === true) {
+    if (result.state === "reactivate") {
       continue;
     }
-    if (result === false) {
-      reasons.add("unknown");
-    } else if (result.state === "yielded") {
+    if (result.state === "yielded") {
       return result;
     } else {
       reasons.add(result.reason);
@@ -42,5 +40,5 @@ export function joinChildHostingResults(
       return { state: "blocked", reason };
     }
   }
-  return true;
+  return { state: "reactivate" };
 }

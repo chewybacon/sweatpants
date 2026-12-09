@@ -215,8 +215,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           });
           if (command && "answer" in command) {
             const request = yield* journal.interactions.request(command.answer);
-            const response = yield* grant.respond(request, { ok: true, value: command.value });
-            yield* host.operations.answer(command.answer, { ok: true, value: response });
+            const response = yield* grant.validateOutcome(request, {
+              ok: true,
+              value: command.value,
+            });
+            yield* host.operations.respond(command.answer, { ok: true, value: response });
           } else if (command) {
             yield* host.operations.cancel(command.cancel, "stop");
           }

@@ -9,17 +9,17 @@ import {
   createEffectCapabilities,
   createHosting,
   createJournalPresentation,
-  installEffectAnswers,
+  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
+import { defineTool } from "@sweatpan.ts/tools";
 import {
   createToolAcquisition,
   createToolAdmission,
-  defineTool,
   projectToolContract,
   installElicitHandlers,
   type ElicitHandlers,
-} from "@sweatpan.ts/tools";
+} from "@sweatpan.ts/tools/internal";
 import {
   createResponseStreamRig,
   createSqliteJournalRig,
@@ -240,12 +240,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           connect,
           answer(grant: ResolutionGrant, outcome: Outcome<unknown, unknown>) {
             return start(function* () {
-              const answers = yield* installEffectAnswers(
+              const answers = yield* installEffectReplies(
                 host,
                 effects.grant(tool.elicits),
                 journal.interactions,
               );
-              return yield* answers.answer(grant, outcome);
+              return yield* answers.respond(grant, outcome);
             }).result;
           },
         };

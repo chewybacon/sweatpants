@@ -1,7 +1,12 @@
-import type { ComponentProps } from "react";
+import { Fragment, useState, type ComponentProps } from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
-import { ToolUIProvider, ToolOutlet } from "@sweatpan.tsx/chat";
+import {
+  ToolView,
+  useChat,
+  type HttpChatEnvironment,
+  type ToolUI,
+  type ToolUIRenderProps,
+} from "@sweatpan.tsx/chat";
 import {
   ChatComposer,
   ChatLayout,
@@ -16,24 +21,25 @@ import { Text } from "@astryxdesign/core/Text";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import type { ToolUIPlugin } from "@sweatpan.tsx/chat";
-import type { createDemoClient } from "./client.ts";
 
-export interface ChatDemoPageProps {
-  fetch?: typeof fetch;
-  createClient(send?: typeof fetch): ReturnType<typeof createDemoClient>;
-  plugins: readonly ToolUIPlugin[];
-  title: string;
-  subtitle: string;
-  emptyTitle: string;
-  emptyDescription: string;
-  placeholder: string;
-  waitingLabel: string;
-  toolLabel: string;
-  showToolLabel?: boolean;
-  workingLabel: string;
-  completedLabel: string;
-  suggestions: readonly { label: string; prompt: string }[];
+export interface ChatDemoCopy {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly emptyTitle: string;
+  readonly emptyDescription: string;
+  readonly placeholder?: string;
+  readonly suggestions: readonly { readonly label: string; readonly prompt: string }[];
+}
+
+export interface ChatPageOverrides {
+  readonly fetch?: typeof fetch;
+  readonly environment?: Partial<HttpChatEnvironment>;
+}
+
+export interface ChatDemoPageProps extends ChatPageOverrides {
+  readonly endpoint: string;
+  readonly tools: readonly ToolUI[];
+  readonly copy: ChatDemoCopy;
 }
 
 const styles = stylex.create({
@@ -51,28 +57,54 @@ function ParkedLayout({ children, composer }: ComponentProps<typeof ChatLayout>)
   );
 }
 
-/** Keep the existing site frame; compose the Astryx ai-chat transcript/composer inside it. */
-export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: ChatDemoPageProps) {
-  const [client] = useState(() => createClient(send));
-  const state = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
-  const [draft, setDraft] = useState("");
-  useEffect(() => {
-    void client.connect();
-    return () => client.disconnect();
-  }, [client]);
-  const turns = state.view?.turns ?? [];
-  const waiting = turns.some((turn) =>
-    turn.parts.some(
-      (part) =>
-        part.type === "tool" && part.questions.some((question) => question.state === "open"),
-    ),
+function ToolCard({ part, nested, copy: toolCopy, children, result }: ToolUIRenderProps) {
+  const label =
+    toolCopy?.label === false ? undefined : nested ? part.name : (toolCopy?.label ?? part.name);
+  return (
+    <Card padding={4}>
+      <VStack gap={3}>
+        {label && <Text type="label">{label}</Text>}
+        {part.phase === "starting" && (
+          <Text color="secondary">{toolCopy?.working ?? "Working…"}</Text>
+        )}
+        {children}
+        {part.phase === "awaiting-input" && toolCopy?.waiting && (
+          <Text type="supporting">{toolCopy.waiting}</Text>
+        )}
+        {part.phase === "completed" && result && (
+          <VStack gap={2}>
+            <Text type="supporting" color="secondary">
+              {toolCopy?.completed ?? "Complete"}
+            </Text>
+            {result}
+          </VStack>
+        )}
+      </VStack>
+    </Card>
   );
+}
+
+/** Keep the existing site frame; compose the Astryx ai-chat transcript/composer inside it. */
+export function ChatDemoPage({
+  endpoint,
+  tools,
+  fetch: send,
+  environment,
+  copy,
+}: ChatDemoPageProps) {
+  const chat = useChat({ endpoint, tools }, send ? { ...environment, fetch: send } : environment);
+  const [draft, setDraft] = useState("");
+  const { phase, messages, threads } = chat;
+  const waiting = phase.kind === "waiting";
+  const canSend = phase.kind === "idle";
+  const canSwitch =
+    phase.kind !== "loading" && phase.kind !== "sending" && phase.kind !== "running";
+  const thinking =
+    (phase.kind === "sending" || phase.kind === "running") && messages.at(-1)?.role !== "assistant";
   const Layout = waiting ? ParkedLayout : ChatLayout;
-  const running = turns.at(-1)?.status === "running";
-  const disabled = !state.loaded || state.busy || !!state.pending || running;
   function submit(prompt: string) {
     setDraft("");
-    void client.submit(prompt);
+    void chat.send(prompt);
   }
   return (
     <VStack gap={4} width="100%" maxWidth="calc(var(--spacing-10) * 20)" xstyle={styles.centered}>
@@ -85,148 +117,110 @@ export function ChatDemoPage({ fetch: send, createClient, plugins, ...copy }: Ch
             variant="ghost"
             onClick={() => {
               setDraft("");
-              void client.select();
+              void threads.create();
             }}
-            isDisabled={state.busy || !state.loaded}
+            isDisabled={!canSwitch}
           />
         </HStack>
         <Text color="secondary">{copy.subtitle}</Text>
       </VStack>
-      {state.threads.length > 1 && (
+      {threads.list.length > 1 && (
         <HStack as="nav" aria-label="Conversations" gap={2} wrap="wrap">
-          {state.threads.map((thread) => (
+          {threads.list.map((thread) => (
             <Button
-              key={thread.thread}
+              key={thread.id}
               label={thread.title}
-              variant={thread.thread === state.current ? "primary" : "ghost"}
-              isDisabled={state.busy}
+              variant={thread.id === threads.current ? "primary" : "ghost"}
+              isDisabled={!canSwitch}
               onClick={() => {
                 setDraft("");
-                void client.select(thread.thread);
+                void threads.select(thread.id);
               }}
             />
           ))}
         </HStack>
       )}
-      <ToolUIProvider source={client.presentation} plugins={plugins}>
-        <Layout
-          density="compact"
-          scrollButton={null}
-          composer={
-            <VStack gap={3}>
-              {state.error && <Text role="alert">{state.error}</Text>}
+      <Layout
+        density="compact"
+        scrollButton={null}
+        composer={
+          <VStack gap={3}>
+            {chat.error && <Text role="alert">{chat.error}</Text>}
+            {phase.kind === "unconfirmed" && (
               <HStack gap={2}>
-                {state.pending && (
-                  <Button
-                    label="Retry same command"
-                    isDisabled={state.busy}
-                    onClick={() => void client.retry()}
-                  />
-                )}
-                {running && !waiting && !state.pending && (
-                  <Button
-                    label="Continue conversation"
-                    isDisabled={state.busy}
-                    onClick={() => void client.resume()}
-                  />
-                )}
-                {state.error && (
-                  <Button
-                    label="Check status"
-                    isDisabled={state.busy}
-                    onClick={() => void client.refresh()}
-                  />
-                )}
+                <Button label="Retry same command" onClick={() => void phase.retry()} />
+                <Button label="Check status" onClick={() => void phase.check()} />
               </HStack>
-              {!waiting && (
-                <ChatComposer
-                  value={draft}
-                  onChange={setDraft}
-                  onSubmit={submit}
-                  isDisabled={disabled}
-                  placeholder={copy.placeholder}
+            )}
+            {phase.kind === "unavailable" && (
+              <HStack gap={2}>
+                <Button label="Retry connection" onClick={() => void phase.retry()} />
+              </HStack>
+            )}
+            {phase.kind === "paused" && (
+              <HStack gap={2}>
+                <Button label="Continue" onClick={() => void phase.resume()} />
+              </HStack>
+            )}
+            {!waiting && (
+              <ChatComposer
+                value={draft}
+                onChange={setDraft}
+                onSubmit={submit}
+                isDisabled={!canSend}
+                placeholder={copy.placeholder ?? "Message the assistant…"}
+              />
+            )}
+          </VStack>
+        }
+      >
+        {!messages.length && phase.kind !== "unconfirmed" && phase.kind !== "unavailable" && (
+          <VStack gap={4} paddingBlock={8}>
+            <Heading level={2}>{copy.emptyTitle}</Heading>
+            <Text color="secondary">{copy.emptyDescription}</Text>
+            <HStack gap={2} wrap="wrap">
+              {copy.suggestions.map((suggestion) => (
+                <Button
+                  key={suggestion.label}
+                  label={suggestion.label}
+                  isDisabled={!canSend}
+                  onClick={() => submit(suggestion.prompt)}
                 />
-              )}
-            </VStack>
-          }
-        >
-          {!turns.length && !state.pending && (
-            <VStack gap={4} paddingBlock={8}>
-              <Heading level={2}>{copy.emptyTitle}</Heading>
-              <Text color="secondary">{copy.emptyDescription}</Text>
-              <HStack gap={2} wrap="wrap">
-                {copy.suggestions.map((suggestion) => (
-                  <Button
-                    key={suggestion.label}
-                    label={suggestion.label}
-                    isDisabled={disabled}
-                    onClick={() => submit(suggestion.prompt)}
-                  />
-                ))}
-              </HStack>
-            </VStack>
-          )}
-          <ChatMessageList xstyle={styles.aligned}>
-            {turns.map((turn) => (
-              <Fragment key={turn.execution}>
-                <ChatMessage sender="user">
-                  <ChatMessageBubble>{turn.prompt}</ChatMessageBubble>
-                </ChatMessage>
-                {turn.parts.map((part) => (
-                  <ChatMessage key={part.id} sender="assistant">
-                    <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
-                      {part.type === "text" ? (
-                        <Markdown>{part.text}</Markdown>
+              ))}
+            </HStack>
+          </VStack>
+        )}
+        <ChatMessageList xstyle={styles.aligned}>
+          {messages.map((message) => (
+            <ChatMessage key={message.id} sender={message.role}>
+              <ChatMessageBubble
+                variant={message.role === "assistant" ? "ghost" : undefined}
+                width={message.role === "assistant" ? "100%" : undefined}
+                xstyle={message.role === "assistant" ? styles.tool : undefined}
+              >
+                {message.role === "user"
+                  ? message.parts.map((part, index) => <Fragment key={index}>{part.text}</Fragment>)
+                  : message.parts.map((part, index) =>
+                      part.type === "tool" ? (
+                        <ToolView key={part.id} part={part} tools={tools} renderTool={ToolCard} />
                       ) : (
-                        <Card padding={4}>
-                          <VStack gap={3}>
-                            {copy.showToolLabel !== false && (
-                              <Text type="label">{copy.toolLabel}</Text>
-                            )}
-                            {!part.questions.length && (
-                              <Text color="secondary">{copy.workingLabel}</Text>
-                            )}
-                            {part.questions.map((question) => (
-                              <ToolOutlet key={question.id} question={question.id} />
-                            ))}
-                            {part.questions.some((question) => question.state === "open") && (
-                              <Text type="supporting">{copy.waitingLabel}</Text>
-                            )}
-                            {part.status === "completed" && (
-                              <Text type="supporting" color="secondary">
-                                {copy.completedLabel}
-                                {part.result ? `: ${part.result}` : ""}
-                              </Text>
-                            )}
-                          </VStack>
-                        </Card>
-                      )}
-                    </ChatMessageBubble>
-                  </ChatMessage>
-                ))}
-              </Fragment>
-            ))}
-            {state.pending?.type === "message" && state.view?.latest === state.pending.after && (
-              <ChatMessage sender="user">
-                <ChatMessageBubble>{state.pending.prompt}</ChatMessageBubble>
-              </ChatMessage>
-            )}
-            {state.busy && (
-              <ChatMessage sender="assistant">
-                <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
-                  {state.text ? (
-                    <Markdown>{state.text}</Markdown>
-                  ) : (
-                    <Text color="secondary" role="status">
-                      Thinking…
-                    </Text>
-                  )}
-                </ChatMessageBubble>
-              </ChatMessage>
-            )}
-          </ChatMessageList>
-        </Layout>
-      </ToolUIProvider>
+                        <Markdown key={index}>{part.text}</Markdown>
+                      ),
+                    )}
+              </ChatMessageBubble>
+            </ChatMessage>
+          ))}
+          {thinking && (
+            <ChatMessage key="busy-status" sender="assistant">
+              <ChatMessageBubble variant="ghost" width="100%" xstyle={styles.tool}>
+                <Text color="secondary" role="status">
+                  Thinking…
+                </Text>
+              </ChatMessageBubble>
+            </ChatMessage>
+          )}
+        </ChatMessageList>
+      </Layout>
     </VStack>
   );
 }

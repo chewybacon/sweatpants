@@ -21,7 +21,8 @@ import {
   createHosting,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
-import { createToolAcquisition, defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
+import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -236,6 +237,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               review.body("SRC", {
                 scope,
                 capabilities: parent.capabilities,
+                call: {} as never,
+                ask: {} as never,
                 record: parent.record,
                 *await() {
                   throw new Error("Parent does not await recorded work");
@@ -317,7 +320,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                           return yield* runTool(security, owned);
                         }
                         if (deferPerformance) {
-                          return false;
+                          return { state: "blocked", reason: "unknown" } as const;
                         }
                         return yield* runTool(performance, owned);
                       },
@@ -360,8 +363,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           // Ingress uses the ordinary response normalization without acquiring a Guest.
           const response = yield* effects
             .grant({ approval })
-            .respond({ effect: approval.id, input: "Publish timing?" }, { ok: true, value });
-          return yield* wait.child.journal.interactions.answer(wait.grant, {
+            .validateOutcome(
+              { effect: approval.id, input: "Publish timing?" },
+              { ok: true, value },
+            );
+          return yield* wait.child.journal.interactions.respond(wait.grant, {
             ok: true,
             value: response,
           });

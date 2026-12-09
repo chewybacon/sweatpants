@@ -41,6 +41,8 @@ export function createSqliteJournalRig<R, Q, V, E, S = unknown, Y = never>(
     get activations() {
       return current.store.activations;
     },
+    resolve: (request: Parameters<typeof current.store.resolve>[0]) =>
+      current.store.resolve(request),
     open: () => current.store.open(),
     /** Separate connection to the same authority, for racing an externally controlled write. */
     connect: () => connect().store.open(),

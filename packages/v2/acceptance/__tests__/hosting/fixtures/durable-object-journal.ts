@@ -65,7 +65,7 @@ export class Conversation {
       if (snapshot.interaction?.state !== "waiting") {
         throw new Error("Expected a waiting interaction");
       }
-      yield* journal.interactions.answer(snapshot.interaction.grant, {
+      yield* journal.interactions.respond(snapshot.interaction.grant, {
         ok: true,
         value: url.searchParams.get("value")!,
       });

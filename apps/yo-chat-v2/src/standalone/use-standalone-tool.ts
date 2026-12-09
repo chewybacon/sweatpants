@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ToolContract } from "@sweatpan.ts/tools";
+import type { ToolContract } from "@sweatpan.ts/tools/contract";
 import { createStandaloneClient } from "./client.ts";
 import type { StandaloneClientOptions } from "./contracts.ts";
 
@@ -23,7 +23,7 @@ export function useStandaloneTool<
   }, [client]);
   return {
     ...state,
-    presentation: client.presentation,
+    interactions: client.interactions,
     start: client.start,
     refresh: client.refresh,
     retry: client.retry,

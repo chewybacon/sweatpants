@@ -129,6 +129,13 @@ execution and cleanup, not durable persistence or real process-loss recovery.
 Root `pnpm land` runs this suite under its own coverage identity
 (`test:acceptance:v2`); the legacy coverage baseline remains separate.
 
+## Public vs internal layers
+
+Keep the documented end-user surface small:
+
+- **Product / authoring packages:** `@sweatpan.ts/core`, `@sweatpan.ts/tools` (and `./contract`), `@sweatpan.ts/agent` (and `./node`, `./infrastructure`, `./worker`), `@sweatpan.ts/protocol-mcp`, `@sweatpan.ts/protocol-ag-ui`, `@sweatpan.ts/storage-sqlite/node`, `@sweatpan.tsx/chat`.
+- **Kernel / internal plumbing packages (and `./internal` subpaths):** `@sweatpan.ts/durable`, `@sweatpan.ts/hosting`, `@sweatpan.ts/execution`, `@sweatpan.ts/runtime`, `@sweatpan.ts/chat`, `@sweatpan.ts/chat-client`, `@sweatpan.ts/durable-streams`, `@sweatpan.ts/connection`, `@sweatpan.ts/providers*`, `@sweatpan.ts/codemode*`, and `*/internal` subpaths. These power the product layer and are tested in `acceptance/`, not promoted as user-facing helpers.
+
 ## Package inventory
 
 | Directory                               | Package                                              |
@@ -148,7 +155,6 @@ Root `pnpm land` runs this suite under its own coverage identity
 | `agent`                                 | `@sweatpan.ts/agent`                                 |
 | `chat`                                  | `@sweatpan.ts/chat`                                  |
 | `chat-client`                           | `@sweatpan.ts/chat-client`                           |
-| `chat-host`                             | `@sweatpan.ts/chat-host`                             |
 | `codemode`                              | `@sweatpan.ts/codemode`                              |
 | `codemode-runtime`                      | `@sweatpan.ts/codemode-runtime`                      |
 | `codemode-runtime-lua`                  | `@sweatpan.ts/codemode-runtime-lua`                  |
@@ -163,10 +169,9 @@ Root `pnpm land` runs this suite under its own coverage identity
 | `deployment-cloudflare`                 | `@sweatpan.ts/deployment-cloudflare`                 |
 | `deployment-agentcore`                  | `@sweatpan.ts/deployment-agentcore`                  |
 | `deployment-lambda`                     | `@sweatpan.ts/deployment-lambda`                     |
-| `protocols`                             | `@sweatpan.ts/protocols`                             |
-| `protocols-mcp`                         | `@sweatpan.ts/protocols-mcp`                         |
-| `protocols-http`                        | `@sweatpan.ts/protocols-http`                        |
-| `protocols-ag-ui`                       | `@sweatpan.ts/protocols-ag-ui`                       |
+| `protocol-ag-ui`                        | `@sweatpan.ts/protocol-ag-ui`                        |
+| `durable-streams`                       | `@sweatpan.ts/durable-streams`                       |
+| `protocol-mcp`                          | `@sweatpan.ts/protocol-mcp`                          |
 | `storage`                               | `@sweatpan.ts/storage`                               |
 | `storage-memory`                        | `@sweatpan.ts/storage-memory`                        |
 | `storage-sqlite`                        | `@sweatpan.ts/storage-sqlite`                        |

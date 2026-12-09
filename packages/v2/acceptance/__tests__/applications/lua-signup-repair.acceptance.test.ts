@@ -199,7 +199,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             if (request.kind !== "approve") {
               throw new Error("Not approval");
             }
-            return yield* child.journal.interactions.answer(grant, { ok: true, value: "approved" });
+            return yield* child.journal.interactions.respond(grant, {
+              ok: true,
+              value: "approved",
+            });
           }).result,
         repair: (grant: ResolutionGrant, input: unknown, operator: boolean) =>
           start(function* () {
@@ -219,7 +222,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             }
             // Trusted operator attests to a final outcome, including absence of a live
             // delivery that can still change it. A transient lookup is insufficient.
-            return yield* child.journal.interactions.answer(grant, { ok: true, value: decision });
+            return yield* child.journal.interactions.respond(grant, { ok: true, value: decision });
           }).result,
       };
     }

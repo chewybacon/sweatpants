@@ -1,12 +1,12 @@
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import type { EffectDefinition } from "@sweatpan.ts/core";
-import type { ElicitMetadata, ElicitPlugin, ElicitResponder } from "./contracts.ts";
+import type { ElicitMetadata, ElicitPlugin, ElicitResponder } from "./contracts/participant.ts";
 import type { ResolvedElicitHandler } from "./types.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api } from "@standard-durability/core";
 import type { OwnedJournal } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ToolAdmission } from "./contracts.ts";
+import type { ToolAdmission } from "./contracts/internal.ts";
 import { admitTool } from "./admission.ts";
 
 /** Scoped admission facade. Default normalization and pinning are the existing admitTool

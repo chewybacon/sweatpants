@@ -97,7 +97,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const answer = (
       grant: ResolutionGrant,
       outcome: Outcome<string, string> = { ok: true, value: "yes" },
-    ) => start(() => journal.interactions.answer(grant, outcome)).result;
+    ) => start(() => journal.interactions.respond(grant, outcome)).result;
     return {
       journal,
       run,

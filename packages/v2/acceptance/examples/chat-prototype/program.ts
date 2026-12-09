@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/chat-host";
+import { createChatToolBinding, defineChatProgram } from "@sweatpan.ts/agent/internal";
 import type { ChatSampling, ChatHistoryMessage, ChatLoopResult } from "@sweatpan.ts/chat";
 import { createRecovery, type OwnedJournal } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { chooseFlight, flightResult } from "./flight.ts";
-import { installSelectedElicitHandlers } from "@sweatpan.ts/tools";
+import { installSelectedElicitHandlers } from "@sweatpan.ts/tools/participant";
 import { createCodeBinding } from "./code-mode.ts";
 import { codeResult } from "./code-contracts.ts";
 import { selectionSchema } from "./elicit-support.ts";
@@ -138,9 +138,9 @@ export function bindTurn<Y>(
     tools: code ? [code, ...flightBindings] : flightBindings,
     sampling: code
       ? {
-          *sample(request) {
+          *stream(request) {
             const description = yield* code.describe();
-            return yield* dependencies.sampling.sample({
+            return yield* dependencies.sampling.stream({
               ...request,
               tools: [{ ...code.definition, description }],
             });
