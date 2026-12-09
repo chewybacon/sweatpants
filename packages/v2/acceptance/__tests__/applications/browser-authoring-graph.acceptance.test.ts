@@ -50,6 +50,9 @@ it("bundles browser tool UIs with @sweatpan.ts/vite without server bodies or exe
           flights: fileURLToPath(
             new URL("../../../../../apps/yo-chat-v2/src/flights/flight-ui.tsx", import.meta.url),
           ),
+          dice: fileURLToPath(
+            new URL("../../../../../apps/yo-chat-v2/src/dice/dice-ui.tsx", import.meta.url),
+          ),
           useChat: fileURLToPath(new URL("../../../react-chat/src/use-chat.ts", import.meta.url)),
         },
         external: ["react", "react/jsx-runtime", /^@astryxdesign\//, /^@stylexjs\//],
@@ -66,6 +69,9 @@ it("bundles browser tool UIs with @sweatpan.ts/vite without server bodies or exe
   expect(moduleIds.some((id) => id.endsWith("apps/yo-chat-v2/src/tools/book-flight.ts"))).toBe(
     true,
   );
+  expect(moduleIds.some((id) => id.endsWith("apps/yo-chat-v2/src/tools/skill-check.ts"))).toBe(
+    true,
+  );
   expect(
     moduleIds.filter((path) =>
       /apps\/yo-chat-v2\/src\/server\/|packages\/v2\/(providers-pi-ai|storage-sqlite|execution-worker|durable|hosting|execution|agent)\/|packages\/v2\/tools\/src\/(host|session|acquisition|internal|invocation|middleware|define-tool|sampling)\.ts/.test(
@@ -74,6 +80,6 @@ it("bundles browser tool UIs with @sweatpan.ts/vite without server bodies or exe
     ),
   ).toEqual([]);
   expect(emitted).not.toMatch(
-    /Pick one of these|Give one brief travel tip|ctx\.call|ctx\.ask|ctx\.sample|Tool body requires Guest/,
+    /Pick one of these|Give one brief travel tip|classifyRoll|ctx\.call|ctx\.ask|ctx\.sample|Tool body requires Guest/,
   );
 });

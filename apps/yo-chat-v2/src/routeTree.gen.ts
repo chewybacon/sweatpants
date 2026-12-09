@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ExamplesToolRpcRouteImport } from './routes/examples.tool-rpc'
 import { Route as ChatFlightRouteImport } from './routes/chat.flight'
+import { Route as ChatDiceRouteImport } from './routes/chat.dice'
 import { Route as ChatCardsRouteImport } from './routes/chat.cards'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
 import { Route as ApiFlightChatThreadRouteImport } from './routes/api.flight-chat.$thread'
+import { Route as ApiDiceChatThreadRouteImport } from './routes/api.dice-chat.$thread'
 import { Route as ApiChatThreadRouteImport } from './routes/api.chat.$thread'
 import { Route as ApiCardsExecutionRouteImport } from './routes/api.cards.$execution'
 import { Route as ApiCardChatThreadRouteImport } from './routes/api.card-chat.$thread'
@@ -34,6 +36,11 @@ const ChatFlightRoute = ChatFlightRouteImport.update({
   path: '/chat/flight',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatDiceRoute = ChatDiceRouteImport.update({
+  id: '/chat/dice',
+  path: '/chat/dice',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatCardsRoute = ChatCardsRouteImport.update({
   id: '/chat/cards',
   path: '/chat/cards',
@@ -47,6 +54,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const ApiFlightChatThreadRoute = ApiFlightChatThreadRouteImport.update({
   id: '/api/flight-chat/$thread',
   path: '/api/flight-chat/$thread',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDiceChatThreadRoute = ApiDiceChatThreadRouteImport.update({
+  id: '/api/dice-chat/$thread',
+  path: '/api/dice-chat/$thread',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiChatThreadRoute = ApiChatThreadRouteImport.update({
@@ -69,22 +81,26 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/health': typeof ApiHealthRoute
   '/chat/cards': typeof ChatCardsRoute
+  '/chat/dice': typeof ChatDiceRoute
   '/chat/flight': typeof ChatFlightRoute
   '/examples/tool-rpc': typeof ExamplesToolRpcRoute
   '/api/card-chat/$thread': typeof ApiCardChatThreadRoute
   '/api/cards/$execution': typeof ApiCardsExecutionRoute
   '/api/chat/$thread': typeof ApiChatThreadRoute
+  '/api/dice-chat/$thread': typeof ApiDiceChatThreadRoute
   '/api/flight-chat/$thread': typeof ApiFlightChatThreadRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/health': typeof ApiHealthRoute
   '/chat/cards': typeof ChatCardsRoute
+  '/chat/dice': typeof ChatDiceRoute
   '/chat/flight': typeof ChatFlightRoute
   '/examples/tool-rpc': typeof ExamplesToolRpcRoute
   '/api/card-chat/$thread': typeof ApiCardChatThreadRoute
   '/api/cards/$execution': typeof ApiCardsExecutionRoute
   '/api/chat/$thread': typeof ApiChatThreadRoute
+  '/api/dice-chat/$thread': typeof ApiDiceChatThreadRoute
   '/api/flight-chat/$thread': typeof ApiFlightChatThreadRoute
 }
 export interface FileRoutesById {
@@ -92,11 +108,13 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/health': typeof ApiHealthRoute
   '/chat/cards': typeof ChatCardsRoute
+  '/chat/dice': typeof ChatDiceRoute
   '/chat/flight': typeof ChatFlightRoute
   '/examples/tool-rpc': typeof ExamplesToolRpcRoute
   '/api/card-chat/$thread': typeof ApiCardChatThreadRoute
   '/api/cards/$execution': typeof ApiCardsExecutionRoute
   '/api/chat/$thread': typeof ApiChatThreadRoute
+  '/api/dice-chat/$thread': typeof ApiDiceChatThreadRoute
   '/api/flight-chat/$thread': typeof ApiFlightChatThreadRoute
 }
 export interface FileRouteTypes {
@@ -105,33 +123,39 @@ export interface FileRouteTypes {
     | '/'
     | '/api/health'
     | '/chat/cards'
+    | '/chat/dice'
     | '/chat/flight'
     | '/examples/tool-rpc'
     | '/api/card-chat/$thread'
     | '/api/cards/$execution'
     | '/api/chat/$thread'
+    | '/api/dice-chat/$thread'
     | '/api/flight-chat/$thread'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/api/health'
     | '/chat/cards'
+    | '/chat/dice'
     | '/chat/flight'
     | '/examples/tool-rpc'
     | '/api/card-chat/$thread'
     | '/api/cards/$execution'
     | '/api/chat/$thread'
+    | '/api/dice-chat/$thread'
     | '/api/flight-chat/$thread'
   id:
     | '__root__'
     | '/'
     | '/api/health'
     | '/chat/cards'
+    | '/chat/dice'
     | '/chat/flight'
     | '/examples/tool-rpc'
     | '/api/card-chat/$thread'
     | '/api/cards/$execution'
     | '/api/chat/$thread'
+    | '/api/dice-chat/$thread'
     | '/api/flight-chat/$thread'
   fileRoutesById: FileRoutesById
 }
@@ -139,11 +163,13 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ChatCardsRoute: typeof ChatCardsRoute
+  ChatDiceRoute: typeof ChatDiceRoute
   ChatFlightRoute: typeof ChatFlightRoute
   ExamplesToolRpcRoute: typeof ExamplesToolRpcRoute
   ApiCardChatThreadRoute: typeof ApiCardChatThreadRoute
   ApiCardsExecutionRoute: typeof ApiCardsExecutionRoute
   ApiChatThreadRoute: typeof ApiChatThreadRoute
+  ApiDiceChatThreadRoute: typeof ApiDiceChatThreadRoute
   ApiFlightChatThreadRoute: typeof ApiFlightChatThreadRoute
 }
 
@@ -170,6 +196,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatFlightRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chat/dice': {
+      id: '/chat/dice'
+      path: '/chat/dice'
+      fullPath: '/chat/dice'
+      preLoaderRoute: typeof ChatDiceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/chat/cards': {
       id: '/chat/cards'
       path: '/chat/cards'
@@ -189,6 +222,13 @@ declare module '@tanstack/react-router' {
       path: '/api/flight-chat/$thread'
       fullPath: '/api/flight-chat/$thread'
       preLoaderRoute: typeof ApiFlightChatThreadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/dice-chat/$thread': {
+      id: '/api/dice-chat/$thread'
+      path: '/api/dice-chat/$thread'
+      fullPath: '/api/dice-chat/$thread'
+      preLoaderRoute: typeof ApiDiceChatThreadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/chat/$thread': {
@@ -219,11 +259,13 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiHealthRoute: ApiHealthRoute,
   ChatCardsRoute: ChatCardsRoute,
+  ChatDiceRoute: ChatDiceRoute,
   ChatFlightRoute: ChatFlightRoute,
   ExamplesToolRpcRoute: ExamplesToolRpcRoute,
   ApiCardChatThreadRoute: ApiCardChatThreadRoute,
   ApiCardsExecutionRoute: ApiCardsExecutionRoute,
   ApiChatThreadRoute: ApiChatThreadRoute,
+  ApiDiceChatThreadRoute: ApiDiceChatThreadRoute,
   ApiFlightChatThreadRoute: ApiFlightChatThreadRoute,
 }
 export const routeTree = rootRouteImport
