@@ -1,3 +1,5 @@
+import { DecisionError, type DecisionProvider } from "@sweatpan.ts/providers";
+import { toolDecision, toolDecisionFailureSchema } from "./decision.ts";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import type { ElicitSelection } from "./contracts/participant.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
@@ -149,4 +151,35 @@ export function* installSelectedElicitHandlers<L extends Record<string, EffectDe
   }
   // Each selected entry is the original typed handler under its unchanged alias.
   yield* installElicitHandlers(host, effects, tool, selected as ElicitHandlers<L, Y>);
+}
+
+/** Install decision delivery in the current scope. Settled failures cross the journal
+ * as data; uncertain delivery and native interruption retain hosting's existing behavior. */
+export function* installToolDecision<Y>(
+  runtime: Pick<Runtime<Y>, "composition">,
+  effects: EffectCapabilities<Y>,
+  provider: DecisionProvider<Y>,
+): Operation<void, Y> {
+  yield* effects.install(toolDecision, (request) =>
+    runtime.composition.catchError(
+      function* () {
+        return { ok: true as const, value: yield* provider.decide(request) };
+      },
+      function* (error) {
+        if (!(error instanceof DecisionError) || !error.settled) {
+          throw error;
+        }
+        return {
+          ok: false as const,
+          error: toolDecisionFailureSchema.parse({
+            settled: true,
+            code: error.code,
+            message: error.message,
+            source: error.source,
+            usage: error.usage,
+          }),
+        };
+      },
+    ),
+  );
 }

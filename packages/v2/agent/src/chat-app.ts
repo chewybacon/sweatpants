@@ -4,7 +4,7 @@ import type { DecisionProvider } from "@sweatpan.ts/providers";
 import { createChatConversation } from "./chat-conversation.ts";
 import { createChatRun } from "./chat-run.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { toolDecision, toolSample } from "@sweatpan.ts/tools/internal";
+import { installToolDecision, toolSample } from "@sweatpan.ts/tools/internal";
 import { defineAgent } from "./define-agent.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
 import { createChatHttpServer } from "./http-handlers.ts";
@@ -90,11 +90,7 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
                 // User installers run after and may override toolSample/toolDecision explicitly.
                 yield* effects.install(toolSample, createToolSampleHandler(sampling));
                 if (decisionProvider) {
-                  const decider = decisionProvider;
-                  yield* effects.install(toolDecision, function* (request) {
-                    const result = yield* decider.decide(request);
-                    return { ok: true as const, value: result };
-                  });
+                  yield* installToolDecision(runtime, effects, decisionProvider);
                 }
                 for (const installer of installers) {
                   yield* installer({ effects });

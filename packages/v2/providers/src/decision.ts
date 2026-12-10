@@ -4,6 +4,8 @@ import type {
   DecisionQuestion,
   DecisionRequest,
   DecisionResult,
+  ModelResponseSource,
+  ModelUsage,
 } from "./contracts.ts";
 
 const CHOICE_LABEL_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -19,13 +21,35 @@ export type DecisionErrorCode =
   | "decision_provider_failed"
   | "decision_response_invalid";
 
+export interface DecisionErrorOptions {
+  readonly cause?: unknown;
+  /** True only when this failure is a final outcome of the request, safe to record and
+   * replay. Defaults to false for uncertain delivery, cancellation and pre-dispatch errors. */
+  readonly settled?: boolean;
+  /** Provider/model attribution, when known. Does not establish settlement. */
+  readonly source?: ModelResponseSource | null;
+  /** Provider-reported accounting for the failed exchange; null means unreported, not zero. */
+  readonly usage?: ModelUsage | null;
+}
+
+/**
+ * Failure of a structured decision request. Only `settled: true` failures are recorded by
+ * durable tool hosts. Provenance and accounting are independent of settlement: neither
+ * their presence nor their absence changes whether the failure is safe to replay.
+ */
 export class DecisionError extends Error {
   readonly code: DecisionErrorCode;
+  readonly settled: boolean;
+  readonly source: ModelResponseSource | null;
+  readonly usage: ModelUsage | null;
 
-  constructor(code: DecisionErrorCode, message: string, options?: { readonly cause?: unknown }) {
-    super(message, options);
+  constructor(code: DecisionErrorCode, message: string, options: DecisionErrorOptions = {}) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "DecisionError";
     this.code = code;
+    this.settled = options.settled ?? false;
+    this.source = options.source ?? null;
+    this.usage = options.usage ?? null;
   }
 }
 

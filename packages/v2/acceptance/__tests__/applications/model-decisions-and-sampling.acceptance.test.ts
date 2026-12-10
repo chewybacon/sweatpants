@@ -10,6 +10,8 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/client";
 import type { ClassifierModel, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { classify as classifyOpenAiDecisions } from "@earendil-works/pi-ai/api/openai-decisions";
+import { defineEffect } from "@sweatpan.ts/core";
 import {
   createProviderChatSampling,
   createToolSampleHandler,
@@ -21,7 +23,10 @@ import {
   DecisionError,
   createDecisionProvider,
   type DecisionProvider,
+  type DecisionRequest,
+  type DecisionResult,
   type ModelRequest,
+  type ModelUsage,
 } from "@sweatpan.ts/providers";
 import {
   createPiAiDecisionProvider,
@@ -652,6 +657,468 @@ forEachRuntime((runtime) => {
     expect(pausedRig.released).toBe(1);
   });
 
+  // Billed OpenAI Decisions usage for { input_tokens: 10, output_tokens: 1 } at cost 100/200 per Mtok.
+  const decisionUsage: ModelUsage = {
+    input: 10,
+    output: 1,
+    cacheRead: 0,
+    cacheWrite: 0,
+    total: 11,
+    reasoning: null,
+    cacheWrite1h: null,
+    cost: { input: 0.001, output: 0.0002, cacheRead: 0, cacheWrite: 0, total: 0.001 + 0.0002 },
+  };
+  const decisionSource = {
+    api: "openai-decisions",
+    provider: "openai",
+    model: "gpt-decision-1",
+    responseModel: null,
+  };
+  const routeQuestion = {
+    type: "choice",
+    instructions: "Classify intent",
+    choices: [
+      { value: "reply", description: "Reply" },
+      { value: "escalate", description: "Escalate" },
+    ],
+  } as const;
+
+  /** Unpatched pi-ai OpenAI Decisions SDK against a deterministic local HTTP responder. */
+  function createOpenAiDecisionsProvider(respond: () => Promise<Response> | Response) {
+    const model = makeClassifierModel();
+    model.baseUrl = "https://decisions.test/v1";
+    model.cost = { input: 100, output: 200, cacheRead: 0, cacheWrite: 0 };
+    const counter = { requests: 0 };
+    const provider = createPiAiDecisionProvider(runtime, {
+      model,
+      apiKey: "local-test-key",
+      classify: (classifierModel, context, options) =>
+        classifyOpenAiDecisions(classifierModel, context, {
+          ...options,
+          fetch: async (url, init) => {
+            counter.requests++;
+            expect(String(url)).toBe("https://decisions.test/v1/decisions");
+            expect(init?.method).toBe("POST");
+            return respond();
+          },
+        }),
+    });
+    return { provider, counter };
+  }
+  type RuntimeDecider = ReturnType<typeof createOpenAiDecisionsProvider>["provider"];
+
+  function decisionReply(answer: Record<string, unknown>) {
+    return Response.json({
+      answers: [{ name: "decision", ...answer }],
+      usage: { input_tokens: 10, output_tokens: 1 },
+    });
+  }
+
+  /** A tool that catches `ctx.decide` failures and then parks on a typed elicitation. */
+  function defineRecoveringTool(observed: unknown[]) {
+    const review = defineEffect({
+      key: "decision-recovery.review/1",
+      context: z.string(),
+      response: z.boolean(),
+    });
+    return defineTool("acceptance/decision-recovery/1")
+      .parameters(z.string())
+      .decides()
+      .elicits({ review })
+      .execute(function* (text, ctx) {
+        let outcome:
+          | { readonly decided: DecisionResult }
+          | {
+              readonly failed: {
+                readonly isDecisionError: boolean;
+                readonly settled: boolean;
+                readonly code: string;
+                readonly source: unknown;
+                readonly usage: ModelUsage | null;
+              };
+            };
+        try {
+          outcome = { decided: yield* ctx.decide({ input: { text }, question: routeQuestion }) };
+        } catch (error) {
+          if (!(error instanceof DecisionError)) {
+            throw error;
+          }
+          outcome = {
+            failed: {
+              isDecisionError: true,
+              settled: error.settled,
+              code: error.code,
+              source: error.source,
+              usage: error.usage,
+            },
+          };
+        }
+        observed.push(outcome);
+        const reviewed = yield* ctx.ask.review("Review the recorded decision");
+        if (!reviewed) {
+          throw new Error("Review rejected");
+        }
+        return outcome;
+      });
+  }
+
+  async function runThroughReopen(
+    decide: RuntimeDecider,
+    observed: unknown[],
+    providerCalls: () => number,
+  ) {
+    const tool = defineRecoveringTool(observed);
+    const dir = mkdtempSync(join(tmpdir(), "decision-recovery-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const dbPath = join(dir, "tools.sqlite");
+    // Every command opens and closes its SQLite connection; each host is fresh too.
+    const openHost = () =>
+      createToolHost(runtime, {
+        name: "decision-recovery",
+        storage: sqliteToolStorage(runtime, () => new DatabaseSync(dbPath)),
+        decide,
+      });
+    const parked = await runtime.start(() =>
+      openHost().operations.invoke(tool, "decision-1", "hello"),
+    ).result;
+    expect(parked.state).toBe("waiting");
+    expect(observed).toHaveLength(1);
+    expect(providerCalls()).toBe(1);
+
+    const snapshot = await runtime.start(() => openHost().operations.read(tool, "decision-1"))
+      .result;
+    if (!snapshot || snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
+      throw new Error("Expected a persisted review elicitation");
+    }
+    const grant = snapshot.interaction.grant;
+    await runtime.start(() =>
+      openHost().operations.respond(tool, "decision-1", {
+        grant,
+        outcome: { ok: true, value: true },
+      }),
+    ).result;
+    const completed = await runtime.start(() => openHost().operations.run(tool, "decision-1"))
+      .result;
+    // The body replayed from the journal (observed twice) without another provider call.
+    expect(observed).toHaveLength(2);
+    expect(observed[1]).toEqual(observed[0]);
+    expect(providerCalls()).toBe(1);
+    await expect(
+      runtime.start(() => openHost().operations.run(tool, "decision-1")).result,
+    ).resolves.toEqual(completed);
+    expect(providerCalls()).toBe(1);
+    if (!completed.done || completed.state !== "completed") {
+      throw new Error("Expected a completed decision tool");
+    }
+    return completed.value;
+  }
+
+  it(`${runtime.name}: real SDK choice and billed usage replay after SQLite reopen past a later elicitation`, async () => {
+    const { provider, counter } = createOpenAiDecisionsProvider(() =>
+      decisionReply({
+        type: "choice",
+        choice: "option_0",
+        confidence: 0.9,
+        probabilities: [
+          { value: "option_0", probability: 0.9 },
+          { value: "option_1", probability: 0.1 },
+        ],
+      }),
+    );
+    const observed: unknown[] = [];
+    const value = await runThroughReopen(provider, observed, () => counter.requests);
+    expect(value).toEqual({
+      decided: {
+        answer: {
+          type: "choice",
+          choice: "reply",
+          confidence: 0.9,
+          probabilities: [
+            { value: "reply", probability: 0.9 },
+            { value: "escalate", probability: 0.1 },
+          ],
+        },
+        source: decisionSource,
+        usage: decisionUsage,
+      },
+    });
+  });
+
+  it(`${runtime.name}: an unpatched SDK refusal is a catchable, journaled DecisionError with billed usage`, async () => {
+    // pi-ai 1.5.1 throws inside its parser and returns { stopReason: "error", usage }.
+    // The adapter must not turn that into a typed refusal, but must keep the billed usage.
+    const { provider, counter } = createOpenAiDecisionsProvider(() =>
+      decisionReply({ type: "refusal" }),
+    );
+    const direct = await runtime.start(() =>
+      runtime.composition.catchError(
+        () => provider.decide({ input: "hello", question: routeQuestion }),
+        function* (error) {
+          return error;
+        },
+      ),
+    ).result;
+    expect(direct).toBeInstanceOf(DecisionError);
+    expect(direct).toMatchObject({
+      code: "decision_provider_failed",
+      source: decisionSource,
+      usage: decisionUsage,
+    });
+    expect(counter.requests).toBe(1);
+    counter.requests = 0;
+
+    const observed: unknown[] = [];
+    const value = await runThroughReopen(provider, observed, () => counter.requests);
+    const failed = {
+      failed: {
+        isDecisionError: true,
+        settled: true,
+        code: "decision_provider_failed",
+        source: decisionSource,
+        usage: decisionUsage,
+      },
+    };
+    expect(observed).toEqual([failed, failed]);
+    expect(value).toEqual(failed);
+  });
+
+  it(`${runtime.name}: native typed refusals stay successful answers and replay with usage`, async () => {
+    // Provider-neutral: any DecisionProvider that genuinely supplies a typed refusal.
+    let calls = 0;
+    const refusing: DecisionProvider<never> = {
+      *decide() {
+        calls++;
+        return { answer: { type: "refusal" }, source: decisionSource, usage: decisionUsage };
+      },
+    };
+    const observed: unknown[] = [];
+    const value = await runThroughReopen(refusing, observed, () => calls);
+    expect(value).toEqual({
+      decided: { answer: { type: "refusal" }, source: decisionSource, usage: decisionUsage },
+    });
+
+    // The pi-ai adapter maps a typed classifier refusal when an SDK supplies one.
+    const rig = createPiAiDecisionRig({
+      api: "openai-decisions",
+      provider: "openai",
+      model: "gpt-decision-1",
+      answers: { decision: { type: "refusal" } },
+      usage: sampleUsage,
+      stopReason: "stop",
+      timestamp: 1,
+    });
+    const adapter = createPiAiDecisionProvider(runtime, {
+      model: makeClassifierModel(),
+      classify: rig.classify,
+    });
+    const adapted = await runtime.start(() =>
+      adapter.decide({ input: "hello", question: routeQuestion }),
+    ).result;
+    expect(adapted).toMatchObject({ answer: { type: "refusal" }, source: decisionSource });
+    expect(adapted.usage?.total).toBe(14);
+  });
+
+  it(`${runtime.name}: settlement is explicit and independent of provenance and accounting`, async () => {
+    for (const usage of [null, decisionUsage]) {
+      let calls = 0;
+      const provider: DecisionProvider<never> = {
+        *decide() {
+          calls++;
+          throw new DecisionError("decision_provider_failed", "Completed without an answer", {
+            settled: true,
+            usage,
+          });
+        },
+      };
+      const observed: unknown[] = [];
+      const value = await runThroughReopen(provider, observed, () => calls);
+      expect(value).toEqual({
+        failed: {
+          isDecisionError: true,
+          settled: true,
+          code: "decision_provider_failed",
+          source: null,
+          usage,
+        },
+      });
+    }
+  });
+
+  it(`${runtime.name}: settled response-validation failures keep provenance and usage; unsettled failures stay occupied`, async () => {
+    // Adapter-side validation failure after a billed response (non-argmax distribution).
+    const badRig = createPiAiDecisionRig({
+      api: "openai-decisions",
+      provider: "openai",
+      model: "gpt-decision-1",
+      answers: {
+        decision: {
+          type: "choice",
+          choice: "option_0",
+          confidence: 0.2,
+          probabilities: { option_0: 0.2, option_1: 0.8 },
+        },
+      },
+      usage: sampleUsage,
+      stopReason: "stop",
+      timestamp: 1,
+    });
+    const invalid = createPiAiDecisionProvider(runtime, {
+      model: makeClassifierModel(),
+      classify: badRig.classify,
+    });
+    await expect(
+      runtime.start(() => invalid.decide({ input: "x", question: routeQuestion })).result,
+    ).rejects.toMatchObject({
+      name: "DecisionError",
+      code: "decision_response_invalid",
+      settled: true,
+      source: decisionSource,
+      usage: { total: 14 },
+    });
+
+    // A malformed answer must not discard the valid response accounting either.
+    const malformedRig = createPiAiDecisionRig({
+      api: "openai-decisions",
+      provider: "openai",
+      model: "gpt-decision-1",
+      answers: { decision: { type: "choice", choice: "option_0" } },
+      usage: sampleUsage,
+      stopReason: "stop",
+    });
+    const malformed = createPiAiDecisionProvider(runtime, {
+      model: makeClassifierModel(),
+      classify: malformedRig.classify,
+    });
+    await expect(
+      runtime.start(() => malformed.decide({ input: "x", question: routeQuestion })).result,
+    ).rejects.toMatchObject({
+      code: "decision_response_invalid",
+      settled: true,
+      source: decisionSource,
+      usage: { total: 14 },
+    });
+
+    // Transport, HTTP and non-provider faults have no settled response. The transport
+    // error deliberately reuses the SDK's refusal diagnostic: text is never interpreted.
+    const failures: readonly (readonly [string, RuntimeDecider, () => number])[] = [
+      ...(["transport", "http"] as const).map((kind) => {
+        const { provider, counter } = createOpenAiDecisionsProvider(() => {
+          if (kind === "transport") {
+            throw new Error("OpenAI Decisions refused to answer decision");
+          }
+          return Response.json({ error: { message: "unavailable" } }, { status: 503 });
+        });
+        return [kind, provider, () => counter.requests] as const;
+      }),
+      (() => {
+        let calls = 0;
+        const faulty: DecisionProvider<never> = {
+          *decide() {
+            calls++;
+            throw new TypeError("programming fault");
+          },
+        };
+        return ["programming", faulty, () => calls] as const;
+      })(),
+      (() => {
+        let calls = 0;
+        const uncertain: DecisionProvider<never> = {
+          *decide() {
+            calls++;
+            // Attribution/accounting alone must not settle a failure. Defaults to false.
+            throw new DecisionError("decision_provider_failed", "Uncertain completion", {
+              source: decisionSource,
+              usage: decisionUsage,
+            });
+          },
+        };
+        return ["attributed", uncertain, () => calls] as const;
+      })(),
+    ];
+    for (const [kind, provider, providerCalls] of failures) {
+      if (kind !== "programming") {
+        const error = await runtime.start(() =>
+          runtime.composition.catchError(
+            () => provider.decide({ input: "x", question: routeQuestion }),
+            function* (caught) {
+              return caught;
+            },
+          ),
+        ).result;
+        expect(error).toMatchObject({
+          name: "DecisionError",
+          code: "decision_provider_failed",
+          settled: false,
+          source: decisionSource,
+          usage: kind === "attributed" ? decisionUsage : null,
+        });
+      }
+      const before = providerCalls();
+      const observed: unknown[] = [];
+      const tool = defineRecoveringTool(observed);
+      const dir = mkdtempSync(join(tmpdir(), "decision-unsettled-"));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const dbPath = join(dir, "tools.sqlite");
+      const openHost = () =>
+        createToolHost(runtime, {
+          name: "decision-unsettled",
+          storage: sqliteToolStorage(runtime, () => new DatabaseSync(dbPath)),
+          decide: provider,
+        });
+      await expect(
+        runtime.start(() => openHost().operations.invoke(tool, "unsettled-1", "hello")).result,
+      ).rejects.toThrow();
+      // Not journaled as a failure Outcome: the body never resumed with an error,
+      // and reopening reports the uncertain attempt instead of calling the provider again.
+      expect(observed).toEqual([]);
+      const reopened = await runtime.start(() => openHost().operations.run(tool, "unsettled-1"))
+        .result;
+      expect(reopened).toMatchObject({
+        done: false,
+        state: "stopped",
+        stop: { state: "occupied" },
+      });
+      expect(observed).toEqual([]);
+      expect(providerCalls() - before).toBe(1);
+    }
+  });
+
+  it(`${runtime.name}: decision middleware can observe usage on both answers and settled failures`, async () => {
+    const { provider, counter } = createOpenAiDecisionsProvider(() =>
+      decisionReply({ type: "refusal" }),
+    );
+    const billed: (ModelUsage | null)[] = [];
+    const accounted = await runtime.start(function* () {
+      const api = createDecisionProvider(runtime.composition, "accounted-decisions", provider);
+      yield* api.around({
+        *decide([request]: [DecisionRequest], next) {
+          return yield* runtime.composition.catchError(
+            function* () {
+              const result = yield* next(request);
+              billed.push(result.usage);
+              return result;
+            },
+            function* (error) {
+              if (error instanceof DecisionError && error.usage !== null) {
+                billed.push(error.usage);
+              }
+              throw error;
+            },
+          );
+        },
+      });
+      return yield* runtime.composition.catchError(
+        () => api.operations.decide({ input: "hello", question: routeQuestion }),
+        function* (error) {
+          return error instanceof DecisionError ? error.code : "unexpected";
+        },
+      );
+    }).result;
+    expect(accounted).toBe("decision_provider_failed");
+    expect(billed).toEqual([decisionUsage]);
+    expect(counter.requests).toBe(1);
+  });
+
   it(`${runtime.name}: defineTool(...).decides() works across Direct ToolHost, Agent chat, MCP, and implementTool`, async () => {
     const audit = defineTool("acceptance/triage/1")
       .named("triage_message")
@@ -728,7 +1195,7 @@ forEachRuntime((runtime) => {
     }).result;
     expect(scopedResult.answer).toMatchObject({ type: "choice", choice: "escalate" });
 
-    // 1. Direct ToolHost + replay (second run replays recorded decision without calling provider again).
+    // 1. Direct ToolHost (SQLite reopen/replay of recorded decisions is covered separately below).
     const dir = mkdtempSync(join(tmpdir(), "tool-decision-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const dbPath = join(dir, "tools.sqlite");

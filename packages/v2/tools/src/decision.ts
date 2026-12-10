@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { defineEffect } from "@sweatpan.ts/core";
 import {
@@ -47,4 +48,47 @@ export const toolDecision = defineEffect({
   context: decisionRequestSchema,
   response: decisionResultSchema,
   resolve: (request, raw): DecisionResult => validateDecisionResult(request, raw),
+});
+
+/** Plain failure data is recorded instead of Error instances, whose custom fields are
+ * not retained by journal serializers. Kept local to the tools implementation. */
+const amount = z.number().finite().nonnegative().nullable();
+export const toolDecisionFailureSchema = z.object({
+  settled: z.literal(true),
+  code: z.enum([
+    "decision_request_invalid",
+    "decision_model_unavailable",
+    "decision_provider_unavailable",
+    "decision_provider_failed",
+    "decision_response_invalid",
+  ]),
+  message: z.string(),
+  source: z
+    .object({
+      api: z.string(),
+      provider: z.string(),
+      model: z.string(),
+      responseModel: z.string().nullable(),
+    })
+    .nullable(),
+  usage: z
+    .object({
+      input: amount,
+      output: amount,
+      total: amount,
+      cacheRead: amount,
+      cacheWrite: amount,
+      reasoning: amount.optional(),
+      cacheWrite1h: amount.optional(),
+      cost: z
+        .object({
+          input: amount,
+          output: amount,
+          total: amount,
+          cacheRead: amount,
+          cacheWrite: amount,
+        })
+        .nullable(),
+    })
+    .nullable(),
 });

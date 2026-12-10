@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import { toolSample } from "./sampling.ts";
-import { toolDecision } from "./decision.ts";
+import { toolDecision, toolDecisionFailureSchema } from "./decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
-import type { DecisionRequest } from "@sweatpan.ts/providers";
+import { DecisionError, type DecisionRequest } from "@sweatpan.ts/providers";
 import type {
   ToolBuilder,
   ToolContext,
@@ -89,7 +89,14 @@ function* runToolSample(request: { prompt: string; schema?: z.ZodType; maxTokens
 function* runToolDecision(request: DecisionRequest) {
   const answer = yield* toolDecision.call(request);
   if (!answer.ok) {
-    throw new Error("Tool decision failed", { cause: answer.error });
+    // Settled provider failures cross the journal as data; rethrow them as the same
+    // catchable `DecisionError` (with billed usage) on every live run and replay.
+    const failure = toolDecisionFailureSchema.safeParse(answer.error);
+    if (!failure.success) {
+      throw new Error("Tool decision failed", { cause: answer.error });
+    }
+    const { code, message, ...options } = failure.data;
+    throw new DecisionError(code, message, options);
   }
   return answer.value;
 }

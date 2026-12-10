@@ -62,6 +62,7 @@ export {
   validateDecisionRequest,
   validateDecisionResult,
   type DecisionErrorCode,
+  type DecisionErrorOptions,
 } from "./decision.ts";
 export {
   createModelProvider,

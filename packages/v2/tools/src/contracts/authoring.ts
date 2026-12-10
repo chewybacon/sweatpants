@@ -30,7 +30,12 @@ export interface ToolSampler {
 
 /** Durable structured classifier capability available to tool bodies that opt in via `.decides()`. */
 export interface ToolDecider {
-  /** Classify `input` against a `choice`, `score`, or `bool` question using the host's decision provider. */
+  /** Classify `input` against a `choice`, `score`, or `bool` question using the host's decision provider.
+   * Results (including typed `refusal` answers when a provider supplies them) are journaled.
+   * A provider failure marked `settled: true` is journaled too, then thrown as a
+   * catchable `DecisionError` with any reported source/usage. Catching it is deterministic
+   * and replay never repeats the call. Unsettled errors remain delivery failures and
+   * leave the attempt occupied, regardless of their source/usage metadata. */
   decide<const Q extends DecisionQuestion>(
     request: DecisionRequest<Q>,
   ): Operation<DecisionResult<DecisionAnswerFor<Q>>, CapabilityRequest>;

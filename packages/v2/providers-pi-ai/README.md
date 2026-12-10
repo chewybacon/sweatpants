@@ -46,6 +46,21 @@ and `bool` (`[0, 1]` probability) questions plus inline images when the classifi
 accepts them. Provider/credential failures normalize to `DecisionError`. Never silently
 emulates classification through chat sampling.
 
+Failures after the SDK returned a provider-reported result for the request carry its
+`source` and any reported `usage` on the `DecisionError`, so billed but unusable responses
+remain accountable. pi-ai 1.5.1 reports an OpenAI Decisions refusal as an untyped
+`stopReason: "error"` result with usage; this adapter surfaces it as such a failure and
+never infers a refusal from diagnostic text. A typed classifier `refusal` answer, when an
+SDK supplies one, maps to `{ answer: { type: "refusal" } }`.
+
+`DecisionError.settled` explicitly controls failure journaling; source/usage are independent
+metadata. Completed but invalid answers and SDK error results with reported usage are
+marked settled. pi-ai records usage after receiving a response body, so the adapter uses
+it as evidence of a completed exchange for error results. Error results without usage
+remain unsettled, even if the provider may have answered without reporting accounting.
+Transport, HTTP and abort failures also remain unsettled; reopening an occupied attempt
+never silently retries it. No dependency patch or error-message matching is required.
+
 `describePiAiModel(model)` returns a frozen, credential-free model projection for UI
 and context planning. It includes input/output modalities, context/output limits and
 reasoning levels accepted by the SDK model configuration. Missing level-map entries
