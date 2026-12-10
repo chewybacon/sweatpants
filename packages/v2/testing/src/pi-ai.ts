@@ -1,4 +1,8 @@
-import type { PiAiProviderOptions, PiAiImageProviderOptions } from "@sweatpan.ts/providers-pi-ai";
+import type {
+  PiAiDecisionProviderOptions,
+  PiAiImageProviderOptions,
+  PiAiProviderOptions,
+} from "@sweatpan.ts/providers-pi-ai";
 import { createProtocolRig } from "./protocol.ts";
 
 /** Scripted SDK peer. Optional pause blocks before an event until replied to or aborted. */
@@ -80,6 +84,41 @@ export function createPiAiImageRig(result: unknown, pause = false) {
   };
   return {
     generate,
+    peer,
+    requests,
+    signals,
+    get released() {
+      return released;
+    },
+  };
+}
+
+/** Scripted classifier peer with optional pause for cancellation testing. */
+export function createPiAiDecisionRig(result: unknown, pause = false) {
+  const peer = createProtocolRig();
+  const requests: { model: unknown; context: unknown }[] = [];
+  const signals: AbortSignal[] = [];
+  let released = 0;
+  const classify: PiAiDecisionProviderOptions["classify"] = async (model, context, options) => {
+    if (!options.signal) {
+      throw new Error("Decision request requires scoped abort signal");
+    }
+    signals.push(options.signal);
+    requests.push({
+      model: structuredClone(model),
+      context: structuredClone(context),
+    });
+    try {
+      if (pause) {
+        await peer.send({ id: "decision", token: "classify" }, options.signal);
+      }
+      return structuredClone(result);
+    } finally {
+      released++;
+    }
+  };
+  return {
+    classify,
     peer,
     requests,
     signals,

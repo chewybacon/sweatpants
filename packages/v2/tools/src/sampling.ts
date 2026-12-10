@@ -7,6 +7,7 @@ export const toolSample = defineEffect({
   context: z.object({
     prompt: z.string(),
     schema: z.record(z.string(), z.unknown()).optional(),
+    maxTokens: z.number().int().positive().optional(),
   }),
   response: z.json(),
 });

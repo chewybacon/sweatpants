@@ -1,12 +1,15 @@
 import { z } from "zod";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import { toolSample } from "./sampling.ts";
+import { toolDecision } from "./decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
+import type { DecisionRequest } from "@sweatpan.ts/providers";
 import type {
   ToolBuilder,
   ToolContext,
+  ToolDecider,
   ToolDefinition,
   ToolSampler,
 } from "./contracts/authoring.ts";
@@ -64,13 +67,18 @@ function metadataBuilder(
   });
 }
 
-function* runToolSample(request: { prompt: string; schema?: z.ZodType }) {
-  const payload = request.schema
-    ? {
-        prompt: request.prompt,
-        schema: z.toJSONSchema(request.schema, { io: "input" }),
-      }
-    : { prompt: request.prompt };
+function* runToolSample(request: { prompt: string; schema?: z.ZodType; maxTokens?: number }) {
+  const payload: {
+    prompt: string;
+    schema?: Record<string, unknown>;
+    maxTokens?: number;
+  } = { prompt: request.prompt };
+  if (request.schema) {
+    payload.schema = z.toJSONSchema(request.schema, { io: "input" });
+  }
+  if (request.maxTokens !== undefined) {
+    payload.maxTokens = request.maxTokens;
+  }
   const answer = yield* toolSample.call(payload);
   if (!answer.ok) {
     throw new Error("Tool sampling failed", { cause: answer.error });
@@ -78,11 +86,20 @@ function* runToolSample(request: { prompt: string; schema?: z.ZodType }) {
   return request.schema ? request.schema.parse(answer.value) : z.string().parse(answer.value);
 }
 
+function* runToolDecision(request: DecisionRequest) {
+  const answer = yield* toolDecision.call(request);
+  if (!answer.ok) {
+    throw new Error("Tool decision failed", { cause: answer.error });
+  }
+  return answer.value;
+}
+
 function builder<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
   Sampled extends boolean = false,
+  Decided extends boolean = false,
 >(
   id: string,
   schema: S,
@@ -91,7 +108,8 @@ function builder<
   modelName?: string,
   description?: string,
   sampled = false,
-): ToolBuilder<S, D, L, Sampled> {
+  decided = false,
+): ToolBuilder<S, D, L, Sampled, Decided> {
   const api = Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
       for (const key of Object.keys(definitions)) {
@@ -107,6 +125,7 @@ function builder<
         modelName,
         description,
         sampled,
+        decided,
       );
     },
     elicits<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
@@ -118,7 +137,7 @@ function builder<
       const merged = Object.freeze({ ...elicits, ...definitions });
       // Requests carry effect IDs, so each must name exactly one alias.
       assertUniqueElicitIds(merged);
-      return builder(id, schema, capabilities, merged, modelName, description, sampled);
+      return builder(id, schema, capabilities, merged, modelName, description, sampled, decided);
     },
     samples() {
       if (sampled || Object.hasOwn(capabilities, "sample")) {
@@ -132,12 +151,28 @@ function builder<
         modelName,
         description,
         true,
+        decided,
+      );
+    },
+    decides() {
+      if (decided || Object.hasOwn(capabilities, "decide")) {
+        throw new Error("Reserved decision capability");
+      }
+      return builder(
+        id,
+        schema,
+        Object.freeze({ ...capabilities, decide: toolDecision }),
+        elicits,
+        modelName,
+        description,
+        sampled,
+        true,
       );
     },
     execute<R>(
       body: <Y>(
         input: StandardSchemaV1.InferOutput<S>,
-        ctx: ToolContext<D, L, Y> & ToolSampler,
+        ctx: ToolContext<D, L, Y> & ToolSampler & ToolDecider,
       ) => Operation<R, any>,
     ): ToolDefinition<S, D, L, R> {
       const effect = defineEffect({ key: id, context: schema }, function* (): Operation<
@@ -146,14 +181,19 @@ function builder<
       > {
         throw new Error("Tool body requires Guest acquisition");
       });
-      const wrappedBody: ToolDefinition<S, D, L, R>["body"] = sampled
-        ? function* (input, ctx) {
-            return yield* body(input, {
-              ...ctx,
-              sample: runToolSample as never,
-            });
-          }
-        : (body as ToolDefinition<S, D, L, R>["body"]);
+      const wrappedBody: ToolDefinition<S, D, L, R>["body"] =
+        sampled || decided
+          ? function* (input, ctx) {
+              const nextCtx: Record<string, unknown> = { ...ctx };
+              if (sampled) {
+                nextCtx.sample = runToolSample;
+              }
+              if (decided) {
+                nextCtx.decide = runToolDecision;
+              }
+              return yield* body(input, nextCtx as never);
+            }
+          : (body as ToolDefinition<S, D, L, R>["body"]);
       const tool = Object.freeze({
         id: effect.id,
         name: modelName,
@@ -168,7 +208,7 @@ function builder<
       return tool;
     },
   });
-  // Runtime builder enforces duplicate `.samples()` and composes in any order;
-  // type-level Sampled flag mirrors that state without duplicating the interface.
-  return api as unknown as ToolBuilder<S, D, L, Sampled>;
+  // Runtime builder enforces duplicate `.samples()` / `.decides()` and composes in any order;
+  // type-level Sampled/Decided flags mirror those states without duplicating the interface.
+  return api as unknown as ToolBuilder<S, D, L, Sampled, Decided>;
 }

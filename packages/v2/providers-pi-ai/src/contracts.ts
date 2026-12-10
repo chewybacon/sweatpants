@@ -6,6 +6,9 @@ import type {
   ImageModel,
   ImagesContext,
   ImagesOptions,
+  ClassifierModel,
+  ClassifierContext,
+  ClassifierOptions,
 } from "@earendil-works/pi-ai";
 
 /** SDK event source. Values are validated at the adapter boundary, including terminal results. */
@@ -24,6 +27,9 @@ export interface PiAiProviderOptions {
    * Synchronous, selected at construction; must preserve message roles/order.
    * The returned context is snapshotted. Do not transform history in stream(). */
   readonly prepareContext?: (context: Context) => Context;
+  /** Optional host payload hook, chained safely AFTER internal `responseFormat` injection
+   * so hosts can reserve output limits or inspect wire payloads without clobbering `responseFormat`. */
+  readonly onPayload?: SimpleStreamOptions["onPayload"];
   /** SDK streamSimple driver from the host-owned model registry.
    * Must honor signal abortion and release pending iterator reads so return() can join. */
   readonly stream: (
@@ -42,5 +48,17 @@ export interface PiAiImageProviderOptions {
     model: ImageModel<string>,
     context: ImagesContext,
     options: ImagesOptions,
+  ) => Promise<unknown>;
+}
+
+/** Separate classifier model and operation; never silently emulate via chat sampling. */
+export interface PiAiDecisionProviderOptions {
+  readonly model: ClassifierModel<string>;
+  readonly apiKey?: string;
+  /** Host registry driver (`models.classify`); must honor the supplied abort signal. */
+  readonly classify: (
+    model: ClassifierModel<string>,
+    context: ClassifierContext,
+    options: ClassifierOptions,
   ) => Promise<unknown>;
 }

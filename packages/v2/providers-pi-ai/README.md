@@ -22,13 +22,29 @@ Duplicate call IDs, unmatched results and unfinished tool groups reject before d
 SDK timestamps are synthetic. Applicable prior response usage is restored from
 canonical assistant metadata, as described below.
 
-The chat adapter uses `streamSimple`: auto/none tool choice, temperature, output-token
-limits, reasoning levels (including `max`), and per-level thinking budgets are forwarded.
-Unsupported model reasoning levels, invalid budgets and output limits reject before
-SDK dispatch. Required tool choice, topP/topK and responseFormat still reject: the
-SDK simple driver does not implement these uniformly. Images require an image-capable
-model, inline base64 data and null metadata. URL fetching is not implicit. Audio,
-video, documents and assistant-image history remain unsupported by this SDK path.
+The chat adapter uses `streamSimple`: auto/none/required tool choice, `responseFormat`
+(`{ type: "json_schema", name?, schema, strict? }`, defaulting to `strict: false` and
+stripping `$schema` so standard Zod schemas with optional fields work across vendors),
+temperature, output-token limits, reasoning levels (including `max`), and per-level
+thinking budgets are forwarded across supported APIs (`openai-responses`,
+`azure-openai-responses`, `openai-completions`, `mistral-conversations`,
+`anthropic-messages`, `bedrock-converse-stream`, `google-generative-ai`, and
+`google-vertex`). Pass custom payload hooks via `PiAiProviderOptions.onPayload` so they
+chain after internal `responseFormat` injection instead of replacing it. Unsupported model
+reasoning levels, invalid budgets/output limits, `topP`/`topK`, `toolChoice: "required"`
+with no tools, and `responseFormat` on unsupported APIs reject before SDK dispatch. Images
+require an image-capable model, inline base64 data and null metadata. URL fetching is not
+implicit. Audio, video, documents and assistant-image history remain unsupported by this
+SDK path.
+
+`createPiAiDecisionProvider(runtime, { model, classify, apiKey? })` (and
+`createPiAiCatalogDecisionProvider(runtime, slug, baseUrl?)`) bind a separate SDK
+classifier model (`openai-decisions`, `typesafe-system-one`,
+`cloudflare-workers-ai-system-one`, `llama-cpp-classify`). Supports `choice` (with
+distribution-sum and argmax validation), `score` (`0 <= score <= criteria.length - 1`),
+and `bool` (`[0, 1]` probability) questions plus inline images when the classifier model
+accepts them. Provider/credential failures normalize to `DecisionError`. Never silently
+emulates classification through chat sampling.
 
 `describePiAiModel(model)` returns a frozen, credential-free model projection for UI
 and context planning. It includes input/output modalities, context/output limits and

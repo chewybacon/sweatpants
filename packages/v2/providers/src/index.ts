@@ -7,6 +7,22 @@ export type {
   ImageProvider,
   ImageRequest,
   ImageResponse,
+  DecisionProvider,
+  DecisionChoiceOption,
+  DecisionChoiceQuestion,
+  DecisionScoreQuestion,
+  DecisionBoolQuestion,
+  DecisionQuestion,
+  DecisionRequest,
+  DecisionChoiceProbability,
+  DecisionChoiceAnswer,
+  DecisionScoreAnswer,
+  DecisionBoolAnswer,
+  DecisionRefusalAnswer,
+  DecisionAnswer,
+  DecisionAnswerFor,
+  DecisionResult,
+  DecisionResultFor,
   Json,
   JsonObject,
   ChatContent,
@@ -41,4 +57,15 @@ export type {
 } from "./contracts.ts";
 export { measureContextBudget } from "./context.ts";
 export type { ContextCounter } from "./contracts.ts";
-export { createModelProvider, createImageProvider, createContextCounter } from "./apis.ts";
+export {
+  DecisionError,
+  validateDecisionRequest,
+  validateDecisionResult,
+  type DecisionErrorCode,
+} from "./decision.ts";
+export {
+  createModelProvider,
+  createImageProvider,
+  createDecisionProvider,
+  createContextCounter,
+} from "./apis.ts";

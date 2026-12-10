@@ -11,6 +11,7 @@ type BaseConfig<Y> = Pick<
   | "system"
   | "tools"
   | "effects"
+  | "decide"
   | "projectEvents"
   | "errorMessage"
   | "placement"
@@ -29,6 +30,7 @@ export function createAcceptanceChatApp<Y>(
     system: config.system,
     tools: config.tools,
     effects: config.effects,
+    decide: config.decide,
     configureConversation: config.configureConversation,
     projectEvents: config.projectEvents,
     placement: config.placement,

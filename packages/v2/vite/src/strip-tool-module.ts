@@ -426,6 +426,7 @@ function parseToolChain(
             break;
           case "capabilities":
           case "samples":
+          case "decides":
           case "execute":
             break;
           default:

@@ -1,5 +1,11 @@
+import { z } from "zod";
 import type { Operation, Outcome } from "@standard-durability/core";
-import type { ModelInfo, ModelProvider } from "@sweatpan.ts/providers";
+import type {
+  JsonObject,
+  ModelGenerationOptions,
+  ModelInfo,
+  ModelProvider,
+} from "@sweatpan.ts/providers";
 import type { Stream } from "@sweatpan.ts/runtime";
 import type {
   ChatLoopRequest,
@@ -65,6 +71,77 @@ export function singleSampleStream<T, Y>(work: () => Operation<T, Y>): Stream<st
   };
 }
 
+/** Reusable `ToolSampleHandler` backed by any `ChatSampling` implementation.
+ * Used identically by `createChatApp`, `createToolHost`, and `configureFramework` so Direct,
+ * Agent, and MCP hosts share the exact same structured-output (`responseFormat`), truncation
+ * (`truncated`), fence-stripping, and `invalid-json` semantics. */
+export function createToolSampleHandler<Y, Sample extends ChatLoopSample = ChatLoopSample>(
+  sampling: ChatSampling<Y, Sample>,
+): (request: {
+  readonly prompt: string;
+  readonly schema?: Record<string, unknown>;
+  readonly maxTokens?: number;
+}) => Operation<Outcome<z.util.JSONType, unknown>, Y> {
+  return function* ({ prompt, schema, maxTokens }) {
+    const requestOptions: {
+      toolChoice: "none";
+      maxTokens?: number;
+      responseFormat?: ModelGenerationOptions["responseFormat"];
+    } = { toolChoice: "none" };
+    if (maxTokens !== undefined) {
+      requestOptions.maxTokens = maxTokens;
+    }
+    if (schema) {
+      requestOptions.responseFormat = {
+        type: "json_schema",
+        name: "tool_sample",
+        schema: schema as JsonObject,
+      };
+    }
+    const result = yield* drainSample(
+      sampling.stream({
+        round: 0,
+        tools: [],
+        history: [{ role: "user", content: prompt }],
+        options: requestOptions,
+      }),
+    );
+    if (!result.ok) {
+      return result;
+    }
+    const text = result.value.response.message.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("");
+    if (!schema) {
+      return { ok: true as const, value: text };
+    }
+    if (result.value.response.stopReason === "length") {
+      return {
+        ok: false as const,
+        error: {
+          code: "truncated",
+          message: "Structured tool sample output was truncated at the token limit",
+        },
+      };
+    }
+    const stripped = text
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    try {
+      return { ok: true as const, value: z.json().parse(JSON.parse(stripped)) };
+    } catch (error) {
+      return {
+        ok: false as const,
+        error: {
+          code: "invalid-json",
+          message: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
+  };
+}
 /** Stream-first provider sampling. Exposes pull-driven text deltas with the complete Outcome as Close. */
 export function createProviderChatSampling<Y>(
   model: ModelInfo,
@@ -81,6 +158,7 @@ export function createProviderChatSampling<Y>(
             options: {
               toolChoice: request.tools.length ? "auto" : "none",
               maxTokens: Math.min(model.maxOutputTokens ?? 2048, 2048),
+              ...request.options,
             },
           });
           const source = yield* provider.stream(inference.request);

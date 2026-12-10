@@ -3771,6 +3771,9 @@ importers:
       '@sweatpan.ts/hosting':
         specifier: workspace:*
         version: link:../hosting
+      '@sweatpan.ts/providers':
+        specifier: workspace:*
+        version: link:../providers
       '@sweatpan.ts/runtime':
         specifier: workspace:*
         version: link:../runtime

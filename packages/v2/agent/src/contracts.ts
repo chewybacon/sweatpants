@@ -23,7 +23,7 @@ import type {
   HostedResult,
   Hosting,
 } from "@sweatpan.ts/hosting";
-import type { ChatToolCall, ChatToolDefinition } from "@sweatpan.ts/providers";
+import type { ChatToolCall, ChatToolDefinition, DecisionProvider } from "@sweatpan.ts/providers";
 import type { Runtime, Stream, StreamingRun } from "@sweatpan.ts/runtime";
 import type { EffectionYield } from "@sweatpan.ts/runtime-effection";
 import type {
@@ -100,6 +100,8 @@ export interface ChatAppConfig<Y> {
   readonly tools: readonly AgentTool[];
   readonly openStore: () => Operation<ChatConversationStore<Y>, Y>;
   readonly sampling: () => Operation<ChatSampling<Y>, Y>;
+  /** Optional decision provider for tools that declare `.decides()`. */
+  readonly decide?: () => Operation<DecisionProvider<NoInfer<Y>>, NoInfer<Y>>;
   /** Optional direct per-child effect installer(s), run in every tool host scope. */
   readonly effects?:
     | ChatAppEffectsInstaller<NoInfer<Y>>
@@ -108,6 +110,8 @@ export interface ChatAppConfig<Y> {
   readonly maxRounds?: number;
   /** Optional scoped sampling middleware (for example, from `@sweatpan.ts/agent/helpers`). */
   readonly samplingMiddleware?: readonly OperationMiddleware<ChatSampling<NoInfer<Y>>>[];
+  /** Optional scoped decision middleware (routing, fallbacks, or budget guards around `decide`). */
+  readonly decisionMiddleware?: readonly OperationMiddleware<DecisionProvider<NoInfer<Y>>>[];
   readonly configureConversation?: (
     conversation: ChatConversation<NoInfer<Y>>,
   ) => Operation<void, NoInfer<Y>>;
@@ -132,6 +136,8 @@ export interface ChatApp<Y> extends ChatHttpServer {
 export interface NodeChatAppConfig {
   readonly id: string;
   readonly model: string;
+  /** Optional classifier `provider/model` slug for tools that declare `.decides()`. */
+  readonly decisionModel?: string;
   readonly system: string;
   readonly tools: readonly AgentTool[];
   /** Optional direct per-child effect installer(s), receiving `{ effects }`. */
@@ -142,6 +148,8 @@ export interface NodeChatAppConfig {
   readonly maxRounds?: number;
   /** Optional scoped sampling middleware (for example, from `@sweatpan.ts/agent/helpers`). */
   readonly samplingMiddleware?: readonly OperationMiddleware<ChatSampling<EffectionYield>>[];
+  /** Optional scoped decision middleware (routing, fallbacks, or budget guards around `decisionModel` / `framework.decide`). */
+  readonly decisionMiddleware?: readonly OperationMiddleware<DecisionProvider<EffectionYield>>[];
   readonly configureConversation?: (
     conversation: ChatConversation<EffectionYield>,
   ) => Operation<void, EffectionYield>;

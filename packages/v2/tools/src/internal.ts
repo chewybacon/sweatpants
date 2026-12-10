@@ -1,5 +1,6 @@
 export { isAuthoredTool } from "./define-tool.ts";
 export { toolSample } from "./sampling.ts";
+export { toolDecision } from "./decision.ts";
 export { admitTool } from "./admission.ts";
 export { installElicitHandlers, installToolRouting } from "./middleware.ts";
 export { createToolGuest, createToolAcquisition } from "./acquisition.ts";

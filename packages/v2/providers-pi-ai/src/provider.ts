@@ -26,6 +26,7 @@ export function createPiAiProvider<Y>(
   const open = options.stream;
   const apiKey = options.apiKey;
   const prepare = options.prepareContext;
+  const userOnPayload = options.onPayload;
   return {
     *stream(request) {
       const input = structuredClone(request);
@@ -84,12 +85,26 @@ export function createPiAiProvider<Y>(
           yield* runtime.fromPromise(() => iterator!.return!());
         }
       });
-      const source = open(structuredClone(model), structuredClone(transcript), {
+      const formatOnPayload = encoded.options.onPayload;
+      const chainedOnPayload: PiAiProviderOptions["onPayload"] =
+        formatOnPayload && userOnPayload
+          ? async (payload, sdkModel) => {
+              const formatted = await formatOnPayload(payload, sdkModel);
+              const next = formatted !== undefined ? formatted : payload;
+              const userNext = await userOnPayload(next, sdkModel);
+              return userNext !== undefined ? userNext : next;
+            }
+          : (formatOnPayload ?? userOnPayload);
+      const streamOptions = {
         ...encoded.options,
         apiKey,
         maxRetries: 0,
         signal: controller.signal,
-      });
+      };
+      if (chainedOnPayload) {
+        streamOptions.onPayload = chainedOnPayload;
+      }
+      const source = open(structuredClone(model), structuredClone(transcript), streamOptions);
       const incoming = source[Symbol.asyncIterator]();
       iterator = incoming;
       return {

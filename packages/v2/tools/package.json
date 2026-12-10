@@ -55,6 +55,7 @@
     "@sweatpan.ts/durable": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/hosting": "workspace:*",
+    "@sweatpan.ts/providers": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
     "zod": "catalog:"
   },

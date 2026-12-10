@@ -79,6 +79,8 @@ export interface ChatLoopRequest {
   readonly round: number;
   readonly history: readonly ChatHistoryMessage[];
   readonly tools: readonly ChatToolDefinition[];
+  /** Optional portable generation overrides (for example `responseFormat` or `toolChoice`). */
+  readonly options?: ModelGenerationOptions;
 }
 
 /** Accepted sample provenance and complete response supplied by the host exchange. */

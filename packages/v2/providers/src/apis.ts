@@ -1,6 +1,7 @@
 import type { Api, Composition } from "@standard-durability/core";
 import type {
   ContextCounter,
+  DecisionProvider,
   ImageProvider,
   ModelProvider,
   ModelRequest,
@@ -28,6 +29,14 @@ export function createImageProvider<Y>(
   driver: ImageProvider<Y>,
 ): Api<ImageProvider<Y>, Y> {
   return composition.createApi<ImageProvider<Y>>(name, driver);
+}
+/** Construct scoped structured decision classification; installation changes subsequent calls only. */
+export function createDecisionProvider<Y>(
+  composition: Composition<Y>,
+  name: string,
+  driver: DecisionProvider<Y>,
+): Api<DecisionProvider<Y>, Y> {
+  return composition.createApi<DecisionProvider<Y>>(name, driver);
 }
 /** Bind a real tokenizer or an explicitly labelled estimator. No fabricated default count. */
 export function createContextCounter<Y>(
