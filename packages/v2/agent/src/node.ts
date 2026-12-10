@@ -36,6 +36,7 @@ export function createNodeChatApp(
     maxRounds: config.maxRounds,
     configureConversation: config.configureConversation,
     samplingMiddleware: config.samplingMiddleware,
+    decisionMiddleware: config.decisionMiddleware,
     projectEvents: config.projectEvents,
     placement: config.worker
       ? createNodeWorkerPlacement(runtime, toWorkerUrl(config.worker))

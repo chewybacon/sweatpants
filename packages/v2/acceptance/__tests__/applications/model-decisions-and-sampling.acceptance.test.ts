@@ -10,7 +10,13 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/client";
 import type { ClassifierModel, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { createProviderChatSampling, drainSample, type ChatLoopRequest } from "@sweatpan.ts/chat";
+import {
+  createProviderChatSampling,
+  createToolSampleHandler,
+  drainSample,
+  type ChatLoopRequest,
+} from "@sweatpan.ts/chat";
+import { configureFramework } from "@sweatpan.ts/agent/infrastructure";
 import {
   DecisionError,
   createDecisionProvider,
@@ -85,10 +91,15 @@ const completedJsonMessage = {
 forEachRuntime((runtime) => {
   it(`${runtime.name}: pi-ai forwards responseFormat and toolChoice: "required" per API and rejects unsupported APIs`, async () => {
     const schema = {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
-      properties: { subject: { type: "string" }, body: { type: "string" } },
-      required: ["subject", "body"],
-      additionalProperties: false,
+      properties: { subject: { type: "string" }, cc: { type: "string" } },
+      required: ["subject"],
+    } as const;
+    const strippedSchema = {
+      type: "object",
+      properties: { subject: { type: "string" }, cc: { type: "string" } },
+      required: ["subject"],
     } as const;
 
     const apiCases = [
@@ -99,8 +110,9 @@ forEachRuntime((runtime) => {
         assertPayload: (out: Record<string, unknown>) => {
           expect(out.text).toEqual({
             verbosity: "low",
-            format: { type: "json_schema", name: "draft", schema, strict: true },
+            format: { type: "json_schema", name: "draft", schema: strippedSchema, strict: false },
           });
+          expect(out.userTagged).toBe(true);
         },
       },
       {
@@ -110,8 +122,9 @@ forEachRuntime((runtime) => {
         assertPayload: (out: Record<string, unknown>) => {
           expect(out.response_format).toEqual({
             type: "json_schema",
-            json_schema: { name: "draft", schema, strict: true },
+            json_schema: { name: "draft", schema: strippedSchema, strict: false },
           });
+          expect(out.userTagged).toBe(true);
         },
       },
       {
@@ -121,8 +134,9 @@ forEachRuntime((runtime) => {
         assertPayload: (out: Record<string, unknown>) => {
           expect(out.responseFormat).toEqual({
             type: "json_schema",
-            jsonSchema: { name: "draft", schemaDefinition: schema, strict: true },
+            jsonSchema: { name: "draft", schemaDefinition: strippedSchema, strict: false },
           });
+          expect(out.userTagged).toBe(true);
         },
       },
       {
@@ -132,23 +146,26 @@ forEachRuntime((runtime) => {
         assertPayload: (out: Record<string, unknown>) => {
           expect(out.output_config).toEqual({
             effort: "low",
-            format: { type: "json_schema", schema },
+            format: { type: "json_schema", schema: strippedSchema },
           });
+          expect(out.userTagged).toBe(true);
         },
       },
       {
         api: "bedrock-converse-stream",
         expectedToolChoice: "any",
-        basePayload: { modelId: "m" },
+        basePayload: { modelId: "m", outputConfig: { existing: 1 } },
         assertPayload: (out: Record<string, unknown>) => {
           expect(out.outputConfig).toEqual({
+            existing: 1,
             textFormat: {
               type: "json_schema",
               structure: {
-                jsonSchema: { name: "draft", schema: JSON.stringify(schema) },
+                jsonSchema: { name: "draft", schema: JSON.stringify(strippedSchema) },
               },
             },
           });
+          expect(out.userTagged).toBe(true);
         },
       },
       {
@@ -159,8 +176,9 @@ forEachRuntime((runtime) => {
           expect(out.config).toEqual({
             temperature: 0.2,
             responseMimeType: "application/json",
-            responseJsonSchema: schema,
+            responseJsonSchema: strippedSchema,
           });
+          expect(out.userTagged).toBe(true);
         },
       },
     ] as const;
@@ -173,7 +191,11 @@ forEachRuntime((runtime) => {
         ],
         result: { ...completedJsonMessage, api: entry.api },
       });
-      const provider = createPiAiProvider(runtime, { model, stream: peer.stream });
+      const provider = createPiAiProvider(runtime, {
+        model,
+        stream: peer.stream,
+        onPayload: (payload) => ({ ...(payload as Record<string, unknown>), userTagged: true }),
+      });
       const request: ModelRequest = {
         context: {
           messages: [{ role: "user", content: "Draft a reply" }],
@@ -238,7 +260,12 @@ forEachRuntime((runtime) => {
           tools: [],
           history: [{ role: "user", content: "Write a reply" }],
           options: {
-            responseFormat: { type: "json_schema", name: "reply", schema: directSchema },
+            responseFormat: {
+              type: "json_schema",
+              name: "reply",
+              schema: directSchema,
+              strict: true,
+            },
           },
         }),
       ),
@@ -252,6 +279,52 @@ forEachRuntime((runtime) => {
         format: { type: "json_schema", name: "reply", schema: directSchema, strict: true },
       },
     });
+
+    // Truncated structured sample (`stopReason: "length"`) returns `truncated`, not `invalid-json`,
+    // and forwards explicit `maxTokens`.
+    const truncatedRequests: ChatLoopRequest[] = [];
+    const truncatedHandler = createToolSampleHandler({
+      stream(req) {
+        truncatedRequests.push(structuredClone(req));
+        return {
+          *[Symbol.iterator]() {
+            return {
+              *next() {
+                return {
+                  done: true as const,
+                  value: {
+                    ok: true as const,
+                    value: {
+                      model: { id: "m", api: "openai-responses", provider: "openai" },
+                      response: {
+                        message: {
+                          role: "assistant" as const,
+                          content: [{ type: "text" as const, text: '{"subject":' }],
+                        },
+                        source: null,
+                        usage: null,
+                        stopReason: "length",
+                        responseId: null,
+                        errorMessage: null,
+                      },
+                    },
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    });
+    const truncatedOutcome = await runtime.start(() =>
+      truncatedHandler({
+        prompt: "Long JSON",
+        schema: directSchema,
+        maxTokens: 4096,
+      }),
+    ).result;
+    expect(truncatedRequests[0]?.options?.maxTokens).toBe(4096);
+    expect(truncatedOutcome).toMatchObject({ ok: false, error: { code: "truncated" } });
 
     // End-to-end createChatApp tool using ctx.sample({ prompt, schema }) forwards responseFormat
     // without mutating the user prompt with "Reply with JSON matching ...".
@@ -405,9 +478,6 @@ forEachRuntime((runtime) => {
         },
       }),
     ).result;
-    if (choiceResult.answer.type === "choice") {
-      expectTypeOf(choiceResult.answer.choice).toEqualTypeOf<"faq" | "billing">();
-    }
     expect(choiceResult.answer).toEqual({
       type: "choice",
       choice: "billing",
@@ -505,6 +575,47 @@ forEachRuntime((runtime) => {
       ).result,
     ).rejects.toThrow(DecisionError);
 
+    // 4b. Rejects out-of-range score (> criteria.length - 1) and wraps rejected SDK promises in DecisionError.
+    const badScoreRig = createPiAiDecisionRig({
+      api: "openai-decisions",
+      provider: "openai",
+      model: "gpt-decision-1",
+      answers: { decision: { type: "score", score: 5.2, confidence: 0.9 } },
+      stopReason: "stop",
+      timestamp: 1,
+    });
+    const badScoreProvider = createPiAiDecisionProvider(runtime, {
+      model: classifierModel,
+      classify: badScoreRig.classify,
+    });
+    await expect(
+      runtime.start(() =>
+        badScoreProvider.decide({
+          input: { text: "x" },
+          question: { type: "score", instructions: "Rate", criteria: ["Low", "Mid", "High"] },
+        }),
+      ).result,
+    ).rejects.toThrow(DecisionError);
+
+    const throwingProvider = createPiAiDecisionProvider(runtime, {
+      model: classifierModel,
+      classify: async () => {
+        throw new Error("HTTP 503");
+      },
+    });
+    await expect(
+      runtime.start(() =>
+        throwingProvider.decide({
+          input: { text: "x" },
+          question: {
+            type: "bool",
+            instructions: "Ok?",
+            criteria: { true: "Yes", false: "No" },
+          },
+        }),
+      ).result,
+    ).rejects.toMatchObject({ name: "DecisionError", code: "decision_provider_failed" });
+
     // 5. Rejects oversized >32 KiB input before dispatch.
     await expect(
       runtime.start(() =>
@@ -549,6 +660,9 @@ forEachRuntime((runtime) => {
       .decides()
       .samples()
       .execute(function* ({ text }, ctx) {
+        // Built-in `sample` and `decide` are NOT leaked onto `ctx.call` or `ctx.capabilities`.
+        expectTypeOf<keyof typeof ctx.call>().toEqualTypeOf<never>();
+        expectTypeOf<keyof typeof ctx.capabilities>().toEqualTypeOf<never>();
         const verdict = yield* ctx.decide({
           input: { text },
           question: {
@@ -560,6 +674,9 @@ forEachRuntime((runtime) => {
             ] as const,
           },
         });
+        if (verdict.answer.type === "choice") {
+          expectTypeOf(verdict.answer.choice).toEqualTypeOf<"escalate" | "reply">();
+        }
         if (verdict.answer.type === "refusal" || verdict.answer.choice === "escalate") {
           return { action: "escalated" as const, reply: null };
         }
@@ -571,6 +688,7 @@ forEachRuntime((runtime) => {
     const noopEffects = implementTool(audit, {});
     expect(typeof noopEffects).toBe("function");
 
+    // Wide DecisionProvider compiles with ZERO type casts (critical for custom providers & middleware).
     let decisionCalls = 0;
     const decider: DecisionProvider<never> = {
       *decide(request) {
@@ -579,7 +697,7 @@ forEachRuntime((runtime) => {
         const pick = text.includes("urgent") ? "escalate" : "reply";
         return {
           answer: {
-            type: "choice" as const,
+            type: "choice",
             choice: pick,
             confidence: 0.9,
             probabilities: [
@@ -589,7 +707,7 @@ forEachRuntime((runtime) => {
           },
           source: { api: "openai-decisions", provider: "openai", model: "d1", responseModel: null },
           usage: null,
-        } as never;
+        };
       },
     };
 
@@ -763,6 +881,49 @@ forEachRuntime((runtime) => {
       text: 'Done: {"action":"replied","reply":"Hello back!"}',
     });
   });
+});
+
+it("configureFramework accepts a lazy runtime-aware decide factory without performing IO at construction", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "framework-lazy-decide-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  let factoryCalls = 0;
+  const framework = configureFramework({
+    database: join(dir, "fw.sqlite"),
+    *decide(rt) {
+      factoryCalls += 1;
+      expect(rt).toBe(framework.runtime);
+      return {
+        *decide() {
+          return {
+            answer: { type: "bool", probability: 0.95 },
+            source: {
+              api: "openai-decisions",
+              provider: "openai",
+              model: "d1",
+              responseModel: null,
+            },
+            usage: null,
+          };
+        },
+      };
+    },
+  });
+  expect(factoryCalls).toBe(0);
+  const check = defineTool("fw/lazy-decide/1")
+    .parameters(z.object({ text: z.string() }))
+    .decides()
+    .execute(function* ({ text }, ctx) {
+      const res = yield* ctx.decide({
+        input: { text },
+        question: { type: "bool", instructions: "Ok?", criteria: { true: "Yes", false: "No" } },
+      });
+      return res.answer.type === "bool" ? res.answer.probability : 0;
+    });
+  const step = await framework.runtime.start(() =>
+    framework.host.operations.invoke(check, "lazy-1", { text: "hi" }),
+  ).result;
+  expect(factoryCalls).toBe(1);
+  expect(step).toEqual({ done: true, state: "completed", value: 0.95 });
 });
 
 it("strips .decides() cleanly in @sweatpan.ts/vite client transforms", () => {

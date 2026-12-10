@@ -82,13 +82,16 @@ export async function createPiAiCatalogDecisionProvider<Y>(
   let configured = false;
   try {
     configured = Boolean(await models.getAuth(selected));
-  } catch {
-    throw new Error(
+  } catch (error) {
+    throw new DecisionError(
+      "decision_provider_unavailable",
       `Authentication setup failed for ${providerName}. Check the server credentials.`,
+      { cause: error },
     );
   }
   if (!configured) {
-    throw new Error(
+    throw new DecisionError(
+      "decision_provider_unavailable",
       `No credentials configured for ${providerName}. Configure the provider credential before running decisions.`,
     );
   }

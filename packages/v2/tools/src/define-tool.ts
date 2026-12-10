@@ -67,13 +67,18 @@ function metadataBuilder(
   });
 }
 
-function* runToolSample(request: { prompt: string; schema?: z.ZodType }) {
-  const payload = request.schema
-    ? {
-        prompt: request.prompt,
-        schema: z.toJSONSchema(request.schema, { io: "input" }),
-      }
-    : { prompt: request.prompt };
+function* runToolSample(request: { prompt: string; schema?: z.ZodType; maxTokens?: number }) {
+  const payload: {
+    prompt: string;
+    schema?: Record<string, unknown>;
+    maxTokens?: number;
+  } = { prompt: request.prompt };
+  if (request.schema) {
+    payload.schema = z.toJSONSchema(request.schema, { io: "input" });
+  }
+  if (request.maxTokens !== undefined) {
+    payload.maxTokens = request.maxTokens;
+  }
   const answer = yield* toolSample.call(payload);
   if (!answer.ok) {
     throw new Error("Tool sampling failed", { cause: answer.error });

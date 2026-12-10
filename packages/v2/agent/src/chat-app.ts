@@ -1,7 +1,6 @@
-import { z } from "zod";
 import { defineChatAppProgram } from "./chat-program.ts";
-import { drainSample, limitChatRounds, type ChatSampling } from "@sweatpan.ts/chat";
-import type { DecisionProvider, JsonObject } from "@sweatpan.ts/providers";
+import { createToolSampleHandler, limitChatRounds, type ChatSampling } from "@sweatpan.ts/chat";
+import type { DecisionProvider } from "@sweatpan.ts/providers";
 import { createChatConversation } from "./chat-conversation.ts";
 import { createChatRun } from "./chat-run.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -52,7 +51,20 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
             sampling = rawSampling;
           }
           if (config.decide) {
-            decisionProvider = yield* config.decide();
+            const rawDecide = yield* config.decide();
+            const decisionLayers = config.decisionMiddleware ?? [];
+            if (decisionLayers.length) {
+              const api = runtime.composition.createApi<DecisionProvider<Y>>(
+                `${config.id}:decisions`,
+                rawDecide,
+              );
+              for (const layer of decisionLayers) {
+                yield* api.around(layer);
+              }
+              decisionProvider = api.operations;
+            } else {
+              decisionProvider = rawDecide;
+            }
           }
         }
         const store = yield* config.openStore();
@@ -76,51 +88,7 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
                 // Default tool sampling uses the app's configured model privately (never published as chat text).
                 // Structured requests pass `responseFormat` natively through `ChatSampling`.
                 // User installers run after and may override toolSample/toolDecision explicitly.
-                yield* effects.install(toolSample, function* ({ prompt, schema }) {
-                  const requestOptions = schema
-                    ? {
-                        toolChoice: "none" as const,
-                        responseFormat: {
-                          type: "json_schema" as const,
-                          name: "tool_sample",
-                          schema: schema as JsonObject,
-                        },
-                      }
-                    : { toolChoice: "none" as const };
-                  const result = yield* drainSample(
-                    sampling.stream({
-                      round: 0,
-                      tools: [],
-                      history: [{ role: "user", content: prompt }],
-                      options: requestOptions,
-                    }),
-                  );
-                  if (!result.ok) {
-                    return result;
-                  }
-                  const text = result.value.response.message.content
-                    .filter((part) => part.type === "text")
-                    .map((part) => part.text)
-                    .join("");
-                  if (!schema) {
-                    return { ok: true as const, value: text };
-                  }
-                  const stripped = text
-                    .trim()
-                    .replace(/^\`\`\`(?:json)?\s*/i, "")
-                    .replace(/\s*\`\`\`$/, "");
-                  try {
-                    return { ok: true as const, value: z.json().parse(JSON.parse(stripped)) };
-                  } catch (error) {
-                    return {
-                      ok: false as const,
-                      error: {
-                        code: "invalid-json",
-                        message: error instanceof Error ? error.message : String(error),
-                      },
-                    };
-                  }
-                });
+                yield* effects.install(toolSample, createToolSampleHandler(sampling));
                 if (decisionProvider) {
                   const decider = decisionProvider;
                   yield* effects.install(toolDecision, function* (request) {

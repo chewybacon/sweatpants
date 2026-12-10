@@ -87,6 +87,9 @@ export function validateDecisionRequest<Q extends DecisionQuestion>(
     throw new DecisionError("decision_request_invalid", "Decision input exceeds 32 KiB");
   }
   const { question } = request;
+  if (!isRecord(question)) {
+    throw new DecisionError("decision_request_invalid", "Decision question must be an object");
+  }
   if (
     typeof question.instructions !== "string" ||
     question.instructions.length === 0 ||
@@ -98,7 +101,11 @@ export function validateDecisionRequest<Q extends DecisionQuestion>(
     );
   }
   if (question.type === "choice") {
-    if (question.choices.length < 2 || question.choices.length > MAX_CHOICES) {
+    if (
+      !Array.isArray(question.choices) ||
+      question.choices.length < 2 ||
+      question.choices.length > MAX_CHOICES
+    ) {
       throw new DecisionError(
         "decision_request_invalid",
         "Decision choice question requires between 2 and 64 choices",
@@ -106,10 +113,14 @@ export function validateDecisionRequest<Q extends DecisionQuestion>(
     }
     const seen = new Set<string>();
     for (const choice of question.choices) {
-      if (!CHOICE_LABEL_RE.test(choice.value)) {
+      if (
+        !isRecord(choice) ||
+        typeof choice.value !== "string" ||
+        !CHOICE_LABEL_RE.test(choice.value)
+      ) {
         throw new DecisionError(
           "decision_request_invalid",
-          `Invalid decision choice label: ${choice.value}`,
+          `Invalid decision choice label: ${String(isRecord(choice) ? choice.value : choice)}`,
         );
       }
       if (
@@ -127,7 +138,11 @@ export function validateDecisionRequest<Q extends DecisionQuestion>(
       seen.add(choice.value);
     }
   } else if (question.type === "score") {
-    if (question.criteria.length < 2 || question.criteria.length > MAX_SCORE_CRITERIA) {
+    if (
+      !Array.isArray(question.criteria) ||
+      question.criteria.length < 2 ||
+      question.criteria.length > MAX_SCORE_CRITERIA
+    ) {
       throw new DecisionError(
         "decision_request_invalid",
         "Decision score question requires between 2 and 64 ordered criteria",
@@ -145,8 +160,9 @@ export function validateDecisionRequest<Q extends DecisionQuestion>(
         );
       }
     }
-  } else {
+  } else if (question.type === "bool") {
     if (
+      !isRecord(question.criteria) ||
       typeof question.criteria.true !== "string" ||
       question.criteria.true.length > MAX_INSTRUCTIONS_LEN ||
       typeof question.criteria.false !== "string" ||
@@ -157,6 +173,8 @@ export function validateDecisionRequest<Q extends DecisionQuestion>(
         "Decision bool criteria must be strings up to 8192 characters",
       );
     }
+  } else {
+    throw new DecisionError("decision_request_invalid", "Unknown decision question type");
   }
   return request;
 }
@@ -237,15 +255,18 @@ export function validateDecisionResult<Q extends DecisionQuestion>(
   }
 
   if (question.type === "score") {
+    const maxScore = question.criteria.length - 1;
     if (
       answer.type !== "score" ||
       typeof answer.score !== "number" ||
       !Number.isFinite(answer.score) ||
+      answer.score < 0 ||
+      answer.score > maxScore + 0.000001 ||
       !isUnitProbability(answer.confidence)
     ) {
       throw new DecisionError(
         "decision_response_invalid",
-        "Expected a valid score decision answer",
+        `Expected a valid score decision answer in [0, ${maxScore}]`,
       );
     }
     return raw as unknown as DecisionResult<DecisionAnswerFor<Q>>;

@@ -14,15 +14,25 @@ import { toolDecision } from "./decision.ts";
 
 const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
 
+type IsBuiltInOrChildEffect<E> =
+  E extends ToolDefinition<any, any, any, any>
+    ? true
+    : [E] extends [ToolSampleEffect]
+      ? [ToolSampleEffect] extends [E]
+        ? true
+        : false
+      : [E] extends [ToolDecisionEffect]
+        ? [ToolDecisionEffect] extends [E]
+          ? true
+          : false
+        : false;
+
 /** Exhaustive capability map for a tool's custom host capabilities.
  * Authored child tools and built-in `sample` / `decide` are host-provided and omitted here.
  * Plain functions return a value (or `reject(reason)` for a domain failure);
  * generator functions (`function*`) return `Operation<Outcome<O, E>, Y>`. */
 export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, Context, Y> = {
-  readonly [K in keyof D as D[K] extends
-    | ToolDefinition<any, any, any, any>
-    | ToolSampleEffect
-    | ToolDecisionEffect
+  readonly [K in keyof D as IsBuiltInOrChildEffect<D[K]> extends true
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
     ? (input: C, context: Context) => O | EffectRejection | Operation<Outcome<O, E>, Y>
@@ -31,10 +41,7 @@ export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, C
 
 /** Synchronous or runtime-agnostic capability map: works under any runtime without `<Y>` annotations. */
 export type SyncToolCapabilityHandlers<D extends Record<string, EffectDefinition>> = {
-  readonly [K in keyof D as D[K] extends
-    | ToolDefinition<any, any, any, any>
-    | ToolSampleEffect
-    | ToolDecisionEffect
+  readonly [K in keyof D as IsBuiltInOrChildEffect<D[K]> extends true
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
     ? (input: C) => O | EffectRejection | Operation<Outcome<O, E>, never>

@@ -214,6 +214,8 @@ export interface ToolSampleRequest {
   readonly prompt: string;
   /** Present when the tool called `ctx.sample({ prompt, schema })`; omitted for plain-text sampling. */
   readonly schema?: Record<string, unknown>;
+  /** Optional output token ceiling requested by the tool. */
+  readonly maxTokens?: number;
 }
 
 /** Host sampler implementation for tools that declare `.samples()`. Return a string for plain-text

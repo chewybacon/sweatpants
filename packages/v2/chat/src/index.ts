@@ -8,6 +8,7 @@ export type {
 } from "./contracts.ts";
 export {
   createProviderChatSampling,
+  createToolSampleHandler,
   drainSample,
   sampleText,
   singleSampleStream,

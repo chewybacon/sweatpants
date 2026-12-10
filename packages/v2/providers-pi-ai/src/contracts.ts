@@ -27,6 +27,9 @@ export interface PiAiProviderOptions {
    * Synchronous, selected at construction; must preserve message roles/order.
    * The returned context is snapshotted. Do not transform history in stream(). */
   readonly prepareContext?: (context: Context) => Context;
+  /** Optional host payload hook, chained safely AFTER internal `responseFormat` injection
+   * so hosts can reserve output limits or inspect wire payloads without clobbering `responseFormat`. */
+  readonly onPayload?: SimpleStreamOptions["onPayload"];
   /** SDK streamSimple driver from the host-owned model registry.
    * Must honor signal abortion and release pending iterator reads so return() can join. */
   readonly stream: (

@@ -1,1 +1,1 @@
-export { limitChatRounds } from "@sweatpan.ts/chat";
+export { createToolSampleHandler, limitChatRounds } from "@sweatpan.ts/chat";

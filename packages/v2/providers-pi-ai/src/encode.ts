@@ -71,6 +71,12 @@ function mapToolChoice(
   throw new Error(`Unsupported pi-ai toolChoice "required" for API: ${api}`);
 }
 
+function stripSchemaMeta(schema: Record<string, unknown>): Record<string, unknown> {
+  const copy = structuredClone(schema);
+  delete copy.$schema;
+  return copy;
+}
+
 function buildResponseFormatOnPayload(
   api: string,
   responseFormat: JsonSchemaResponseFormat,
@@ -79,7 +85,8 @@ function buildResponseFormatOnPayload(
   if (!RESPONSE_FORMAT_NAME_RE.test(name)) {
     throw new Error(`Invalid responseFormat name: ${name}`);
   }
-  const schema = structuredClone(responseFormat.schema);
+  const strict = responseFormat.strict ?? false;
+  const schema = stripSchemaMeta(responseFormat.schema);
 
   if (api === "openai-responses" || api === "azure-openai-responses") {
     return (payload) => {
@@ -95,7 +102,7 @@ function buildResponseFormatOnPayload(
         ...record,
         text: {
           ...existingText,
-          format: { type: "json_schema", name, schema: structuredClone(schema), strict: true },
+          format: { type: "json_schema", name, schema: structuredClone(schema), strict },
         },
       };
     };
@@ -110,7 +117,7 @@ function buildResponseFormatOnPayload(
         ...(payload as Record<string, unknown>),
         response_format: {
           type: "json_schema",
-          json_schema: { name, schema: structuredClone(schema), strict: true },
+          json_schema: { name, schema: structuredClone(schema), strict },
         },
       };
     };
@@ -126,7 +133,7 @@ function buildResponseFormatOnPayload(
         ...(payload as Record<string, unknown>),
         responseFormat: {
           type: "json_schema",
-          jsonSchema: { name, schemaDefinition: structuredClone(schema), strict: true },
+          jsonSchema: { name, schemaDefinition: structuredClone(schema), strict },
         },
       };
     };
@@ -157,9 +164,15 @@ function buildResponseFormatOnPayload(
       if (!payload || typeof payload !== "object") {
         return payload;
       }
+      const record = payload as Record<string, unknown>;
+      const existingOutput =
+        record.outputConfig && typeof record.outputConfig === "object"
+          ? (record.outputConfig as Record<string, unknown>)
+          : {};
       return {
-        ...(payload as Record<string, unknown>),
+        ...record,
         outputConfig: {
+          ...existingOutput,
           textFormat: {
             type: "json_schema",
             structure: {

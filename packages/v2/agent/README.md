@@ -83,7 +83,7 @@ work, opens no model provider, and acquires no Guest.
 | `@sweatpan.ts/agent/node`           | Node preset: `configureFramework`, `createNodeChatApp`                                                                                                                                                   |
 | `@sweatpan.ts/agent/infrastructure` | Shared storage/host setup without chat/model imports: `configureFramework`                                                                                                                               |
 | `@sweatpan.ts/agent/worker`         | Node worker guest entry: `serveChatWorker`                                                                                                                                                               |
-| `@sweatpan.ts/agent/helpers`        | Optional middleware helpers: `limitChatRounds`                                                                                                                                                           |
+| `@sweatpan.ts/agent/helpers`        | Optional helpers & middleware: `limitChatRounds`, `createToolSampleHandler`                                                                                                                              |
 | `@sweatpan.ts/agent/internal`       | Lower-level recorded-chat assembly: `defineAgent`, `createChatHttpServer`, `defineChatProgram`, `createChatToolBinding`, `createChatExecution`, `createChatConversation`, `createChatRun`, `drainSample` |
 
 ## Recorded chat execution (`@sweatpan.ts/agent/internal`)

@@ -245,6 +245,9 @@ export type ModelGenerationOptions = {
     readonly type: "json_schema";
     readonly name?: string;
     readonly schema: JsonObject;
+    /** Opt into provider strict JSON Schema enforcement (OpenAI/Azure/Mistral).
+     * Defaults to `false` so standard schemas with optional properties work across vendors. */
+    readonly strict?: boolean;
   };
 };
 
@@ -406,12 +409,14 @@ export type DecisionChoiceAnswer<Value extends string = string> = {
   readonly probabilities: readonly DecisionChoiceProbability<Value>[];
 };
 
+/** Score answer over ordered `criteria` (`0 <= score <= criteria.length - 1`, continuous expected level). */
 export type DecisionScoreAnswer = {
   readonly type: "score";
   readonly score: number;
   readonly confidence: number;
 };
 
+/** Bool answer with probability in `[0, 1]` that the `true` criterion holds. */
 export type DecisionBoolAnswer = {
   readonly type: "bool";
   readonly probability: number;
@@ -449,11 +454,12 @@ export type DecisionResultFor<Req extends DecisionRequest> = DecisionResult<
   DecisionAnswerFor<Req["question"]>
 >;
 
-/** Independent structured classifier boundary; completion is authoritative provider output. */
+/** Independent structured classifier boundary; completion is authoritative provider output.
+ * Intentionally wide (`DecisionRequest -> DecisionResult`) so custom providers and scoped
+ * `.around` middleware (routing, fallbacks, budgets) compose without casts. Consumer-facing
+ * callers (`ctx.decide`) narrow the answer type against the authored question. */
 export interface DecisionProvider<Y> {
-  decide<const Q extends DecisionQuestion>(
-    request: DecisionRequest<Q>,
-  ): Operation<DecisionResult<DecisionAnswerFor<Q>>, Y>;
+  decide(request: DecisionRequest): Operation<DecisionResult, Y>;
 }
 
 /** Model-specific counting or explicitly labelled estimation of this complete request. */

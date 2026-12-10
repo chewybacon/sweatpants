@@ -110,6 +110,8 @@ export interface ChatAppConfig<Y> {
   readonly maxRounds?: number;
   /** Optional scoped sampling middleware (for example, from `@sweatpan.ts/agent/helpers`). */
   readonly samplingMiddleware?: readonly OperationMiddleware<ChatSampling<NoInfer<Y>>>[];
+  /** Optional scoped decision middleware (routing, fallbacks, or budget guards around `decide`). */
+  readonly decisionMiddleware?: readonly OperationMiddleware<DecisionProvider<NoInfer<Y>>>[];
   readonly configureConversation?: (
     conversation: ChatConversation<NoInfer<Y>>,
   ) => Operation<void, NoInfer<Y>>;
@@ -146,6 +148,8 @@ export interface NodeChatAppConfig {
   readonly maxRounds?: number;
   /** Optional scoped sampling middleware (for example, from `@sweatpan.ts/agent/helpers`). */
   readonly samplingMiddleware?: readonly OperationMiddleware<ChatSampling<EffectionYield>>[];
+  /** Optional scoped decision middleware (routing, fallbacks, or budget guards around `decisionModel` / `framework.decide`). */
+  readonly decisionMiddleware?: readonly OperationMiddleware<DecisionProvider<EffectionYield>>[];
   readonly configureConversation?: (
     conversation: ChatConversation<EffectionYield>,
   ) => Operation<void, EffectionYield>;

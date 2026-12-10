@@ -7,7 +7,6 @@ import {
   validateDecisionResult,
   type ChatImageContentPart,
   type DecisionAnswer,
-  type DecisionAnswerFor,
   type DecisionProvider,
   type DecisionQuestion,
   type DecisionRequest,
@@ -128,9 +127,7 @@ export function createPiAiDecisionProvider<Y>(
   const apiKey = options.apiKey;
 
   return {
-    *decide<const Q extends DecisionQuestion>(
-      request: DecisionRequest<Q>,
-    ): Operation<DecisionResult<DecisionAnswerFor<Q>>, Y> {
+    *decide(request: DecisionRequest): Operation<DecisionResult, Y> {
       const checked = validateDecisionRequest(structuredClone(request));
       const images = encodeImages(checked.images, model.input);
       const { wire, choiceMap } = toClassifierQuestion(checked.question);
@@ -142,8 +139,21 @@ export function createPiAiDecisionProvider<Y>(
         context.images = images;
       }
 
-      const result = yield* runtime.fromPromise((signal) =>
-        classify(structuredClone(model), context, { apiKey, signal, maxRetries: 0 }),
+      const result = yield* runtime.composition.catchError(
+        () =>
+          runtime.fromPromise((signal) =>
+            classify(structuredClone(model), context, { apiKey, signal, maxRetries: 0 }),
+          ),
+        function* (error) {
+          if (error instanceof DecisionError) {
+            throw error;
+          }
+          throw new DecisionError(
+            "decision_provider_failed",
+            error instanceof Error ? error.message : "Decision provider request failed",
+            { cause: error },
+          );
+        },
       );
       const parsed = classifierResultSchema.safeParse(result);
       if (!parsed.success) {
