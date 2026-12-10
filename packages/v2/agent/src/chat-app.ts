@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { defineChatAppProgram } from "./chat-program.ts";
 import { drainSample, limitChatRounds, type ChatSampling } from "@sweatpan.ts/chat";
+import type { DecisionProvider, JsonObject } from "@sweatpan.ts/providers";
 import { createChatConversation } from "./chat-conversation.ts";
 import { createChatRun } from "./chat-run.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { toolSample } from "@sweatpan.ts/tools/internal";
+import { toolDecision, toolSample } from "@sweatpan.ts/tools/internal";
 import { defineAgent } from "./define-agent.ts";
 import { collectAuthoredTools } from "./tool-catalog.ts";
 import { createChatHttpServer } from "./http-handlers.ts";
@@ -31,6 +32,7 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
             throw new Error("Read cannot sample");
           },
         };
+        let decisionProvider: DecisionProvider<Y> | undefined;
         if (command !== null) {
           const rawSampling = yield* config.sampling();
           const layers = [
@@ -48,6 +50,9 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
             sampling = api.operations;
           } else {
             sampling = rawSampling;
+          }
+          if (config.decide) {
+            decisionProvider = yield* config.decide();
           }
         }
         const store = yield* config.openStore();
@@ -69,16 +74,25 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
               textDeltas,
               *installEffects(effects) {
                 // Default tool sampling uses the app's configured model privately (never published as chat text).
-                // User installers run after and may override toolSample explicitly.
+                // Structured requests pass `responseFormat` natively through `ChatSampling`.
+                // User installers run after and may override toolSample/toolDecision explicitly.
                 yield* effects.install(toolSample, function* ({ prompt, schema }) {
-                  const content = schema
-                    ? `${prompt}\nReply with JSON matching ${JSON.stringify(schema)}`
-                    : prompt;
+                  const requestOptions = schema
+                    ? {
+                        toolChoice: "none" as const,
+                        responseFormat: {
+                          type: "json_schema" as const,
+                          name: "tool_sample",
+                          schema: schema as JsonObject,
+                        },
+                      }
+                    : { toolChoice: "none" as const };
                   const result = yield* drainSample(
                     sampling.stream({
                       round: 0,
                       tools: [],
-                      history: [{ role: "user", content }],
+                      history: [{ role: "user", content: prompt }],
+                      options: requestOptions,
                     }),
                   );
                   if (!result.ok) {
@@ -107,6 +121,13 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
                     };
                   }
                 });
+                if (decisionProvider) {
+                  const decider = decisionProvider;
+                  yield* effects.install(toolDecision, function* (request) {
+                    const result = yield* decider.decide(request);
+                    return { ok: true as const, value: result };
+                  });
+                }
                 for (const installer of installers) {
                   yield* installer({ effects });
                 }

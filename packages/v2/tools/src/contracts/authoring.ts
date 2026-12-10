@@ -1,12 +1,20 @@
 import type { z } from "zod";
 import type { toolSample } from "../sampling.ts";
+import type { toolDecision } from "../decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { LogicalScope, ScopeInstruction } from "@sweatpan.ts/execution";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
+import type {
+  DecisionAnswerFor,
+  DecisionQuestion,
+  DecisionRequest,
+  DecisionResult,
+} from "@sweatpan.ts/providers";
 
 export type ToolSampleEffect = typeof toolSample;
+export type ToolDecisionEffect = typeof toolDecision;
 
 /** Durable LLM sampling capability available to tool bodies that opt in via `.samples()`. */
 export interface ToolSampler {
@@ -17,6 +25,14 @@ export interface ToolSampler {
     prompt: string;
     schema: T;
   }): Operation<z.output<T>, CapabilityRequest>;
+}
+
+/** Durable structured classifier capability available to tool bodies that opt in via `.decides()`. */
+export interface ToolDecider {
+  /** Classify `input` against a `choice`, `score`, or `bool` question using the host's decision provider. */
+  decide<const Q extends DecisionQuestion>(
+    request: DecisionRequest<Q>,
+  ): Operation<DecisionResult<DecisionAnswerFor<Q>>, CapabilityRequest>;
 }
 
 /** Recording helper exposed to tool bodies as `ctx.record`. */
@@ -110,32 +126,39 @@ export interface ToolDefinition<
 }
 
 /**
- * Immutable builder retaining schema, capability, elicitation, and sampling inference.
- * `.capabilities()`, `.elicits()`, and `.samples()` compose in any order before `.execute()`.
+ * Immutable builder retaining schema, capability, elicitation, sampling, and decision inference.
+ * `.capabilities()`, `.elicits()`, `.samples()`, and `.decides()` compose in any order before `.execute()`.
  */
 export interface ToolBuilder<
   S extends StandardSchemaV1,
   D extends Record<string, EffectDefinition> = {},
   L extends Record<string, EffectDefinition> = {},
   Sampled extends boolean = false,
+  Decided extends boolean = false,
 > {
   /** Add declared capabilities without granting execution authority. Duplicate keys throw. */
   capabilities<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
-  ): ToolBuilder<S, D & Next, L, Sampled>;
+  ): ToolBuilder<S, D & Next, L, Sampled, Decided>;
   /** Add declared external interactions. Duplicate keys throw. */
   elicits<const Next extends Record<string, EffectDefinition>>(
     definitions: Next,
-  ): ToolBuilder<S, D, L & Next, Sampled>;
+  ): ToolBuilder<S, D, L & Next, Sampled, Decided>;
   /** Opt this tool into durable LLM sampling (`ctx.sample`). The host/agent installs the sampler. */
   samples: Sampled extends true
     ? never
-    : () => ToolBuilder<S, D & { sample: ToolSampleEffect }, L, true>;
+    : () => ToolBuilder<S, D & { sample: ToolSampleEffect }, L, true, Decided>;
+  /** Opt this tool into durable structured model decisions (`ctx.decide`). The host/agent installs the decision provider. */
+  decides: Decided extends true
+    ? never
+    : () => ToolBuilder<S, D & { decide: ToolDecisionEffect }, L, Sampled, true>;
   /** Finish the declaration, inferring the terminal result from the body. */
   execute<R>(
     body: <Y>(
       input: StandardSchemaV1.InferOutput<S>,
-      ctx: Sampled extends true ? ToolContext<D, L, Y> & ToolSampler : ToolContext<D, L, Y>,
+      ctx: ToolContext<D, L, Y> &
+        (Sampled extends true ? ToolSampler : unknown) &
+        (Decided extends true ? ToolDecider : unknown),
     ) => Operation<R, CapabilityRequest | ScopeInstruction>,
   ): ToolDefinition<S, D, L, R>;
 }

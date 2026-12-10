@@ -3,18 +3,26 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition, EffectRejection } from "@sweatpan.ts/core";
 import { isEffectRejection } from "@sweatpan.ts/core/internal";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
-import type { ToolDefinition, ToolSampleEffect } from "./contracts/authoring.ts";
+import type {
+  ToolDecisionEffect,
+  ToolDefinition,
+  ToolSampleEffect,
+} from "./contracts/authoring.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { toolSample } from "./sampling.ts";
+import { toolDecision } from "./decision.ts";
 
 const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
 
 /** Exhaustive capability map for a tool's custom host capabilities.
- * Authored child tools and built-in `sample` are host-provided and omitted here.
+ * Authored child tools and built-in `sample` / `decide` are host-provided and omitted here.
  * Plain functions return a value (or `reject(reason)` for a domain failure);
  * generator functions (`function*`) return `Operation<Outcome<O, E>, Y>`. */
 export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, Context, Y> = {
-  readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any> | ToolSampleEffect
+  readonly [K in keyof D as D[K] extends
+    | ToolDefinition<any, any, any, any>
+    | ToolSampleEffect
+    | ToolDecisionEffect
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
     ? (input: C, context: Context) => O | EffectRejection | Operation<Outcome<O, E>, Y>
@@ -23,7 +31,10 @@ export type ToolCapabilityHandlers<D extends Record<string, EffectDefinition>, C
 
 /** Synchronous or runtime-agnostic capability map: works under any runtime without `<Y>` annotations. */
 export type SyncToolCapabilityHandlers<D extends Record<string, EffectDefinition>> = {
-  readonly [K in keyof D as D[K] extends ToolDefinition<any, any, any, any> | ToolSampleEffect
+  readonly [K in keyof D as D[K] extends
+    | ToolDefinition<any, any, any, any>
+    | ToolSampleEffect
+    | ToolDecisionEffect
     ? never
     : K]: D[K] extends EffectDefinition<infer C, unknown, unknown, infer O, infer E>
     ? (input: C) => O | EffectRejection | Operation<Outcome<O, E>, never>
@@ -89,7 +100,7 @@ export function implementTool<
   handlers: ToolCapabilityHandlers<D, Context, Y>,
 ): (context: Context) => Operation<void, Y> {
   const entries = Object.entries(tool.capabilities).filter(
-    ([, effect]) => !isAuthoredTool(effect) && effect !== toolSample,
+    ([, effect]) => !isAuthoredTool(effect) && effect !== toolSample && effect !== toolDecision,
   );
   for (const [key] of entries) {
     if (typeof (handlers as Record<string, unknown>)[key] !== "function") {

@@ -81,6 +81,7 @@ export function createProviderChatSampling<Y>(
             options: {
               toolChoice: request.tools.length ? "auto" : "none",
               maxTokens: Math.min(model.maxOutputTokens ?? 2048, 2048),
+              ...request.options,
             },
           });
           const source = yield* provider.stream(inference.request);

@@ -1,7 +1,10 @@
 import { pathToFileURL } from "node:url";
 import { createNodeWorkerPlacement } from "@sweatpan.ts/execution-worker/node";
 import { createProviderChatSampling } from "@sweatpan.ts/chat";
-import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
+import {
+  createPiAiCatalogDecisionProvider,
+  createPiAiCatalogProvider,
+} from "@sweatpan.ts/providers-pi-ai";
 import type { EffectionYield } from "@sweatpan.ts/runtime-effection";
 import { configureFramework } from "./infrastructure.ts";
 import { createChatApp } from "./chat-app.ts";
@@ -45,5 +48,21 @@ export function createNodeChatApp(
       );
       return createProviderChatSampling(model, provider);
     },
+    decide: config.decisionModel
+      ? function* () {
+          const { provider } = yield* runtime.fromPromise(() =>
+            createPiAiCatalogDecisionProvider(
+              runtime,
+              config.decisionModel!,
+              process.env.OPENAI_BASE_URL ?? null,
+            ),
+          );
+          return provider;
+        }
+      : framework.decide
+        ? function* () {
+            return framework.decide!;
+          }
+        : undefined,
   });
 }

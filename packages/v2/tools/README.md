@@ -10,7 +10,7 @@ Parameters use Standard Schema (e.g. Zod). Capabilities are host-implemented eff
 
 - Use `ctx.call.<key>(input)` and `ctx.ask.<key>(input)` to unwrap the domain value directly.
 - Use `ctx.capabilities.<key>(input)` and `ctx.elicit("<key>", input)` when you want the raw `Outcome` to branch on domain failures.
-- Use `.named(...)` and `.description(...)` for model/MCP-facing metadata, and `.samples()` when the tool needs structured LLM sampling. With `@sweatpan.ts/vite`, browser UIs import the same `defineTool(...)` file directly and server bodies/capabilities are stripped at build time.
+- Use `.named(...)` and `.description(...)` for model/MCP-facing metadata, `.samples()` when the tool needs plain-text or Zod-structured LLM sampling (`ctx.sample`), and `.decides()` when the tool needs durable structured classification (`ctx.decide` for `choice` / `score` / `bool` questions). With `@sweatpan.ts/vite`, browser UIs import the same `defineTool(...)` file directly and server bodies/capabilities are stripped at build time.
 
 ```ts
 import { z } from "zod";

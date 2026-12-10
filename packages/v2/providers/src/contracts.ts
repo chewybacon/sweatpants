@@ -355,6 +355,107 @@ export interface ImageResponse {
   readonly responseId: string | null;
 }
 
+/** Structured classifier question types supported by `DecisionProvider`. */
+export type DecisionChoiceOption<Value extends string = string> = {
+  readonly value: Value;
+  readonly description: string;
+};
+
+export type DecisionChoiceQuestion<Value extends string = string> = {
+  readonly type: "choice";
+  readonly instructions: string;
+  readonly choices: readonly DecisionChoiceOption<Value>[];
+};
+
+export type DecisionScoreQuestion = {
+  readonly type: "score";
+  readonly instructions: string;
+  readonly criteria: readonly string[];
+};
+
+export type DecisionBoolQuestion = {
+  readonly type: "bool";
+  readonly instructions: string;
+  readonly criteria: {
+    readonly true: string;
+    readonly false: string;
+  };
+};
+
+export type DecisionQuestion<ChoiceValue extends string = string> =
+  | DecisionChoiceQuestion<ChoiceValue>
+  | DecisionScoreQuestion
+  | DecisionBoolQuestion;
+
+/** Portable structured decision request; adapters validate payload bounds and images. */
+export interface DecisionRequest<Question extends DecisionQuestion = DecisionQuestion> {
+  readonly input: Json;
+  readonly images?: readonly ChatImageContentPart[];
+  readonly question: Question;
+}
+
+export type DecisionChoiceProbability<Value extends string = string> = {
+  readonly value: Value;
+  readonly probability: number;
+};
+
+export type DecisionChoiceAnswer<Value extends string = string> = {
+  readonly type: "choice";
+  readonly choice: Value;
+  readonly confidence: number;
+  readonly probabilities: readonly DecisionChoiceProbability<Value>[];
+};
+
+export type DecisionScoreAnswer = {
+  readonly type: "score";
+  readonly score: number;
+  readonly confidence: number;
+};
+
+export type DecisionBoolAnswer = {
+  readonly type: "bool";
+  readonly probability: number;
+};
+
+export type DecisionRefusalAnswer = {
+  readonly type: "refusal";
+};
+
+export type DecisionAnswer<ChoiceValue extends string = string> =
+  | DecisionChoiceAnswer<ChoiceValue>
+  | DecisionScoreAnswer
+  | DecisionBoolAnswer
+  | DecisionRefusalAnswer;
+
+/** Narrowed answer union for a specific `DecisionQuestion`. */
+export type DecisionAnswerFor<Q extends DecisionQuestion> =
+  Q extends DecisionChoiceQuestion<infer V>
+    ? DecisionChoiceAnswer<V> | DecisionRefusalAnswer
+    : Q extends DecisionScoreQuestion
+      ? DecisionScoreAnswer | DecisionRefusalAnswer
+      : Q extends DecisionBoolQuestion
+        ? DecisionBoolAnswer | DecisionRefusalAnswer
+        : DecisionAnswer;
+
+/** Authoritative result of a structured decision request. */
+export interface DecisionResult<Answer extends DecisionAnswer = DecisionAnswer> {
+  readonly answer: Answer;
+  readonly source: ModelResponseSource;
+  readonly usage: ModelUsage | null;
+}
+
+/** Narrowed result type for a specific `DecisionRequest`. */
+export type DecisionResultFor<Req extends DecisionRequest> = DecisionResult<
+  DecisionAnswerFor<Req["question"]>
+>;
+
+/** Independent structured classifier boundary; completion is authoritative provider output. */
+export interface DecisionProvider<Y> {
+  decide<const Q extends DecisionQuestion>(
+    request: DecisionRequest<Q>,
+  ): Operation<DecisionResult<DecisionAnswerFor<Q>>, Y>;
+}
+
 /** Model-specific counting or explicitly labelled estimation of this complete request. */
 export interface ContextCounter<Y> {
   /** Count the exact prepared request, including tool schemas and supported media.

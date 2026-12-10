@@ -34,6 +34,7 @@ export type {
 export type {
   ToolBuilder,
   ToolContext,
+  ToolDecider,
   ToolDefinition,
   ToolRecord,
   ToolSampler,

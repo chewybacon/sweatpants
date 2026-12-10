@@ -69,7 +69,8 @@ The assembly supports two execution owners without changing tools:
 work, opens no model provider, and acquires no Guest.
 
 - **Capabilities & private children:** Declare private child tools in `.capabilities({ child })` and call `yield* ctx.call.child(input)`. Only tools in `tools: [...]` are published to the model. Set `effects` to one installer or an array (each receives `{ effects }`, matching `configureFramework`).
-- **Tool sampling (`.samples()`):** Tools that opt into `.samples()` automatically receive private model sampling via `ctx.sample({ prompt, schema? })`, using the app's configured model without leaking nested text into the visible transcript.
+- **Tool sampling (`.samples()`):** Tools that opt into `.samples()` automatically receive private model sampling via `ctx.sample({ prompt, schema? })`, passing `options.responseFormat` natively through `ChatSampling` without leaking nested text into the visible transcript.
+- **Tool decisions (`.decides()`):** Tools that opt into `.decides()` receive durable `ctx.decide({ input, question })` classification (`choice`, `score`, or `bool`) when `decide` (on `createChatApp` / `configureFramework`) or `decisionModel` (on `createNodeChatApp`) is configured.
 - **Round limits & middleware:** Set `maxRounds` to cap sampling rounds per turn, or pass `samplingMiddleware` / `configureConversation` for custom scoped policy.
 - **Node worker placement:** Set `worker: import.meta.resolve("#chat-worker")` (or a `URL`) on `createNodeChatApp`. The worker entry calls `await serveChatWorker({ id, tools })` from `@sweatpan.ts/agent/worker`.
 - **AG-UI output:** Pass `projectEvents: toAgUiEvents` (from `@sweatpan.ts/protocol-ag-ui`) to serve AG-UI events directly from `app.handlers`, or wrap `toAgUiEvents(run.events())` in caller-owned runs.

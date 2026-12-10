@@ -6,6 +6,9 @@ import type {
   ImageModel,
   ImagesContext,
   ImagesOptions,
+  ClassifierModel,
+  ClassifierContext,
+  ClassifierOptions,
 } from "@earendil-works/pi-ai";
 
 /** SDK event source. Values are validated at the adapter boundary, including terminal results. */
@@ -42,5 +45,17 @@ export interface PiAiImageProviderOptions {
     model: ImageModel<string>,
     context: ImagesContext,
     options: ImagesOptions,
+  ) => Promise<unknown>;
+}
+
+/** Separate classifier model and operation; never silently emulate via chat sampling. */
+export interface PiAiDecisionProviderOptions {
+  readonly model: ClassifierModel<string>;
+  readonly apiKey?: string;
+  /** Host registry driver (`models.classify`); must honor the supplied abort signal. */
+  readonly classify: (
+    model: ClassifierModel<string>,
+    context: ClassifierContext,
+    options: ClassifierOptions,
   ) => Promise<unknown>;
 }

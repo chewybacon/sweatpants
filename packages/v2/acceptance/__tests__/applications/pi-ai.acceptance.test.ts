@@ -231,8 +231,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           ],
         },
       },
-      { ...request, options: { responseFormat: { type: "json_schema", schema: {} } } },
+      { ...request, options: { topP: 0.9 } },
+      { ...request, options: { topK: 40 } },
+      // `toolChoice: "required"` requires at least one declared tool.
       { ...request, options: { toolChoice: "required" } },
+      {
+        ...request,
+        options: { responseFormat: { type: "json_schema", name: "bad name!", schema: {} } },
+      },
       {
         context: {
           tools: [],

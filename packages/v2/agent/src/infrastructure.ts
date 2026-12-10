@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Operation } from "@standard-durability/core";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
+import type { DecisionProvider } from "@sweatpan.ts/providers";
 import { createRuntime, type EffectionYield } from "@sweatpan.ts/runtime-effection";
 import { createSqliteConversationStore } from "@sweatpan.ts/storage-sqlite";
 import { createToolHost, type ToolSampleHandler } from "@sweatpan.ts/tools";
@@ -22,8 +23,10 @@ export function configureFramework(config: {
   readonly effects?: FrameworkEffectsInstaller | readonly FrameworkEffectsInstaller[];
   /** Optional sampler for direct/MCP tools that declare `.samples()`. */
   readonly sample?: ToolSampleHandler<EffectionYield>;
+  /** Optional decision provider for direct/MCP tools that declare `.decides()`. */
+  readonly decide?: DecisionProvider<EffectionYield>;
 }) {
-  const { database, sample } = config;
+  const { database, sample, decide } = config;
   if (!database || database === ":memory:") {
     throw new Error("Framework storage needs a persistent SQLite path across commands");
   }
@@ -46,6 +49,7 @@ export function configureFramework(config: {
     name: "tools",
     storage,
     sample,
+    decide,
     configure: effects,
   });
   function* openStore() {
@@ -58,5 +62,5 @@ export function configureFramework(config: {
       serializer: v8Serializer,
     });
   }
-  return Object.freeze({ runtime, host, openStore, effects });
+  return Object.freeze({ runtime, host, openStore, effects, decide });
 }

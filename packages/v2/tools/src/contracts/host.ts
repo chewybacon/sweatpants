@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
+import type { DecisionProvider } from "@sweatpan.ts/providers";
 import type { z } from "zod";
 import type { GuestPlacement } from "@sweatpan.ts/execution";
 import type {
@@ -234,6 +235,9 @@ export interface ToolHostOptions<Y> {
   /** Optional sampler for tools that declare `.samples()`. Installed before `configure` so
    * `configure` may wrap or override it. Declaring `.samples()` still gates access. */
   readonly sample?: ToolSampleHandler<Y>;
+  /** Optional decision provider for tools that declare `.decides()`. Installed before `configure`
+   * so `configure` may wrap or override it. Declaring `.decides()` still gates access. */
+  readonly decide?: DecisionProvider<Y>;
   /** Installs effects and policy on each session during `run` (root and every invoked
    * declared child), after declared child routing is installed at `min`. `context.tool` identifies
    * the session's tool definition. Override a declared child route via `context.host.around({ child })`.

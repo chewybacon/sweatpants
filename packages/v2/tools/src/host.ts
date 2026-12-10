@@ -29,6 +29,7 @@ import { createInvocationDriver } from "./invocation.ts";
 import { collectInvocationTools } from "./invocation-catalog.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { toolSample } from "./sampling.ts";
+import { toolDecision } from "./decision.ts";
 import { installToolRouting } from "./middleware.ts";
 import {
   declaredInteraction,
@@ -136,6 +137,13 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }
     if (options.sample) {
       yield* session.effects.install(toolSample, options.sample);
+    }
+    if (options.decide) {
+      const decisionProvider = options.decide;
+      yield* session.effects.install(toolDecision, function* (request) {
+        const result = yield* decisionProvider.decide(request);
+        return { ok: true as const, value: result };
+      });
     }
     if (options.configure) {
       const context: ToolRunContext<Y> = {

@@ -4,8 +4,9 @@ import type {
   Message,
   SimpleStreamOptions,
   AssistantMessage,
+  ToolChoice,
 } from "@earendil-works/pi-ai";
-import type { ChatMessagePart, ModelRequest } from "@sweatpan.ts/providers";
+import type { ChatMessagePart, ModelGenerationOptions, ModelRequest } from "@sweatpan.ts/providers";
 
 import { encodeContent } from "./content.ts";
 
@@ -17,6 +18,183 @@ const usage = {
   totalTokens: 0,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
+
+const REQUIRED_TOOL_CHOICE_APIS = new Set([
+  "openai-responses",
+  "azure-openai-responses",
+  "openai-completions",
+  "mistral-conversations",
+]);
+
+const ANY_TOOL_CHOICE_APIS = new Set([
+  "anthropic-messages",
+  "bedrock-converse-stream",
+  "google-generative-ai",
+  "google-vertex",
+]);
+
+const RESPONSE_FORMAT_APIS = new Set([
+  "openai-responses",
+  "azure-openai-responses",
+  "openai-completions",
+  "mistral-conversations",
+  "anthropic-messages",
+  "bedrock-converse-stream",
+  "google-generative-ai",
+  "google-vertex",
+]);
+
+const RESPONSE_FORMAT_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+type JsonSchemaResponseFormat = NonNullable<ModelGenerationOptions["responseFormat"]>;
+
+function mapToolChoice(
+  toolChoice: ModelGenerationOptions["toolChoice"],
+  api: string,
+  hasTools: boolean,
+): ToolChoice | undefined {
+  if (toolChoice === undefined || toolChoice === "auto" || toolChoice === "none") {
+    return toolChoice;
+  }
+  if (!hasTools) {
+    throw new Error('Pi-ai toolChoice "required" requires at least one declared tool');
+  }
+  if (REQUIRED_TOOL_CHOICE_APIS.has(api)) {
+    // pi-ai streamSimple's narrow ToolChoice union omits "required", while all four
+    // OpenAI/Mistral APIs forward options.toolChoice verbatim onto their wire request.
+    return "required" as unknown as ToolChoice;
+  }
+  if (ANY_TOOL_CHOICE_APIS.has(api)) {
+    // Anthropic, Bedrock Converse, and Google APIs accept "any" for forced tool use.
+    return "any" as unknown as ToolChoice;
+  }
+  throw new Error(`Unsupported pi-ai toolChoice "required" for API: ${api}`);
+}
+
+function buildResponseFormatOnPayload(
+  api: string,
+  responseFormat: JsonSchemaResponseFormat,
+): NonNullable<SimpleStreamOptions["onPayload"]> {
+  const name = responseFormat.name ?? "response";
+  if (!RESPONSE_FORMAT_NAME_RE.test(name)) {
+    throw new Error(`Invalid responseFormat name: ${name}`);
+  }
+  const schema = structuredClone(responseFormat.schema);
+
+  if (api === "openai-responses" || api === "azure-openai-responses") {
+    return (payload) => {
+      if (!payload || typeof payload !== "object") {
+        return payload;
+      }
+      const record = payload as Record<string, unknown>;
+      const existingText =
+        record.text && typeof record.text === "object"
+          ? (record.text as Record<string, unknown>)
+          : {};
+      return {
+        ...record,
+        text: {
+          ...existingText,
+          format: { type: "json_schema", name, schema: structuredClone(schema), strict: true },
+        },
+      };
+    };
+  }
+
+  if (api === "openai-completions") {
+    return (payload) => {
+      if (!payload || typeof payload !== "object") {
+        return payload;
+      }
+      return {
+        ...(payload as Record<string, unknown>),
+        response_format: {
+          type: "json_schema",
+          json_schema: { name, schema: structuredClone(schema), strict: true },
+        },
+      };
+    };
+  }
+
+  if (api === "mistral-conversations") {
+    return (payload) => {
+      if (!payload || typeof payload !== "object") {
+        return payload;
+      }
+      // Mistral SDK payload uses camelCase `responseFormat` before wire serialization.
+      return {
+        ...(payload as Record<string, unknown>),
+        responseFormat: {
+          type: "json_schema",
+          jsonSchema: { name, schemaDefinition: structuredClone(schema), strict: true },
+        },
+      };
+    };
+  }
+
+  if (api === "anthropic-messages") {
+    return (payload) => {
+      if (!payload || typeof payload !== "object") {
+        return payload;
+      }
+      const record = payload as Record<string, unknown>;
+      const existing =
+        record.output_config && typeof record.output_config === "object"
+          ? (record.output_config as Record<string, unknown>)
+          : {};
+      return {
+        ...record,
+        output_config: {
+          ...existing,
+          format: { type: "json_schema", schema: structuredClone(schema) },
+        },
+      };
+    };
+  }
+
+  if (api === "bedrock-converse-stream") {
+    return (payload) => {
+      if (!payload || typeof payload !== "object") {
+        return payload;
+      }
+      return {
+        ...(payload as Record<string, unknown>),
+        outputConfig: {
+          textFormat: {
+            type: "json_schema",
+            structure: {
+              jsonSchema: {
+                name,
+                schema: JSON.stringify(schema),
+              },
+            },
+          },
+        },
+      };
+    };
+  }
+
+  // google-generative-ai / google-vertex
+  return (payload) => {
+    if (!payload || typeof payload !== "object") {
+      return payload;
+    }
+    const record = payload as Record<string, unknown>;
+    const existingConfig =
+      record.config && typeof record.config === "object"
+        ? (record.config as Record<string, unknown>)
+        : {};
+    return {
+      ...record,
+      config: {
+        ...existingConfig,
+        responseMimeType: "application/json",
+        responseJsonSchema: structuredClone(schema),
+      },
+    };
+  };
+}
+
 function assistant(part: ChatMessagePart): AssistantMessage["content"][number] {
   if (part.type === "text") {
     return { type: "text", text: part.text };
@@ -48,6 +226,7 @@ function assistant(part: ChatMessagePart): AssistantMessage["content"][number] {
   }
   throw new Error(`Unsupported pi-ai assistant modality: ${part.type}`);
 }
+
 export function encode(
   request: ModelRequest,
   model: Model<string>,
@@ -56,14 +235,16 @@ export function encode(
   const { responseFormat, topP, topK, thinking, toolChoice, ...options } = structuredClone(
     request.options ?? {},
   );
-  if (
-    responseFormat !== undefined ||
-    topP !== undefined ||
-    topK !== undefined ||
-    toolChoice === "required"
-  ) {
+  if (topP !== undefined || topK !== undefined) {
     throw new Error("Unsupported pi-ai generation option");
   }
+  if (responseFormat !== undefined && !RESPONSE_FORMAT_APIS.has(model.api)) {
+    throw new Error(`Unsupported pi-ai responseFormat for API: ${model.api}`);
+  }
+  const mappedToolChoice = mapToolChoice(toolChoice, model.api, context.tools.length > 0);
+  const onPayload = responseFormat
+    ? buildResponseFormatOnPayload(model.api, responseFormat)
+    : undefined;
   if (
     options.maxTokens !== undefined &&
     (!Number.isSafeInteger(options.maxTokens) ||
@@ -143,6 +324,14 @@ export function encode(
   if (pending.size) {
     throw new Error("Unsettled pi-ai tool calls");
   }
+  const encodedOptions: SimpleStreamOptions = {
+    ...options,
+    toolChoice: mappedToolChoice,
+    reasoning: thinking === "off" ? undefined : thinking,
+  };
+  if (onPayload) {
+    encodedOptions.onPayload = onPayload;
+  }
   return {
     context: {
       messages,
@@ -153,6 +342,6 @@ export function encode(
         parameters: structuredClone(tool.parameters),
       })),
     },
-    options: { ...options, toolChoice, reasoning: thinking === "off" ? undefined : thinking },
+    options: encodedOptions,
   };
 }
