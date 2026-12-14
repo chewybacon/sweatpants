@@ -86,7 +86,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
       );
     }
     function ownedLink(childId: string) {
-      return invoke((_tree, records) => readOwnedLink(records, id, childId));
+      return invoke((_tree, records) => readOwnedLink(records, options.equals, id, childId));
     }
     function interactionBinding<CQ, CV, CE>(
       link: ChildLink,
@@ -110,7 +110,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
           const links = (yield* records.request(id, requestId))?.children ?? [];
           const verified: ChildLink[] = [];
           for (const link of links) {
-            const owned = yield* readOwnedLink(records, id, link.childId);
+            const owned = yield* readOwnedLink(records, options.equals, id, link.childId);
             if (owned.requestId !== requestId) {
               throw new Error("Inconsistent child boundary");
             }
@@ -158,7 +158,12 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
                 "Execution outside this owned subtree",
               );
             }
-            const edge = yield* readOwnedLink(records, record.parent.parentId, current);
+            const edge = yield* readOwnedLink(
+              records,
+              options.equals,
+              record.parent.parentId,
+              current,
+            );
             leaf ??= edge;
             current = edge.parentId;
           }
@@ -255,6 +260,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         const outcome = definition.outcome;
         const links = yield* invoke((tree) =>
           tree.acquire(id, requestId, {
+            pending: definition.pending,
             children: [definition],
             outcome: (values: readonly C[]) => outcome(values[0]!),
           }),
@@ -280,6 +286,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
 /** Verify both directions of one persisted edge in the caller's transaction. */
 function* readOwnedLink<Y>(
   records: JournalRecords<Y>,
+  equals: JournalBindingOptions["equals"],
   parentId: string,
   childId: string,
 ): Operation<ChildLink, Y> {
@@ -290,11 +297,24 @@ function* readOwnedLink<Y>(
   }
   const request = yield* records.request(parentId, link.requestId);
   const stored = request?.children?.find((entry) => entry.childId === childId);
+  if (request?.boundary) {
+    const parent = (yield* records.get(parentId))?.snapshot;
+    // Historical links stay readable after settlement. Active links must
+    // still be attached to the exact boundary witnessed at acquisition.
+    if (
+      !parent ||
+      (child.snapshot.status === "running" &&
+        (parent.status !== "running" ||
+          !equals(parent.pending, request.boundary) ||
+          !equals(parent.children, request.children)))
+    ) {
+      throw new Error("Incompatible active child ownership");
+    }
+  }
   if (
     !stored ||
-    stored.parentId !== parentId ||
-    stored.requestId !== link.requestId ||
-    stored.program !== link.program ||
+    !equals(stored, link) ||
+    (link.binding !== undefined && !request?.boundary) ||
     child.snapshot.program !== link.program
   ) {
     throw new Error("Inconsistent owned child link");

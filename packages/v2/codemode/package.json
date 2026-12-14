@@ -8,6 +8,30 @@
   ],
   "type": "module",
   "exports": {
+    "./node": {
+      "development": {
+        "types": "./src/node.ts",
+        "import": "./src/node.ts"
+      },
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
+    "./build": {
+      "development": {
+        "types": "./src/build.ts",
+        "import": "./src/build.ts"
+      },
+      "types": "./dist/build.d.ts",
+      "import": "./dist/build.js"
+    },
+    "./playground": {
+      "development": {
+        "types": "./src/playground.ts",
+        "import": "./src/playground.ts"
+      },
+      "types": "./dist/playground.d.ts",
+      "import": "./dist/playground.js"
+    },
     ".": {
       "development": {
         "types": "./src/index.ts",
@@ -26,9 +50,30 @@
   "dependencies": {
     "@standard-durability/core": "workspace:*",
     "@sweatpan.ts/codemode-runtime": "workspace:*",
-    "@sweatpan.ts/runtime": "workspace:*"
+    "@sweatpan.ts/core": "workspace:*",
+    "@sweatpan.ts/durable": "workspace:*",
+    "@sweatpan.ts/execution": "workspace:*",
+    "@sweatpan.ts/hosting": "workspace:*",
+    "@sweatpan.ts/runtime": "workspace:*",
+    "@sweatpan.ts/tools": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@sweatpan.ts/codemode-runtime-lua": "workspace:*",
+    "@sweatpan.ts/tool-build": "workspace:*",
+    "@types/node": "catalog:",
     "typescript": "catalog:"
+  },
+  "peerDependencies": {
+    "@sweatpan.ts/codemode-runtime-lua": "workspace:*",
+    "@sweatpan.ts/tool-build": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@sweatpan.ts/codemode-runtime-lua": {
+      "optional": true
+    },
+    "@sweatpan.ts/tool-build": {
+      "optional": true
+    }
   }
 }

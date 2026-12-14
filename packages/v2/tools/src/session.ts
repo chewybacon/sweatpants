@@ -8,6 +8,7 @@ import {
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
+import { directTools } from "./invocation-catalog.ts";
 import { createToolAcquisition } from "./acquisition.ts";
 import { createToolAdmission } from "./apis.ts";
 import { respondToInteraction } from "./interaction-request.ts";
@@ -118,11 +119,30 @@ export function createToolSession<
       }
       yield* installGuestRetention(runtime.composition, host, recovery, journal);
       yield* host.around(acquisition.admission);
-      yield* installElicitHandlers(host, effects, tool);
-      if (options.configure) {
-        yield* options.configure(session);
+      // A bare session has no child routing strategy. It must not turn an
+      // unanswered durable request into an ordinary effect attempt either.
+      const owned = new Set([...directTools(tool)].map((entry) => entry.id));
+      if (owned.size) {
+        yield* host.around({
+          *child([pending], next) {
+            const route = yield* next(pending);
+            if (!route && owned.has(pending.request.effect)) {
+              throw new Error("A durable call requires an owned route");
+            }
+            return route;
+          },
+        });
       }
-      return yield* work();
+      yield* installElicitHandlers(host, effects, tool);
+      if (options.defaults) {
+        yield* options.defaults(effects);
+      }
+      return yield* runtime.composition.scoped(function* () {
+        if (options.configure) {
+          yield* options.configure(session);
+        }
+        return yield* work();
+      });
     });
   }
   return session;

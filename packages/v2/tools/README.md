@@ -42,9 +42,10 @@ export const investigate = defineTool("tools/investigate/1")
   });
 ```
 
-Declared authored tools listed in `.capabilities({ childTool })` compose automatically:
-calling `yield* ctx.call.childTool(args)` runs the child in its own durable journal and
-routes any child elicitations back to the caller.
+Declare a nested tool with `.capabilities({ reserveSeat })` and request it with
+`yield* ctx.call.reserveSeat(flight)`. A product host runs the authored body
+by default. It gives the child its own journal and routes its questions to
+the caller. Discovery does not expose the child as a public entry or grant access.
 
 ## Running tools with `createToolHost`
 
@@ -71,6 +72,39 @@ const host = createToolHost(runtime, {
   },
 });
 ```
+
+### Select durable implementations
+
+`createToolHost`, `createChatApp` and `configureFramework` accept a routing policy.
+Omit it for the local authored default. Use `fallback: "none"` to require an
+explicit binding for every nested call. You still invoke the root directly.
+
+```ts
+const rehearsal = configureFramework({
+  database: "rehearsal.sqlite",
+  routing: { fallback: "none", revision: "travel/1" },
+  simulation: { responders: [chooseSeat] },
+  *effects({ effects }) {
+    yield* effects.install(reserveSeat, { kind: "owned", revision: "seat/1" });
+    yield* effects.install(issueTicket, simulatedIssuer);
+  },
+});
+```
+
+The nearest explicit binding wins. One scope cannot install two choices for
+the same declaration. An owned binding with no `placement` runs locally, even
+when the default uses a worker. To use a worker for this call only, pass its
+`placement` on the binding. The worker receives the program ID and normalized
+input. The host keeps the grants and journal. A missing or failed route never
+dispatches another implementation. Do not replace a durable call with a
+handler: handlers record outcomes, not child progress.
+
+Change the binding revision when its implementation, placement or captured
+configuration changes. Change the routing revision when policy changes. For
+an authored default worker, supply a routing revision covering that worker.
+The host checks this evidence when reopening a child. Restore the original
+deployment to resume an incompatible call. An older unversioned child cannot
+advance without independent proof of its program and deployment.
 
 ### Scoped iteration (`host.drive`)
 
@@ -121,7 +155,7 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 
 - **Placement ≠ grant ≠ exposure:** Installing a handler in `configure` never grants undeclared capabilities or exposes a tool.
 - **Durable grant authority:** A reply requires the exact `ResolutionGrant` of the pending wait. Foreign, forged, or conflicting replies throw `InvocationError`; identical retries return `{ duplicate: true }`.
-- **Automatic child routing:** Declared child tools in `.capabilities(...)` are routed at `min` precedence and share `configure(context)` (inspect `context.tool` or override via `context.host.around({ child })`).
+- **Child routing:** The host installs declared routes at minimum precedence. It calls `configure(context)` in a fresh scope for each session. A bare low-level session does not install routes.
 - **No hidden runtime or scheduler:** Callers own their native task, abort signal, and authentication boundary.
 
 ## Package entry points

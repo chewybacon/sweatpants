@@ -1,8 +1,12 @@
 import { unplugin as stylex } from "@stylexjs/unplugin";
 import { defineConfig } from "vitest/config";
 
+// Vitest has no HTTP server to close the StyleX HMR interval. Keep the
+// transforms but leave the dev-server hook to the actual application builds.
+const { configureServer: _hmr, ...stylexTransforms } = stylex.vite({ useCSSLayers: true });
+
 export default defineConfig({
-  plugins: [stylex.vite({ useCSSLayers: true })],
+  plugins: [stylexTransforms],
   resolve: { conditions: ["development"] },
   test: {
     projects: [

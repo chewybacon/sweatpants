@@ -14,7 +14,7 @@ import {
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type { InvocationProgram, InvocationStep } from "@sweatpan.ts/tools";
-import { collectInvocationTools } from "@sweatpan.ts/tools/internal";
+import { indexInvocationTools } from "@sweatpan.ts/tools/internal";
 import type { McpApp, McpAppOptions, McpEnvironment, McpElicitation } from "./contracts.ts";
 import { projectForm, readForm, toJsonSchema } from "./forms.ts";
 import type { McpForm, McpPendingInteraction, McpRequestState } from "./types.ts";
@@ -58,10 +58,10 @@ function argumentsSchema(tool: InvocationProgram): StandardSchemaWithJSON {
 }
 
 function collectExposureElicits(
-  root: InvocationProgram,
+  reachable: ReadonlySet<InvocationProgram>,
 ): ReadonlyMap<string, ReadonlyMap<string, McpForm>> {
   const byProgram = new Map<string, ReadonlyMap<string, McpForm>>();
-  for (const program of collectInvocationTools(root).values()) {
+  for (const program of reachable) {
     const forms = new Map<string, McpForm>();
     for (const [key, effect] of Object.entries(program.elicits)) {
       forms.set(key, projectForm(`${program.id}.${key}`, effect));
@@ -95,6 +95,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
   const createExecutionId = options.createExecutionId ?? (() => crypto.randomUUID());
   const names = new Set<string>();
   const host = environment.host.operations;
+  const inventory = indexInvocationTools(options.tools);
   const exposures: Exposure[] = options.tools.map((tool) => {
     const name = tool.name ?? tool.id;
     if (names.has(name)) {
@@ -105,7 +106,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       name,
       tool,
       inputSchema: argumentsSchema(tool),
-      elicits: collectExposureElicits(tool),
+      elicits: collectExposureElicits(inventory.reachable(tool)),
     };
   });
 

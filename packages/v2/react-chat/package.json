@@ -35,6 +35,7 @@
     "@standard-durability/core": "workspace:*",
     "@standard-schema/spec": "catalog:",
     "@sweatpan.ts/chat-client": "workspace:*",
+    "@sweatpan.ts/codemode": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*",
     "@sweatpan.ts/tools": "workspace:*"

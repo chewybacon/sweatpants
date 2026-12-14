@@ -24,6 +24,14 @@
       },
       "types": "./dist/internal.d.ts",
       "import": "./dist/internal.js"
+    },
+    "./portable": {
+      "development": {
+        "types": "./src/portable.ts",
+        "import": "./src/portable.ts"
+      },
+      "types": "./dist/portable.d.ts",
+      "import": "./dist/portable.js"
     }
   },
   "scripts": {

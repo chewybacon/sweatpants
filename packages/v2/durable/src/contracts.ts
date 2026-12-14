@@ -100,6 +100,8 @@ export interface PendingRequest<Q> {
 
 /** An owned call belongs to one exact parent boundary, including across replay. */
 export interface ChildLink {
+  /** Opaque selection pinned at acquisition. Only the owner interprets it. */
+  readonly binding?: string;
   readonly parentId: string;
   readonly requestId: string;
   readonly childId: string;
@@ -140,6 +142,8 @@ export interface Journal<R, Q, V, E, S, Y> {
       /** Existing registration for the current pending request, read atomically with
        * state. Absent before registration or after acceptance; never creates authority. */
       readonly interaction?: InteractionRegistration;
+      /** A delivery began at this frontier without a recorded outcome. */
+      readonly occupied?: true;
     },
     Y
   >;
@@ -339,6 +343,9 @@ export interface JournalBindingOptions {
 
 /** Owned call assembly; program/input are compared on reacquisition. */
 export interface OwnedChildOptions<R, V, E> {
+  /** Recheck the exact observed boundary after asynchronous admission. */
+  readonly pending?: PendingRequest<unknown>;
+  readonly binding?: string;
   readonly program: string;
   readonly input: unknown;
   /** Pure terminal projection. Must not perform effects; failures leave both journals unchanged. */
@@ -347,9 +354,10 @@ export interface OwnedChildOptions<R, V, E> {
 
 /** Nonempty owned call group. Projection runs after every child is terminal. */
 export interface OwnedChildrenOptions<C, V, E> {
+  readonly pending?: PendingRequest<unknown>;
   /** all by default; race atomically pins the first completed child and stops siblings. */
   readonly join?: "all" | "race";
-  readonly children: readonly { readonly program: string; readonly input: unknown }[];
+  readonly children: readonly Pick<ChildLink, "program" | "input" | "binding">[];
   /**
    * all supplies values in declaration order; race supplies only the pinned winner.
    * Runs after loser cleanup drains. Must perform no effects. Cleanup failures follow
@@ -471,6 +479,8 @@ export interface JournalRecord<R = unknown, Q = unknown, S = unknown> {
 
 /** Retained authority for one request; never grows with unrelated requests. */
 export interface RequestRecord {
+  /** Independent witness for a versioned owned boundary, even if a link is damaged. */
+  boundary?: PendingRequest<unknown>;
   grant?: AttemptGrant;
   revoked?: string;
   registration?: InteractionRegistration;

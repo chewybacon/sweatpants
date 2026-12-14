@@ -1,9 +1,10 @@
+import { normalizeInput } from "./admission.ts";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 import type { ElicitSelection } from "./contracts/participant.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import type { OwnedJournal } from "@sweatpan.ts/durable";
+import type { OwnedJournal, PendingRequest } from "@sweatpan.ts/durable";
 import type { EffectCapabilities, Hosting } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type { ElicitHandlers, ToolRoute } from "./contracts/internal.ts";
@@ -52,6 +53,47 @@ export function* installElicitHandlers<L extends Record<string, EffectDefinition
   );
 }
 
+/** All callers, including non-tool guests, use the same normalized child admission. */
+export function* openToolChild<R, Parent, E, S, Y>(
+  runtime: Runtime<Y>,
+  journal: OwnedJournal<Parent, CapabilityRequest, unknown, E, S, Y>,
+  pending: PendingRequest<CapabilityRequest>,
+  tool: { readonly id: string; readonly context: StandardSchemaV1 },
+  outcome: (value: R) => Outcome<unknown, E>,
+  select?: ToolRoute<StandardSchemaV1, R, Y, E>["select"],
+) {
+  const snapshot = yield* journal.read();
+  if (snapshot.status !== "running" || snapshot.pending?.id !== pending.id) {
+    throw new Error("Stale tool boundary");
+  }
+  // On reopen verify the backlink from the child record, not just the
+  // program ID on the parent's pending boundary.
+  const links = yield* journal.readChildren(pending.id);
+  const existing = links[0];
+  if (snapshot.children ? links.length !== 1 || existing?.program !== tool.id : existing) {
+    throw new Error("Stored child does not match named tool route");
+  }
+  const selection = select ? yield* select(pending, existing) : undefined;
+  let input = existing?.input;
+  if (!existing) {
+    const parsed = yield* runtime.fromPromise(async () =>
+      normalizeInput(tool.context, pending.request.input),
+    );
+    if (parsed.issues) {
+      return undefined;
+    }
+    input = parsed.value;
+  }
+  const child = yield* journal.ensureChild<R, CapabilityRequest, unknown, string>(pending.id, {
+    program: tool.id,
+    pending,
+    input,
+    binding: selection?.binding,
+    outcome,
+  });
+  return { ...child, placement: selection?.placement };
+}
+
 /** Install one named route, without creating another routing algebra. Install parent
  * grant admission first. Reuses persisted normalized input on recovery, validates new
  * input before child creation, and leaves child-host policy/lifetime with run. */
@@ -79,36 +121,11 @@ export function* installToolRouting<
         if (pending.request.effect !== tool.id) {
           return yield* next(pending);
         }
-        const snapshot = yield* journal.read();
-        // On reopen verify the backlink from the child record, not just the
-        // program ID on the parent's pending boundary.
-        const links =
-          snapshot.status === "running" && snapshot.children
-            ? yield* journal.readChildren(pending.id)
-            : undefined;
-        const existing = links?.[0];
-        if (links && (links.length !== 1 || existing?.program !== tool.id)) {
-          throw new Error("Stored child does not match named tool route");
+        const child = yield* openToolChild(runtime, journal, pending, tool, outcome, route.select);
+        if (!child) {
+          throw new Error("Invalid tool input");
         }
-        let input = existing?.input;
-        if (!existing) {
-          const parsed = yield* runtime.fromPromise(async () =>
-            tool.context["~standard"].validate(pending.request.input),
-          );
-          if (parsed.issues) {
-            throw new Error("Invalid tool input");
-          }
-          input = parsed.value;
-        }
-        const child = yield* journal.ensureChild<R, CapabilityRequest, unknown, string>(
-          pending.id,
-          {
-            program: tool.id,
-            input,
-            outcome,
-          },
-        );
-        return { id: child.link.childId, run: () => run(child) };
+        return { id: child.link.childId, run: () => run(child, child.placement) };
       },
     },
     { at: "min" },

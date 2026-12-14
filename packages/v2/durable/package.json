@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./owned": {
+      "development": {
+        "types": "./src/owned.ts",
+        "import": "./src/owned.ts"
+      },
+      "types": "./dist/owned.d.ts",
+      "import": "./dist/owned.js"
     }
   },
   "scripts": {

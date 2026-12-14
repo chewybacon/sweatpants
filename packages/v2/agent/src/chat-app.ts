@@ -4,9 +4,8 @@ import type { DecisionProvider } from "@sweatpan.ts/providers";
 import { createChatConversation } from "./chat-conversation.ts";
 import { createChatRun } from "./chat-run.ts";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { toolDecision, toolSample } from "@sweatpan.ts/tools/internal";
-import { defineAgent } from "./define-agent.ts";
-import { collectAuthoredTools } from "./tool-catalog.ts";
+import { routingPolicy } from "@sweatpan.ts/tools/internal";
+import { createAgentCatalog } from "./define-agent.ts";
 import { createChatHttpServer } from "./http-handlers.ts";
 import type { ChatApp, ChatAppConfig } from "./contracts.ts";
 
@@ -16,8 +15,8 @@ import type { ChatApp, ChatAppConfig } from "./contracts.ts";
  * openStore. Reads never acquire sampling or a Guest. Route authorization remains
  * the caller's responsibility. */
 export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>): ChatApp<Y> {
-  const agent = defineAgent({ tools: config.tools });
-  const contracts = [...collectAuthoredTools(config.tools).values()];
+  const routing = routingPolicy(config.routing);
+  const { agent, contracts } = createAgentCatalog(config.tools);
   const program = defineChatAppProgram(config.id);
   const createRun: ChatApp<Y>["createRun"] = (thread, input) => {
     return createChatRun(runtime, {
@@ -84,18 +83,11 @@ export function createChatApp<Y>(runtime: Runtime<Y>, config: ChatAppConfig<Y>):
               placement: config.placement,
               sampling,
               textDeltas,
+              routing,
+              simulation: config.simulation,
+              sample: createToolSampleHandler(sampling),
+              decide: decisionProvider,
               *installEffects(effects) {
-                // Default tool sampling uses the app's configured model privately (never published as chat text).
-                // Structured requests pass `responseFormat` natively through `ChatSampling`.
-                // User installers run after and may override toolSample/toolDecision explicitly.
-                yield* effects.install(toolSample, createToolSampleHandler(sampling));
-                if (decisionProvider) {
-                  const decider = decisionProvider;
-                  yield* effects.install(toolDecision, function* (request) {
-                    const result = yield* decider.decide(request);
-                    return { ok: true as const, value: result };
-                  });
-                }
                 for (const installer of installers) {
                   yield* installer({ effects });
                 }

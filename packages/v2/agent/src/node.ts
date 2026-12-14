@@ -30,6 +30,8 @@ export function createNodeChatApp(
   const local = typeof config.effects === "function" ? [config.effects] : (config.effects ?? []);
   return createChatApp(runtime, {
     id: config.id,
+    routing: framework.routing,
+    simulation: framework.simulation,
     system: config.system,
     tools: config.tools,
     effects: framework.effects ? [framework.effects, ...local] : local,

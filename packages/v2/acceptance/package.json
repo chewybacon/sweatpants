@@ -63,6 +63,7 @@
     "@sweatpan.ts/storage-memory": "workspace:*",
     "@sweatpan.ts/storage-sqlite": "workspace:*",
     "@sweatpan.ts/testing": "workspace:*",
+    "@sweatpan.ts/tool-build": "workspace:*",
     "@sweatpan.ts/tools": "workspace:*",
     "@sweatpan.ts/vite": "workspace:*",
     "@sweatpan.tsx/chat": "workspace:*",
@@ -78,6 +79,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "typescript": "catalog:",
+    "typescript-api": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

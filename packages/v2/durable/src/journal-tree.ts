@@ -282,23 +282,65 @@ export function createJournalTree<Y>(
         throw new Error("Owned group must not be empty");
       }
       const parent = yield* record(records, id);
+      if (
+        definition.pending &&
+        (parent.snapshot.status !== "running" ||
+          !options.equals(parent.snapshot.pending, definition.pending))
+      ) {
+        throw new JournalConflict("Stale owned call");
+      }
       const request = (yield* records.request(id, requestId)) ?? {};
       let links = request.children;
       if (links) {
+        // Compare the winner inside this transaction, including the reverse links.
+        // The candidate may have been validating input when another owner committed.
+        const state = parent.snapshot;
+        if (state.status === "running" && state.pending?.id === requestId) {
+          if (
+            !state.children ||
+            !options.equals(state.children, links) ||
+            (request.boundary && !options.equals(request.boundary, state.pending))
+          ) {
+            throw new Error("Incompatible owned boundary");
+          }
+        } else if (request.boundary) {
+          throw new JournalConflict("Stale owned boundary");
+        }
+        for (const link of links) {
+          const child = yield* record(records, link.childId);
+          if (
+            link.parentId !== id ||
+            link.requestId !== requestId ||
+            child.snapshot.program !== link.program ||
+            !options.equals(child.parent, link)
+          ) {
+            throw new Error("Incompatible owned backlink");
+          }
+        }
         if (
           (request.join ?? "all") !== (definition.join ?? "all") ||
           links.length !== definition.children.length ||
           links.some((link, index) => {
             const child = definition.children[index]!;
-            return link.program !== child.program || !options.equals(link.input, child.input);
+            return (
+              link.program !== child.program ||
+              link.binding !== child.binding ||
+              (link.binding !== undefined && !request.boundary) ||
+              !options.equals(link.input, child.input)
+            );
           })
         ) {
-          throw new Error("Owned child definition differs from recorded call");
+          throw new Error(
+            "Incompatible recovery: Owned child definition differs from recorded call",
+          );
         }
       } else {
         const state = parent.snapshot;
         if (state.status !== "running" || state.pending?.id !== requestId || state.children) {
           throw new JournalConflict("Stale or unknown child call boundary");
+        }
+        if (request.boundary) {
+          throw new Error("Missing owned child evidence");
         }
         if (request.grant || request.registration) {
           throw new Error("Owned call excludes attempts and participant registration");
@@ -309,12 +351,16 @@ export function createJournalTree<Y>(
           childId: crypto.randomUUID(),
           program: child.program,
           input: child.input,
+          // CONDITIONAL-SPREAD: Preserve the stored shape of unversioned links.
+          ...(child.binding === undefined ? {} : { binding: child.binding }),
         }));
         for (const link of links) {
           yield* records.set(link.childId, createJournalRecord(link.program, link));
         }
         yield* records.setRequest(id, requestId, {
           ...request,
+          // CONDITIONAL-SPREAD: Only versioned groups store a boundary witness.
+          ...(links.some((link) => link.binding !== undefined) ? { boundary: state.pending } : {}),
           children: links,
           join: definition.join ?? "all",
         });

@@ -15,7 +15,7 @@ import type {
   ResolutionGrant,
 } from "@sweatpan.ts/durable";
 import type { HostedResult } from "@sweatpan.ts/hosting";
-import type { ToolRecoveryFactory, ToolSession } from "./internal.ts";
+import type { ToolEffects, ToolRecoveryFactory, ToolRouting, ToolSession } from "./internal.ts";
 
 /** Detached interaction record for one declared elicitation in a tool execution.
  * Sequence is stable across acceptance; capability requests are never included. */
@@ -105,6 +105,7 @@ export interface InvocationProgram {
   readonly name?: string | undefined;
   readonly description?: string | undefined;
   readonly context: StandardSchemaV1;
+  readonly output?: StandardSchemaV1;
   readonly elicits: Record<string, EffectDefinition>;
   readonly capabilities: Record<string, EffectDefinition>;
   readonly body: (...args: never[]) => unknown;
@@ -198,15 +199,15 @@ export type ToolHostMethods<Y> = {
 };
 
 /** Scoped capabilities available to `ToolHostOptions.configure` during `run`. */
-export interface ToolRunContext<Y> {
+export interface ToolRunContext<Y, Input = unknown, Result = unknown> {
   readonly tool: InvocationProgram;
-  readonly journal: ToolSession<unknown, unknown, unknown, Y>["journal"];
-  readonly effects: ToolSession<unknown, unknown, unknown, Y>["effects"];
-  readonly acquisition: ToolSession<unknown, unknown, unknown, Y>["acquisition"];
-  readonly recovery: ToolSession<unknown, unknown, unknown, Y>["recovery"];
+  readonly journal: ToolSession<unknown, Input, Result, Y>["journal"];
+  readonly effects: ToolEffects<Y>;
+  readonly acquisition: ToolSession<unknown, Input, Result, Y>["acquisition"];
+  readonly recovery: ToolSession<unknown, Input, Result, Y>["recovery"];
   /** Per-session Hosting API (run/child/deliveryMode/retrySafety).
    * Intercept participant replies on `ToolHost.around({ respond })`, not here. */
-  readonly host: ToolSession<unknown, unknown, unknown, Y>["host"];
+  readonly host: ToolSession<unknown, Input, Result, Y>["host"];
 }
 
 /** Request passed to a host's `sample` handler when a tool opts into `.samples()`. */
@@ -231,6 +232,8 @@ export type ToolSampleHandler<Y> = (
 export interface ToolHostOptions<Y> {
   readonly name: string;
   readonly storage: ToolStorage<Y>;
+  readonly routing?: ToolRouting;
+  readonly simulation?: { readonly responders: readonly string[] };
   readonly placement?: GuestPlacement<Y>;
   /** Defaults to local replay. May select compatible placement and checkpoints. */
   readonly recovery?: ToolRecoveryFactory<Y>;
@@ -242,7 +245,7 @@ export interface ToolHostOptions<Y> {
   readonly decide?: DecisionProvider<Y>;
   /** Installs effects and policy on each session during `run` (root and every invoked
    * declared child), after declared child routing is installed at `min`. `context.tool` identifies
-   * the session's tool definition. Override a declared child route via `context.host.around({ child })`.
+   * the session's tool definition. Select an owned implementation via `context.effects.install`.
    * Use caller-owned contexts for transient identity. */
   configure?(context: ToolRunContext<Y>): Operation<void, Y>;
 }

@@ -1,6 +1,5 @@
-import { z } from "zod";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
-import { toolSample } from "./sampling.ts";
+import { runToolSample, toolSample } from "./sampling.ts";
 import { toolDecision } from "./decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
@@ -67,25 +66,6 @@ function metadataBuilder(
   });
 }
 
-function* runToolSample(request: { prompt: string; schema?: z.ZodType; maxTokens?: number }) {
-  const payload: {
-    prompt: string;
-    schema?: Record<string, unknown>;
-    maxTokens?: number;
-  } = { prompt: request.prompt };
-  if (request.schema) {
-    payload.schema = z.toJSONSchema(request.schema, { io: "input" });
-  }
-  if (request.maxTokens !== undefined) {
-    payload.maxTokens = request.maxTokens;
-  }
-  const answer = yield* toolSample.call(payload);
-  if (!answer.ok) {
-    throw new Error("Tool sampling failed", { cause: answer.error });
-  }
-  return request.schema ? request.schema.parse(answer.value) : z.string().parse(answer.value);
-}
-
 function* runToolDecision(request: DecisionRequest) {
   const answer = yield* toolDecision.call(request);
   if (!answer.ok) {
@@ -109,6 +89,7 @@ function builder<
   description?: string,
   sampled = false,
   decided = false,
+  output?: StandardSchemaV1,
 ): ToolBuilder<S, D, L, Sampled, Decided> {
   const api = Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
@@ -169,6 +150,19 @@ function builder<
         true,
       );
     },
+    output(check: StandardSchemaV1) {
+      return builder(
+        id,
+        schema,
+        capabilities,
+        elicits,
+        modelName,
+        description,
+        sampled,
+        decided,
+        check,
+      );
+    },
     execute<R>(
       body: <Y>(
         input: StandardSchemaV1.InferOutput<S>,
@@ -186,7 +180,7 @@ function builder<
           ? function* (input, ctx) {
               const nextCtx: Record<string, unknown> = { ...ctx };
               if (sampled) {
-                nextCtx.sample = runToolSample;
+                nextCtx.sample = "sample" in ctx ? ctx.sample : runToolSample;
               }
               if (decided) {
                 nextCtx.decide = runToolDecision;
@@ -203,6 +197,7 @@ function builder<
         capabilities,
         elicits,
         body: wrappedBody,
+        output,
       });
       authoredTools.add(tool);
       return tool;

@@ -120,7 +120,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(question(yield* driver.operations.next()).target.execution).toBe("A");
     }).result;
   });
-  it(`${runtime.name}: declared child routing applies to every run unless configure overrides child`, async () => {
+  it(`${runtime.name}: declared child routing cannot be replaced with ordinary delivery`, async () => {
     const leaf = defineTool("dispatch/leaf")
       .parameters(z.string())
       .execute(function* () {
@@ -141,8 +141,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           },
         });
       }
-      yield* effects.install(leaf, function* () {
-        return { ok: true, value: "handler" };
+      yield* effects.api(leaf).install({
+        *handle() {
+          return { ok: true, value: "handler" };
+        },
       });
     }, path);
     await runtime.start(function* () {
@@ -153,11 +155,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         value: "body",
       });
       const override = yield* host.drive(parent, "override", { input: "hi" });
-      expect(yield* override.operations.next()).toMatchObject({
-        done: true,
-        state: "completed",
-        value: "handler",
-      });
+      const bypass = yield* runtime.composition.catchError(
+        () => override.operations.next(),
+        function* (error) {
+          return error;
+        },
+      );
+      expect(bypass).toEqual(new Error("A durable call requires an owned route"));
       const interrupted = yield* host.drive(parent, "run", { input: "hi" });
       let interrupt = true;
       const stop = new Error("stop after admission, before child dispatch");

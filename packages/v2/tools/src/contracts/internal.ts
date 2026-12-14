@@ -1,3 +1,4 @@
+import type { InvocationProgram } from "./host.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
@@ -85,12 +86,61 @@ export interface ToolAdmission<I, O, Y> {
   admit(input: I): Operation<O, Y>;
 }
 
+/** Server policy. Revisions attest behavior, including captured configuration. */
+export interface ToolRouting {
+  readonly fallback: "authored" | "none";
+  readonly revision: string;
+}
+
+export interface OwnedBinding<Y> {
+  readonly kind: "owned";
+  readonly revision: string;
+  readonly placement?: GuestPlacement<Y>;
+}
+
+type Ordinary = { readonly body?: never } | { readonly capabilities?: never };
+
+/** The ordinary overloads exclude authored definitions even when their result
+ * would otherwise satisfy a handler's signature. */
+export interface ToolEffects<Y> extends Omit<EffectCapabilities<Y>, "install" | "provide"> {
+  provide<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E> & Ordinary,
+    handler: (context: NoInfer<C>) => NoInfer<O>,
+  ): Operation<void, Y>;
+  install(
+    definition: EffectDefinition & InvocationProgram,
+    binding: OwnedBinding<Y>,
+  ): Operation<void, Y>;
+  install<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E> &
+      Ordinary & {
+        readonly implementation: (context: C) => Operation<Outcome<O, E>, Y>;
+      },
+  ): Operation<void, Y>;
+  install<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E> & Ordinary,
+    handler: (context: NoInfer<C>) => Operation<Outcome<NoInfer<O>, NoInfer<E>>, Y>,
+  ): Operation<void, Y>;
+}
+
 /** One named-tool route installed on the existing Hosting.child operation. */
 export interface ToolRoute<S extends StandardSchemaV1, R, Y, ParentError = string> {
   readonly tool: { readonly id: string; readonly context: S };
+  /** Resolve only after grant admission and before input normalization. */
+  select?(
+    pending: PendingRequest<CapabilityRequest>,
+    existing?: ChildLink,
+  ): Operation<
+    {
+      binding?: string;
+      placement?: GuestPlacement<Y>;
+    },
+    Y
+  >;
   /** Drive this child and return childHostingResult(result), preserving yields and blocking reasons. */
   run(
     child: OwnedChild<R, CapabilityRequest, unknown, string, unknown, Y>,
+    placement?: GuestPlacement<Y>,
   ): Operation<ChildHostingResult, Y>;
   /** Pure synchronous parent projection; default wraps the child's result as authored success. */
   readonly outcome?: (value: R) => Outcome<unknown, ParentError>;
@@ -201,6 +251,8 @@ export interface ToolSessionOptions<I, O, R, Y> {
   readonly placement?: GuestPlacement<Y>;
   /** Verified parent-owned link supplies normalized child input. Root start is unavailable. */
   readonly child?: ChildLink;
+  /** Lower-precedence provider scope. Application drivers can override these. */
+  defaults?(effects: EffectCapabilities<Y>): Operation<void, Y>;
   /** Installed after required wiring, once per command in its owned scope. */
   configure?(session: ToolSession<I, O, R, Y>): Operation<void, Y>;
   readonly journal: OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;

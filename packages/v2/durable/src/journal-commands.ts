@@ -34,7 +34,10 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
   | "read"
 > & {
   read(): Operation<
-    JournalSnapshot<R, Q, S> & { readonly interaction?: InteractionRegistration },
+    JournalSnapshot<R, Q, S> & {
+      readonly interaction?: InteractionRegistration;
+      readonly occupied?: true;
+    },
     Y
   >;
 } {
@@ -283,11 +286,16 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
     },
     *read() {
       const snapshot = (yield* read()).snapshot;
-      const interaction =
+      const request =
         snapshot.status === "running" && snapshot.pending
-          ? (yield* records.request(identity, snapshot.pending.id))?.registration
+          ? yield* records.request(identity, snapshot.pending.id)
           : undefined;
-      return interaction ? { ...snapshot, interaction } : snapshot;
+      if (request?.registration) {
+        return { ...snapshot, interaction: request.registration };
+      }
+      return request?.grant && request.revoked === undefined
+        ? { ...snapshot, occupied: true as const }
+        : snapshot;
     },
     *park(revision, request, checkpoint, scope) {
       const snapshot = yield* current(revision);

@@ -4,6 +4,7 @@ import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import { createScopedGuest, type GuestPlacement } from "@sweatpan.ts/execution";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
+import { createNativeSampler, toolSample } from "./sampling.ts";
 import type { ToolAcquisition } from "./contracts/internal.ts";
 import type { ToolContext, ToolDefinition } from "./contracts/authoring.ts";
 
@@ -24,7 +25,8 @@ export function createToolGuest<
 >(
   tool: ToolDefinition<S, D, L, R>,
   input: StandardSchemaV1.InferOutput<S>,
-  recording: Pick<ToolContext<D, L, Y>, "record" | "await"> = {
+  recording: Pick<ToolContext<D, L, Y>, "record" | "await"> &
+    Partial<Pick<ReturnType<typeof createNativeSampler>, "sample">> = {
     record: noRecordedClosure,
     await: noRecordedClosure,
   },
@@ -97,7 +99,7 @@ export function createToolAcquisition<
     ...Object.entries(tool.elicits).map(([key, effect]) => [`elicit:${key}`, effect]),
   ]);
   function fresh() {
-    return effects.grant(selected, { record: true });
+    return { ...effects.grant(selected, { record: true }), sampler: createNativeSampler() };
   }
   // A persisted child can resume before parent acquisition. Admission depends
   // only on declared effects (including recorded work), not on a live body's
@@ -117,6 +119,7 @@ export function createToolAcquisition<
       yield* current.set(grant);
       return createToolGuest(tool, input, {
         record: grant.record,
+        sample: grant.sampler.sample,
         *await(start, options) {
           const outcome = yield* grant.record(function* () {
             const value = yield* runtime.fromPromise(async (signal) => start(signal));
@@ -131,8 +134,12 @@ export function createToolAcquisition<
     ...api,
     admission,
     *handle(request) {
-      const grant = placement ? remoteGrant : yield* current.expect();
-      return yield* grant.handle(request);
+      if (placement) {
+        return yield* remoteGrant.handle(request);
+      }
+      const grant = yield* current.expect();
+      const outcome = yield* grant.handle(request);
+      return request.effect === toolSample.id ? grant.sampler.accept(outcome) : outcome;
     },
   };
 }

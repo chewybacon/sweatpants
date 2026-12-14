@@ -97,6 +97,13 @@ export function createEffectCapabilities<Y>(
   const parse = <S extends StandardSchemaV1>(schema: S, input: unknown) =>
     parseSchema(runtime, schema, input);
 
+  const implementations = runtime.composition.createContext<ReadonlySet<string>>(
+    name + ":installed",
+  );
+  function* installed(effect: string) {
+    const active = yield* implementations.get();
+    return active?.has(effect) ?? false;
+  }
   function prepare(definition: EffectDefinition) {
     const existing = definitions.get(definition.id);
     if (existing) {
@@ -137,7 +144,15 @@ export function createEffectCapabilities<Y>(
   ): Api<EffectMethods<C, O, E, Y>, Y> {
     // The host registry erases heterogeneous definitions, not public callable types.
     // Identity checks ensure this API always belongs to this exact declaration.
-    return prepare(definition).api as Api<EffectMethods<C, O, E, Y>, Y>;
+    const bound = prepare(definition).api as Api<EffectMethods<C, O, E, Y>, Y>;
+    return {
+      ...bound,
+      *install(driver) {
+        yield* bound.install(driver);
+        const inherited = yield* implementations.get();
+        yield* implementations.set(new Set(inherited).add(definition.id));
+      },
+    };
   }
 
   /** Install a compatible default or replacement in the current scope, never on the definition. */
@@ -303,5 +318,5 @@ export function createEffectCapabilities<Y>(
       },
     };
   }
-  return { install, provide, api, grant };
+  return { install, provide, api, grant, installed };
 }

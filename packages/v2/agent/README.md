@@ -69,6 +69,7 @@ The assembly supports two execution owners without changing tools:
 work, opens no model provider, and acquires no Guest.
 
 - **Capabilities & private children:** Declare private child tools in `.capabilities({ child })` and call `yield* ctx.call.child(input)`. Only tools in `tools: [...]` are published to the model. Set `effects` to one installer or an array (each receives `{ effects }`, matching `configureFramework`).
+- **Nested routing:** The Node preset inherits `configureFramework` routing. Standalone `createChatApp` accepts the same `routing` policy. Use `effects.install(child, { kind: "owned", revision })` for a durable choice. See [Select durable implementations](../tools/README.md#select-durable-implementations).
 - **Tool sampling (`.samples()`):** Tools that opt into `.samples()` automatically receive private model sampling via `ctx.sample({ prompt, schema? })`, passing `options.responseFormat` natively through `ChatSampling` without leaking nested text into the visible transcript.
 - **Tool decisions (`.decides()`):** Tools that opt into `.decides()` receive durable `ctx.decide({ input, question })` classification (`choice`, `score`, or `bool`) when `decide` (on `createChatApp` / `configureFramework`) or `decisionModel` (on `createNodeChatApp`) is configured.
 - **Round limits & middleware:** Set `maxRounds` to cap sampling rounds per turn, or pass `samplingMiddleware` / `configureConversation` for custom scoped policy.

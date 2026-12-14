@@ -21,6 +21,9 @@ const CORE_MODULE = "@sweatpan.ts/core";
 const FORBIDDEN_CLIENT_MODULE_PREFIXES = [
   "node:",
   "@sweatpan.ts/agent",
+  "@sweatpan.ts/codemode/node",
+  "@sweatpan.ts/codemode/build",
+  "@sweatpan.ts/codemode-runtime-lua",
   "@sweatpan.ts/storage-sqlite",
   "@sweatpan.ts/execution-worker",
   "@sweatpan.ts/providers-pi-ai",
@@ -425,6 +428,7 @@ function parseToolChain(
             elicitsExprs.push(arg);
             break;
           case "capabilities":
+          case "output":
           case "samples":
           case "decides":
           case "execute":

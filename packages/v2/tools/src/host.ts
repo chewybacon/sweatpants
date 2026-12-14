@@ -20,24 +20,20 @@ import type {
   ToolInput,
   ToolInteractionRecord,
   ToolResult,
-  ToolRunContext,
 } from "./contracts/host.ts";
-import type { ToolSession, ToolSessionOptions } from "./contracts/internal.ts";
-import { createToolSession } from "./session.ts";
+import type { ToolDefinition } from "./contracts/authoring.ts";
+import { normalizeInput } from "./admission.ts";
+import { createToolRunner } from "./routing.ts";
 import { InvocationError } from "./invocation-error.ts";
 import { createInvocationDriver } from "./invocation.ts";
 import { collectInvocationTools } from "./invocation-catalog.ts";
-import { isAuthoredTool } from "./define-tool.ts";
-import { toolSample } from "./sampling.ts";
-import { toolDecision } from "./decision.ts";
-import { installToolRouting } from "./middleware.ts";
 import {
   declaredInteraction,
   InteractionReplyInvalid,
   respondToInteraction,
 } from "./interaction-request.ts";
 import { createToolInteractionStream } from "./interaction-stream.ts";
-import { childHostingResult, type HostedResult } from "@sweatpan.ts/hosting";
+import type { HostedResult } from "@sweatpan.ts/hosting";
 
 type Journal<R, Y> = OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;
 type Stored<R, Y> = ReturnType<Journal<R, Y>["read"]> extends Operation<infer T, Y> ? T : never;
@@ -101,62 +97,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }
     return opened.journal;
   }
-  function runSession<T extends InvocationProgram>(
-    tool: T,
-    binding: Pick<ToolSessionOptions<unknown, unknown, ToolResult<T>, Y>, "journal" | "child">,
-  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y> {
-    // InvocationProgram is a structural view of ToolDefinition; runtime admission enforces schema/result alignment.
-    return createToolSession(runtime, tool as never, {
-      placement: options.placement,
-      recovery: options.recovery,
-      ...binding,
-      matches: options.storage.matches,
-      configure: (context) => configureChildren(context, tool),
-    }).run() as Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
-  }
-  function* configureChildren(
-    session: ToolSession<unknown, unknown, unknown, Y>,
-    definition: InvocationProgram,
-  ): Operation<void, Y> {
-    const installed = new Set<string>();
-    for (const capability of Object.values(definition.capabilities)) {
-      if (!isAuthoredTool(capability) || installed.has(capability.id)) {
-        continue;
-      }
-      installed.add(capability.id);
-      yield* installToolRouting(runtime, session.host, session.journal, {
-        tool: capability,
-        *run(child) {
-          const result = yield* runSession(capability, {
-            journal: child.journal,
-            child: child.link,
-          });
-          return childHostingResult(result);
-        },
-      });
-    }
-    if (options.sample) {
-      yield* session.effects.install(toolSample, options.sample);
-    }
-    if (options.decide) {
-      const decisionProvider = options.decide;
-      yield* session.effects.install(toolDecision, function* (request) {
-        const result = yield* decisionProvider.decide(request);
-        return { ok: true as const, value: result };
-      });
-    }
-    if (options.configure) {
-      const context: ToolRunContext<Y> = {
-        tool: definition,
-        journal: session.journal,
-        effects: session.effects,
-        acquisition: session.acquisition,
-        recovery: session.recovery,
-        host: session.host,
-      };
-      yield* options.configure(context);
-    }
-  }
+  const runSession = createToolRunner(runtime, { ...options, matches: options.storage.matches });
   const methods: ToolHostMethods<Y> = {
     respond: (tool, execution, reply) =>
       runtime.composition.scoped(function* () {
@@ -231,7 +172,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         if (resolveOptions !== undefined && Object.hasOwn(resolveOptions, "input")) {
           const value = resolveOptions.input;
           const parsed = yield* runtime.fromPromise(async () =>
-            tool.context["~standard"].validate(value),
+            normalizeInput(tool.context, value),
           );
           if (parsed.issues) {
             throw new InvocationError("INPUT_INVALID", {
@@ -258,7 +199,11 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         // Reject conflicting declared child tool IDs before running configure or acquiring a Guest.
         collectInvocationTools(tool);
         const journal = yield* openAdmitted<ToolResult<T>>(tool, execution);
-        return yield* runSession(tool, { journal });
+        // InvocationProgram hides the callable signature for heterogeneous inventories.
+        // The verified root binds this declaration's schema and terminal type together.
+        const definition = tool as T &
+          ToolDefinition<T["context"], T["capabilities"], T["elicits"], ToolResult<T>>;
+        return yield* runSession(definition, { journal });
       });
       return yield* projectStep(api.operations, tool, execution, result);
     },
@@ -270,6 +215,13 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         }
         const { history: _history, ...snapshot } = opened.stored;
         const interactionHistory = yield* readInteractions(tool, opened.stored);
+        if (snapshot.status === "running" && snapshot.children) {
+          return {
+            ...snapshot,
+            children: snapshot.children.map(({ binding: _binding, ...link }) => link),
+            interactionHistory,
+          };
+        }
         return { ...snapshot, interactionHistory } satisfies ToolHostSnapshot<ToolResult<T>>;
       }),
   };

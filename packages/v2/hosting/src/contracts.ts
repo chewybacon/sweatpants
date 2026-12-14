@@ -187,6 +187,8 @@ export type EffectGrant<D extends Record<string, EffectDefinition>, Y> = {
 
 /** Host-owned assembly; definitions themselves retain no installed runtime state. */
 export interface EffectCapabilities<Y> {
+  /** True only for an implementation installed in the current scope or an ancestor. */
+  installed(effect: string): Operation<boolean, Y>;
   /** Install a compatible default in the current scope. */
   install<C, R, I, O, E>(
     definition: EffectDefinition<C, R, I, O, E> & {

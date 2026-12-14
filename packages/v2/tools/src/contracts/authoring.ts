@@ -134,6 +134,8 @@ export interface ToolDefinition<
   readonly description?: string | undefined;
   /** Original parameter schema, retained for admission and contract inspection. */
   readonly context: S;
+  /** Optional non-converting portable result check. */
+  readonly output?: StandardSchemaV1;
   /** Capability declarations available to the body; implementations remain host-owned. */
   readonly capabilities: D;
   /** External interactions, represented by the same effect primitive. */
@@ -172,6 +174,8 @@ export interface ToolBuilder<
   decides: Decided extends true
     ? never
     : () => ToolBuilder<S, D & { decide: ToolDecisionEffect }, L, Sampled, true>;
+  /** Refine the portable result. Native invocation still infers the body's return type. */
+  output(schema: StandardSchemaV1): Pick<ToolBuilder<S, D, L, Sampled, Decided>, "execute">;
   /** Finish the declaration, inferring the terminal result from the body. */
   execute<R>(
     body: <Y>(
