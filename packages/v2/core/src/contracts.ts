@@ -33,6 +33,8 @@ export interface EffectDefinition<
   readonly context: StandardSchemaV1<CallerContext, Context>;
   /** Optional transformation of successful handler values; failures bypass it. */
   readonly response?: StandardSchemaV1<HandlerResponse, Response>;
+  /** Optional wire-to-domain mapping for declines, independent of the success schema. */
+  readonly failure?: StandardSchemaV1<unknown, Failure>;
   /** Optional pure domain check/refinement over parsed context and successful response.
    * Return the refined value to accept, or `reject(reason)` to reject the reply/answer. */
   resolve?(context: Context, response: unknown): Response | EffectRejection;

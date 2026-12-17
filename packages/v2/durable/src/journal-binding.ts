@@ -13,6 +13,7 @@ import type {
   OwnedChildOptions,
   OwnedChildrenOptions,
 } from "./contracts.ts";
+import type { ResourceRequest } from "./resource-contracts.ts";
 import type { ChildBinding } from "./types.ts";
 import { JournalAuthorityError, JournalProgramMismatch } from "./conflict.ts";
 import { stageBindings } from "./bindings.ts";
@@ -86,7 +87,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
       );
     }
     function ownedLink(childId: string) {
-      return invoke((_tree, records) => readOwnedLink(records, id, childId));
+      return invoke((_tree, records) => readOwnedLink(records, options.equals, id, childId));
     }
     function interactionBinding<CQ, CV, CE>(
       link: ChildLink,
@@ -96,6 +97,11 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         link,
         journal: {
           id: child.id,
+          responses: {
+            request: child.resources.request,
+            inspect: child.resources.inspect,
+            resolve: child.resources.resolve,
+          },
           interactions: {
             request: child.interactions.request,
             respond: child.interactions.respond,
@@ -105,12 +111,34 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
     }
     return {
       id,
+      readSubmission(receipt) {
+        return invoke(function* (_tree, records) {
+          const entry = yield* records.accepted(id, receipt);
+          const cmd = (entry?.request as ResourceRequest | undefined)?.resource;
+          if (cmd?.kind !== "send") {
+            return undefined;
+          }
+          const slot = (yield* records.request(id, cmd.ref.allocation))?.resource;
+          if (
+            !slot?.publication ||
+            slot.submission !== receipt ||
+            !options.equals(slot.ref, cmd.ref)
+          ) {
+            throw new Error("Missing submission evidence");
+          }
+          return {
+            item: { ...slot.publication, blocking: !!slot.dependency && !slot.winner },
+            winner: slot.winner,
+            closed: slot.invalidated !== undefined || !!slot.release,
+          };
+        });
+      },
       *readChildren(requestId) {
         return yield* invoke(function* (_tree, records) {
           const links = (yield* records.request(id, requestId))?.children ?? [];
           const verified: ChildLink[] = [];
           for (const link of links) {
-            const owned = yield* readOwnedLink(records, id, link.childId);
+            const owned = yield* readOwnedLink(records, options.equals, id, link.childId);
             if (owned.requestId !== requestId) {
               throw new Error("Inconsistent child boundary");
             }
@@ -127,6 +155,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         return {
           id: child.id,
           read: child.read,
+          readSubmission: child.readSubmission,
           readChildren: child.readChildren,
           openChild: child.openChild,
         };
@@ -158,7 +187,12 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
                 "Execution outside this owned subtree",
               );
             }
-            const edge = yield* readOwnedLink(records, record.parent.parentId, current);
+            const edge = yield* readOwnedLink(
+              records,
+              options.equals,
+              record.parent.parentId,
+              current,
+            );
             leaf ??= edge;
             current = edge.parentId;
           }
@@ -226,6 +260,14 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
           return yield* command((journal) => journal.attemptControl.invalidate(...args));
         },
       },
+      resources: {
+        request: (grant) => command((journal) => journal.resources.request(grant)),
+        apply: (pending, context, authorize) =>
+          command((journal) => journal.resources.apply(pending, context, authorize)),
+        inspect: (candidate) => command((journal) => journal.resources.inspect(candidate)),
+        resolve: (candidate, expected, outcome) =>
+          command((journal) => journal.resources.resolve(candidate, expected, outcome)),
+      },
       interactions: {
         *request(...args) {
           return yield* command((journal) => journal.interactions.request(...args));
@@ -255,6 +297,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         const outcome = definition.outcome;
         const links = yield* invoke((tree) =>
           tree.acquire(id, requestId, {
+            pending: definition.pending,
             children: [definition],
             outcome: (values: readonly C[]) => outcome(values[0]!),
           }),
@@ -280,6 +323,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
 /** Verify both directions of one persisted edge in the caller's transaction. */
 function* readOwnedLink<Y>(
   records: JournalRecords<Y>,
+  equals: JournalBindingOptions["equals"],
   parentId: string,
   childId: string,
 ): Operation<ChildLink, Y> {
@@ -290,11 +334,24 @@ function* readOwnedLink<Y>(
   }
   const request = yield* records.request(parentId, link.requestId);
   const stored = request?.children?.find((entry) => entry.childId === childId);
+  if (request?.boundary) {
+    const parent = (yield* records.get(parentId))?.snapshot;
+    // Historical links stay readable after settlement. Active links must
+    // still be attached to the exact boundary witnessed at acquisition.
+    if (
+      !parent ||
+      (child.snapshot.status === "running" &&
+        (parent.status !== "running" ||
+          !equals(parent.pending, request.boundary) ||
+          !equals(parent.children, request.children)))
+    ) {
+      throw new Error("Incompatible active child ownership");
+    }
+  }
   if (
     !stored ||
-    stored.parentId !== parentId ||
-    stored.requestId !== link.requestId ||
-    stored.program !== link.program ||
+    !equals(stored, link) ||
+    (link.binding !== undefined && !request?.boundary) ||
     child.snapshot.program !== link.program
   ) {
     throw new Error("Inconsistent owned child link");

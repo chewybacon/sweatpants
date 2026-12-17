@@ -40,17 +40,24 @@ export function defineEffect<
   S extends StandardSchemaV1,
   O extends StandardSchemaV1,
   Resolved = Output<O>,
+  F extends StandardSchemaV1 = StandardSchemaV1,
 >(declaration: {
   key: string;
   context: S;
   response: O;
+  failure?: F;
   resolve: EffectResolver<Output<S>, Output<O>, Resolved>;
-}): EffectDefinition<Output<S>, Resolved, Input<S>, Input<O>>;
-export function defineEffect<S extends StandardSchemaV1, O extends StandardSchemaV1>(declaration: {
+}): EffectDefinition<Output<S>, Resolved, Input<S>, Input<O>, Output<F>>;
+export function defineEffect<
+  S extends StandardSchemaV1,
+  O extends StandardSchemaV1,
+  F extends StandardSchemaV1 = StandardSchemaV1,
+>(declaration: {
   key: string;
   context: S;
   response: O;
-}): EffectDefinition<Output<S>, Output<O>, Input<S>, Input<O>>;
+  failure?: F;
+}): EffectDefinition<Output<S>, Output<O>, Input<S>, Input<O>, Output<F>>;
 export function defineEffect<
   S extends StandardSchemaV1,
   O extends StandardSchemaV1,
@@ -85,11 +92,21 @@ export function defineEffect<S extends StandardSchemaV1, R extends Outcome<unkno
 ): EffectDefinition<Output<S>, Success<R>, Input<S>, Success<R>, Failure<R>> & {
   readonly implementation: EffectImplementation<Output<S>, R, Y>;
 };
+/** Native callable contract. The host supplies the implementation through middleware;
+ * neither a default handler nor a wire result schema is needed. */
+export function defineEffect<S extends StandardSchemaV1, R, E>(declaration: {
+  key: string;
+  context: S;
+  response?: never;
+  resolve?: never;
+  failure?: never;
+}): EffectDefinition<Output<S>, R, Input<S>, R, E>;
 export function defineEffect(
   declaration: {
     key: string;
     context: StandardSchemaV1;
     response?: StandardSchemaV1;
+    failure?: StandardSchemaV1;
     resolve?: EffectResolver<never, never, unknown>;
   },
   implementation?: EffectImplementation<never, unknown, unknown>,
@@ -102,6 +119,7 @@ export function defineEffect(
     id: key,
     context,
     response,
+    failure: declaration.failure,
     resolve: resolve as EffectResolver<unknown, unknown, unknown> | undefined,
     implementation,
     *call(context: unknown): Operation<Outcome<unknown, unknown>, CapabilityRequest> {

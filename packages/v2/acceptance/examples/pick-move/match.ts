@@ -54,16 +54,15 @@ export function openMatch<Y>(
   });
   function* current() {
     const s = yield* game.journal.read();
-    if (
-      s.status !== "running" ||
-      s.interaction?.state !== "waiting" ||
-      s.pending?.request.effect !== pickMove.id
-    ) {
+    const turn = s.publications?.find(
+      (item) => item.blocking && item.request.effect === pickMove.id,
+    );
+    if (!turn) {
       throw new Error("No pending turn");
     }
     return {
-      offer: { match: id, grant: s.interaction.grant },
-      turn: turnSchema.parse(s.pending.request.input),
+      offer: { match: id, grant: turn.grant },
+      turn: turnSchema.parse(turn.context),
     };
   }
   function* pending(target: Offer) {

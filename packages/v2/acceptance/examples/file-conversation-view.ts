@@ -10,7 +10,8 @@ import type { JournalReader } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { fileConversationProgram } from "./file-chat.ts";
+import { readToolEvents } from "@sweatpan.ts/tools/internal";
+import { fileConversationProgram, fileAnswer } from "./file-chat.ts";
 import type { createFileConversation } from "./file-conversation.ts";
 
 export type FileQuestionContext = {
@@ -108,6 +109,13 @@ export function createFileConversationView<Y>(
             parentId: string | null,
           ): Operation<void, Y> {
             const snapshot = yield* source.read();
+            const events = parentId
+              ? yield* readToolEvents(source, snapshot, {
+                  id: snapshot.program,
+                  elicits: { file: fileAnswer },
+                })
+              : [];
+            const byPosition = new Map(events.map((event) => [event.sequence, event]));
             const history = [];
             for (let offset = 0; offset < snapshot.history.end.position; ) {
               const page = yield* snapshot.history.read(offset, 128);
@@ -201,29 +209,33 @@ export function createFileConversationView<Y>(
                   yield* collect(child, node.id);
                 }
               } else if (entry.request.effect === "file-chat.answer-v1") {
-                const question = context.parse(entry.request.input);
-                const response = entry.outcome?.ok
-                  ? z
-                      .object({ ok: z.literal(true), value: z.string() })
-                      .safeParse(entry.outcome.value)
-                  : undefined;
+                const event = byPosition.get(entry.sequence);
+                const interaction = event?.interaction;
+                if (!event || !interaction) {
+                  continue;
+                }
+                const question = context.parse(interaction.input);
                 const placement = {
                   type: "interaction" as const,
                   kind: "file" as const,
-                  id,
+                  id: JSON.stringify([source.id, event.id]),
                   parentId,
                   order,
                   context: question,
                 };
-                if (response?.success) {
-                  nodes.push({ ...placement, state: "replied", response: response.data.value });
-                } else if (entry.outcome) {
-                  throw new Error("Unsupported file answer outcome");
-                } else {
+                if (interaction.state === "replied" && interaction.outcome.ok) {
                   nodes.push({
                     ...placement,
-                    state: snapshot.interaction?.state === "invalidated" ? "cancelled" : "waiting",
+                    state: "replied",
+                    response: z.string().parse(interaction.outcome.value),
                   });
+                } else if (interaction.state === "open" || interaction.state === "cancelled") {
+                  nodes.push({
+                    ...placement,
+                    state: interaction.state === "open" ? "waiting" : "cancelled",
+                  });
+                } else {
+                  throw new Error("Unsupported file answer outcome");
                 }
               } else if (entry.request.effect === "file-review.sample-v1" && entry.outcome?.ok) {
                 const result = z
@@ -290,7 +302,7 @@ export function createFileConversationView<Y>(
           { ok: true, value: command.text },
         );
       return {
-        receipt: accepted.entry.receipt,
+        receipt: accepted.receipt,
         duplicate: accepted.duplicate,
       } satisfies ConversationAnswerReceipt;
     },

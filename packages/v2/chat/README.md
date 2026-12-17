@@ -197,7 +197,7 @@ const confirm = defineTool("confirm")
   .parameters(wireInput.transform(({ question }) => question.trim()).pipe(z.string().min(1)))
   .elicits({ approval })
   .execute(function* (question, ctx) {
-    const answer = yield* ctx.elicit("approval", question);
+    const answer = yield* ctx.elicit.approval(question);
     if (!answer.ok) {
       throw new Error("Approval failed");
     }

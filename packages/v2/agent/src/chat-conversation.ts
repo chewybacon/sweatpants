@@ -47,8 +47,13 @@ export function createChatConversation<Y>(
     *respond(input) {
       const journal = yield* open(input.root);
       const turn = options.bindTurn(journal);
-      yield* turn.respond({ execution: input.execution, grant: input.grant }, input.outcome);
-      yield* turn.run();
+      const accepted = yield* turn.respond(
+        { execution: input.execution, grant: input.grant },
+        input.outcome,
+      );
+      if (!accepted.duplicate) {
+        yield* turn.run();
+      }
     },
     *continue(root) {
       const journal = yield* open(root);
@@ -72,7 +77,7 @@ export function createChatConversation<Y>(
       const turns = [];
       for (const row of rows) {
         const reader = yield* open(row.execution);
-        const turn = yield* readChatTurnView(runtime, {
+        const turn = yield* readChatTurnView({
           program,
           root: row.execution,
           prompt: row.prompt,

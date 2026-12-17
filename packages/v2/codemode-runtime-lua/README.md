@@ -162,8 +162,13 @@ the 64KB UTF-8 source budget and syntax. Unknown language and source rejection
 return diagnostics; module loading, Wasm traps and ABI failures throw. Native
 cancellation cannot interrupt synchronous Wasm work. Each call discards its VM.
 
-The VM's diagnostic text may refer to its internal prelude, so the adapter does
-not claim authored source coordinates. Valid syntax can still call unknown tools,
+The library VM subtracts its internal prelude from parser line numbers.
+The Node environment subtracts the binding prefix before highlighting an
+authored line. Unmapped failures carry no guessed location. The library VM
+uses private callback identities for JSON markers. This changes its checkpoint
+identity. Do not restore a checkpoint from the earlier library build.
+
+Valid syntax can still call unknown tools,
 fail schema validation, throw or exceed execution fuel. Validation is not a sandbox
 or execution permission. Authoring guidance, grants and retained source identity
 remain independent. See the codemode authoring acceptance journey for both runtimes.

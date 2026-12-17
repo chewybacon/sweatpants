@@ -15,14 +15,14 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome, Work } from "@standard-durability/core";
 import { defineEffect, type CapabilityRequest, type EffectDefinition } from "@sweatpan.ts/core";
 import { type OwnedChild, type ResolutionGrant } from "@sweatpan.ts/durable";
-import { createScopedGuest } from "@sweatpan.ts/execution";
+import { createScopedGuest, type ScopeInstruction } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
-import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
+import { respondToInteraction, createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -130,13 +130,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .elicits({ approval })
       .execute(function* (input, ctx): Operation<
         Outcome<{ p95: number }, { code: "unavailable" }>,
-        CapabilityRequest
+        CapabilityRequest | ScopeInstruction
       > {
         const sampled = yield* ctx.capabilities.sample(input.budget);
         if (!sampled.ok) {
           throw new Error("Sample unavailable");
         }
-        const approved = yield* ctx.elicit("approval", "Publish timing?");
+        const approved = yield* ctx.elicit.approval("Publish timing?");
         return approved.ok && approved.value
           ? { ok: true, value: { p95: sampled.value } }
           : { ok: false, error: { code: "unavailable" } };
@@ -207,15 +207,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             journal: bound.journal,
             recovery: recovery.operations,
             attempts: bound.journal.attempts,
-            interactions: bound.journal.interactions,
+            local: acquisition.local(bound.journal.resources),
             handle: acquisition.handle,
           });
           yield* host.around(acquisition.admission);
-          yield* host.around({
-            *deliveryMode([request], next) {
-              return request.effect === approval.id ? "wait" : yield* next(request);
-            },
-          });
           yield* installGuestRetention(runtime.composition, host, recovery, bound.journal);
           const result = yield* host.operations.run();
           if (result.state === "waiting") {
@@ -237,8 +232,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               review.body("SRC", {
                 scope,
                 capabilities: parent.capabilities,
-                call: {} as never,
-                ask: {} as never,
+                call: parent.capabilities,
                 record: parent.record,
                 *await() {
                   throw new Error("Parent does not await recorded work");
@@ -359,18 +353,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           if (!wait) {
             throw new Error("No participant wait");
           }
-          const effects = createEffectCapabilities(runtime, "group-answers");
-          // Ingress uses the ordinary response normalization without acquiring a Guest.
-          const response = yield* effects
-            .grant({ approval })
-            .validateOutcome(
-              { effect: approval.id, input: "Publish timing?" },
-              { ok: true, value },
-            );
-          return yield* wait.child.journal.interactions.respond(wait.grant, {
-            ok: true,
-            value: response,
-          });
+          return yield* respondToInteraction(
+            runtime,
+            performance,
+            { grant: wait.grant, outcome: { ok: true, value } },
+            wait.child.journal.resources,
+          );
         });
       },
       snapshot() {

@@ -15,7 +15,7 @@ export const dispatch = defineTool("local/dispatch/1")
   .parameters(z.string())
   .elicits({ reply })
   .execute(function* (_, ctx) {
-    const answer = yield* ctx.elicit("reply", null);
+    const answer = yield* ctx.elicit.reply(null);
     if (!answer.ok) {
       throw new Error("Dispatch failed");
     }

@@ -14,6 +14,7 @@ export interface McpPendingInteraction {
 
 /** Signed, readable `requestState` payload. Names the exact interaction(s) a retry answers. */
 export interface McpRequestState {
+  readonly purpose?: "continue";
   readonly tool: string;
   readonly execution: string;
   readonly pending: readonly McpPendingInteraction[];

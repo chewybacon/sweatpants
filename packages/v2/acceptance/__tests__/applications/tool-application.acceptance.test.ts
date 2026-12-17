@@ -43,7 +43,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         .elicits({ approve })
         .execute(function* (input, ctx) {
           const found = yield* ctx.capabilities.lookup(input);
-          const answer = yield* ctx.elicit("approve", input);
+          const answer = yield* ctx.elicit.approve(input);
           if (!found.ok || !answer.ok || !answer.value) {
             throw new Error("Child rejected");
           }
@@ -171,7 +171,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           if (!found.ok) {
             throw new Error("Lookup rejected");
           }
-          const answer = yield* ctx.elicit("approve", found.value);
+          const answer = yield* ctx.elicit.approve(found.value);
           if (!answer.ok) {
             throw new Error("Approval rejected");
           }
@@ -276,11 +276,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         yield* identity.set("alice");
         return yield* app.operations.read(tool, store.id);
       }).result;
-      if (!snapshot || snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
+      if (!snapshot || snapshot.status !== "running" || first.state !== "waiting") {
         throw new Error("Expected a parked question");
       }
-      expect(snapshot.pending?.request.input).toBe("child:card");
-      const grant = snapshot.interaction.grant;
+      expect(snapshot.interactionHistory).toMatchObject([
+        { state: "waiting", input: "child:card" },
+      ]);
+      const grant = first.interactions[0].grant;
       const accepted = await runtime.start(function* () {
         yield* identity.set("bob");
         return yield* app.operations.respond(tool, store.id, {
@@ -324,7 +326,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.object({}))
       .elicits({ approve })
       .execute(function* (_, ctx) {
-        const reply = yield* ctx.elicit("approve", "continue?");
+        const reply = yield* ctx.elicit.approve("continue?");
         if (!reply.ok) {
           throw new Error("Declined");
         }
@@ -343,8 +345,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           return store;
         },
       },
-      *configure({ host, effects }) {
-        yield* installElicitHandlers(host, effects, tool, {
+      *configure({ effects }) {
+        yield* installElicitHandlers(effects, tool, {
           *approve() {
             return { ok: true, value: true };
           },
@@ -367,7 +369,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.object({}))
       .elicits({ approve })
       .execute(function* (_, ctx) {
-        const reply = yield* ctx.elicit("approve", "continue?");
+        const reply = yield* ctx.elicit.approve("continue?");
         if (!reply.ok) {
           throw new Error("Declined");
         }
@@ -403,10 +405,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     });
     await runtime.start(() => original.start({})).result;
     const waiting = await runtime.start(() => original.read()).result;
-    if (waiting.interaction?.state !== "waiting") {
+    if (!waiting.publications?.[0]?.blocking) {
       throw new Error("Expected question");
     }
-    const grant = waiting.interaction.grant;
+    const grant = waiting.publications[0].grant;
     await expect(
       runtime.start(() => wrong.respond(grant, { ok: true, value: "not-a-boolean" })).result,
     ).rejects.toThrow("program does not match");
@@ -420,7 +422,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const unchanged = await runtime.start(() => original.read()).result;
     expect(unchanged.revision).toBe(waiting.revision);
     expect(unchanged.frontier).toEqual(waiting.frontier);
-    expect(unchanged.interaction).toEqual(waiting.interaction);
+    expect(unchanged.publications).toEqual(waiting.publications);
     expect(configured).toBe(0);
     await runtime.start(() => original.respond(grant, { ok: true, value: true })).result;
     expect(await runtime.start(() => original.run()).result).toMatchObject({
@@ -443,7 +445,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.object({}))
       .elicits({ approve })
       .execute(function* (_, ctx) {
-        const reply = yield* ctx.elicit("approve", "continue?");
+        const reply = yield* ctx.elicit.approve("continue?");
         if (!reply.ok) {
           throw new Error("Declined");
         }
@@ -456,8 +458,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         connections.push(db);
         return db;
       }),
-      *configure({ host, effects }) {
-        yield* installElicitHandlers(host, effects, tool, {
+      *configure({ effects }) {
+        yield* installElicitHandlers(effects, tool, {
           *approve() {
             return { ok: true, value: true };
           },

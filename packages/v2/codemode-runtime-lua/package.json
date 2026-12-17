@@ -16,6 +16,7 @@
   ],
   "type": "module",
   "exports": {
+    "./library.wasm": "./generated/library-kernel.wasm",
     ".": {
       "development": {
         "types": "./src/index.ts",
@@ -23,6 +24,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./node": {
+      "development": {
+        "types": "./src/node.ts",
+        "import": "./src/node.ts"
+      },
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
     }
   },
   "scripts": {
@@ -39,9 +48,11 @@
     "@sweatpan.ts/codemode-runtime": "workspace:*",
     "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
-    "@sweatpan.ts/runtime": "workspace:*"
+    "@sweatpan.ts/runtime": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "typescript": "catalog:"
   }
 }

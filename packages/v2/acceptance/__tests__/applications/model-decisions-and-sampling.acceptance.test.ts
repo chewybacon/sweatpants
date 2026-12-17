@@ -36,7 +36,7 @@ import {
 import { createMcpApp } from "@sweatpan.ts/protocol-mcp";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { createPiAiDecisionRig, createPiAiStreamRig } from "@sweatpan.ts/testing";
-import { createToolHost, defineTool, implementTool } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool, implementTool, unwrap } from "@sweatpan.ts/tools";
 import { stripToolModule } from "@sweatpan.ts/vite/internal";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -754,7 +754,7 @@ forEachRuntime((runtime) => {
           };
         }
         observed.push(outcome);
-        const reviewed = yield* ctx.ask.review("Review the recorded decision");
+        const reviewed = yield* unwrap(ctx.elicit.review("Review the recorded decision"));
         if (!reviewed) {
           throw new Error("Review rejected");
         }
@@ -787,10 +787,13 @@ forEachRuntime((runtime) => {
 
     const snapshot = await runtime.start(() => openHost().operations.read(tool, "decision-1"))
       .result;
-    if (!snapshot || snapshot.status !== "running" || snapshot.interaction?.state !== "waiting") {
+    const [review] = await runtime.start(() =>
+      openHost().operations.interactions(tool, "decision-1"),
+    ).result;
+    if (snapshot?.status !== "running" || !review?.blocking || review.key !== "review") {
       throw new Error("Expected a persisted review elicitation");
     }
-    const grant = snapshot.interaction.grant;
+    const grant = review.grant;
     await runtime.start(() =>
       openHost().operations.respond(tool, "decision-1", {
         grant,

@@ -21,7 +21,7 @@ const fileInput = z.object({
   path: z.string().min(1),
   mode: z.enum(["single", "followup", "cleanup"]),
 });
-const fileAnswer = defineEffect({
+export const fileAnswer = defineEffect({
   key: "file-chat.answer-v1",
   context: z.object({ path: z.string(), step: z.enum(["read", "confirm", "repair"]) }),
   response: z.string().min(1),
@@ -34,19 +34,19 @@ const readFile = defineTool("file-reader-v1")
   .execute(function* ({ path, mode }, ctx) {
     if (mode === "cleanup") {
       yield* ctx.scope.ensure(function* () {
-        const answer = yield* ctx.elicit("file", { path, step: "repair" });
+        const answer = yield* ctx.elicit.file({ path, step: "repair" });
         if (!answer.ok) {
           throw new Error("Repair was not supplied");
         }
       });
       return "cleaned";
     }
-    const answer = yield* ctx.elicit("file", { path, step: "read" });
+    const answer = yield* ctx.elicit.file({ path, step: "read" });
     if (!answer.ok) {
       throw new Error("File was not supplied");
     }
     if (mode === "followup") {
-      const confirmation = yield* ctx.elicit("file", { path, step: "confirm" });
+      const confirmation = yield* ctx.elicit.file({ path, step: "confirm" });
       if (!confirmation.ok) {
         throw new Error("Confirmation was not supplied");
       }
@@ -66,7 +66,7 @@ const reviewFile = defineTool("file-reviewer-v1")
   .capabilities({ sample: fileReviewSample })
   .elicits({ file: fileAnswer })
   .execute(function* ({ path }, ctx) {
-    const answer = yield* ctx.elicit("file", { path, step: "read" });
+    const answer = yield* ctx.elicit.file({ path, step: "read" });
     if (!answer.ok) {
       throw new Error("File was not supplied");
     }

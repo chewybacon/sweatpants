@@ -7,7 +7,7 @@ import { StrictMode } from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, expectTypeOf, it, onTestFinished } from "vitest";
 import { createProviderChatSampling, type ChatCommand, type ChatRunEvent } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { defineToolUI, type InteractionGenerator } from "@sweatpan.tsx/chat";
@@ -185,7 +185,7 @@ forEachRuntime((runtime) => {
     expect(bodies.at(-1)).toBe(lostBody);
     expect(requests).toHaveLength(2);
     const afterX = await exchange(threadB);
-    const question = [...iterateChatPartQuestions(afterX.turns[0].messages[0].parts)].find(
+    const question = [...iterateChatInteractions(afterX.turns[0].messages[0].parts)].find(
       (item) => item.state === "open",
     );
     if (!question || question.state !== "open") {
@@ -198,7 +198,7 @@ forEachRuntime((runtime) => {
       grant: question.grant,
       value: { position: 0 },
     });
-    const next = [...iterateChatPartQuestions(rejected.turns[0].messages[0].parts)].find(
+    const next = [...iterateChatInteractions(rejected.turns[0].messages[0].parts)].find(
       (item) => item.state === "open",
     );
     expect(next?.input).toEqual(question.input);
@@ -321,7 +321,7 @@ forEachRuntime((runtime) => {
       return chatView.parse(last.view);
     }
     function answer(state: Awaited<ReturnType<typeof view>>, value: unknown): ChatCommand {
-      for (const question of iterateChatPartQuestions(state.turns[0].messages[0].parts)) {
+      for (const question of iterateChatInteractions(state.turns[0].messages[0].parts)) {
         if (question.state === "open") {
           const { root, execution, grant } = question;
           return { type: "answer", root, execution, grant, value };

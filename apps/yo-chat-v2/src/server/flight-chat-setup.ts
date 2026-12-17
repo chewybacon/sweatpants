@@ -4,8 +4,18 @@ import { mockFlightSearch, mockSeatMap, generateTicketNumber } from "./flight-se
 
 /** Exhaustive capability implementation for bookFlight, with injectable services for tests. */
 export function createFlightEffects(
-  services = { search: mockFlightSearch, seats: mockSeatMap, ticket: generateTicketNumber },
+  overrides: Partial<{
+    search: typeof mockFlightSearch;
+    seats: typeof mockSeatMap;
+    ticket: typeof generateTicketNumber;
+  }> = {},
 ) {
+  const services = {
+    search: mockFlightSearch,
+    seats: mockSeatMap,
+    ticket: generateTicketNumber,
+    ...overrides,
+  };
   return implementTool(bookFlight, {
     searchFlights: ({ from, destination }) => services.search(from, destination),
     loadSeats: () => services.seats(),

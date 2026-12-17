@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Operation, Outcome } from "@standard-durability/core";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
-import { createEffectCapabilities, type Hosting } from "@sweatpan.ts/hosting";
+import { createEffectCapabilities } from "@sweatpan.ts/hosting";
 import type { OwnedJournal, JournalReader } from "@sweatpan.ts/durable";
 import type { Runtime, Stream } from "@sweatpan.ts/runtime";
 import { defineTool } from "@sweatpan.ts/tools";
@@ -39,11 +39,11 @@ export function toolInference<Y>(
       ctx.await(async () => input.text);
       // @ts-expect-error A factory is required so recording controls execution.
       ctx.await(Promise.resolve(input.text), { record: {} });
-      const reply = yield* ctx.elicit("question", text);
+      const reply = yield* ctx.elicit.question(text);
       // @ts-expect-error Only declared elicitation keys are accepted.
-      ctx.elicit("missing", text);
+      ctx.elicit.missing(text);
       // @ts-expect-error Elicitation callers supply schema input.
-      ctx.elicit("question", { text });
+      ctx.elicit.question({ text });
       // @ts-expect-error No capabilities have been declared.
       ctx.capabilities.read(text);
       yield* ctx.scope.ensure(function* () {});
@@ -89,7 +89,6 @@ export function toolAdmissionInference<Y>(
 
 export function elicitHandlerInference<Y>(
   runtime: Runtime<Y>,
-  host: Hosting<unknown, CapabilityRequest, unknown, string, Y>,
   schema: StandardSchemaV1<string, { text: string }>,
 ) {
   const effects = createEffectCapabilities(runtime, "typed-elicit");
@@ -98,37 +97,37 @@ export function elicitHandlerInference<Y>(
     .parameters(schema)
     .elicits({ question })
     .execute(function* () {});
-  installElicitHandlers(host, effects, tool, {
+  installElicitHandlers(effects, tool, {
     *question(context) {
       const text: string = context.text;
       return { ok: true, value: text };
     },
   });
-  installElicitHandlers(host, effects, tool, {
+  installElicitHandlers(effects, tool, {
     // @ts-expect-error Only declared elicitation keys are accepted.
     *missing() {
       return { ok: true, value: "answer" };
     },
   });
-  installElicitHandlers(host, effects, tool, {
+  installElicitHandlers(effects, tool, {
     // @ts-expect-error Handler receives normalized context, not caller input.
     *question(context: string) {
       return { ok: true, value: context };
     },
   });
-  installElicitHandlers(host, effects, tool, {
+  installElicitHandlers(effects, tool, {
     // @ts-expect-error Success supplies response-schema input, not transformed output.
     *question() {
       return { ok: true, value: { text: "answer" } };
     },
   });
-  installElicitHandlers(host, effects, tool, {
+  installElicitHandlers(effects, tool, {
     // @ts-expect-error Handlers must return explicit authored Outcomes.
     *question() {
       return "answer";
     },
   });
-  return installElicitHandlers(host, effects, tool);
+  return installElicitHandlers(effects, tool, {});
 }
 
 // Independently compiled against both development source and built package declarations.
@@ -203,15 +202,15 @@ export function toolContractInference(schema: StandardSchemaV1<string, { text: s
 }
 
 // Resolution preserves the catalog's exact definition type, transport error and runtime yield.
-export function resolveToolConsumer<Tool extends { readonly id: string }, E, Y>(
-  resolution: ToolExecutionResolution<Tool, E, Y>,
+export function resolveToolConsumer<Tool extends { readonly id: string }, Y>(
+  resolution: ToolExecutionResolution<Tool, Y>,
   execution: string,
-): Operation<ToolExecution<Tool, E, Y>, Y> {
+): Operation<ToolExecution<Tool, Y>, Y> {
   return resolveToolExecution(resolution, execution);
 }
 
-export function* resolvedToolSurface<E, Y>(
-  base: Omit<ToolExecutionResolution<{ readonly id: string }, E, Y>, "programs">,
+export function* resolvedToolSurface<Y>(
+  base: Omit<ToolExecutionResolution<{ readonly id: string }, Y>, "programs">,
   schema: StandardSchemaV1<string, string>,
   execution: string,
 ) {
@@ -220,7 +219,7 @@ export function* resolvedToolSurface<E, Y>(
     .parameters(schema)
     .elicits({ approval })
     .execute(function* (input, ctx) {
-      return yield* ctx.elicit("approval", input);
+      return yield* ctx.elicit.approval(input);
     });
   const bound = yield* resolveToolExecution(
     { ...base, programs: new Map([[tool.id, tool]]) },
@@ -230,7 +229,7 @@ export function* resolvedToolSurface<E, Y>(
   const response: StandardSchemaV1<string, string> | undefined =
     bound.tool.elicits.approval.response;
   // @ts-expect-error Ingress does not expose registration authority.
-  void bound.interactions.register;
+  void bound.responses.register;
   // @ts-expect-error Ingress does not expose journal mutation or execution.
   void bound.journal;
   return { original, response };
@@ -246,7 +245,7 @@ export function* toolInteractionConsumer<Y>(
     .parameters(schema)
     .elicits({ question })
     .execute(function* (input, ctx) {
-      return yield* ctx.elicit("question", input);
+      return yield* ctx.elicit.question(input);
     });
   const contract = projectToolContract(tool);
   const source: Stream<ToolInteraction, void, Y> = createToolInteractionStream(

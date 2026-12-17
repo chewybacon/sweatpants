@@ -16,6 +16,8 @@ import type {
   RootCancellation,
 } from "./contracts.ts";
 import { createJournalTree } from "./journal-tree.ts";
+import { createResources, publications } from "./resources.ts";
+import type { Publication } from "./resource-contracts.ts";
 
 /** Commands load only current state and the request facts needed by their decision. */
 export function createJournalCommands<R, Q, V, E, S, Y>(
@@ -27,6 +29,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
   OwnedJournal<R, Q, V, E, S, Y>,
   | "ensureChild"
   | "ensureChildren"
+  | "readSubmission"
   | "readChildren"
   | "openChild"
   | "openChildInteractions"
@@ -34,7 +37,11 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
   | "read"
 > & {
   read(): Operation<
-    JournalSnapshot<R, Q, S> & { readonly interaction?: InteractionRegistration },
+    JournalSnapshot<R, Q, S> & {
+      readonly publications?: readonly Publication[];
+      readonly interaction?: InteractionRegistration;
+      readonly occupied?: true;
+    },
     Y
   >;
 } {
@@ -98,6 +105,9 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
   };
   return {
     id: identity,
+    resources: createResources(records, identity, options.equals, read, (id, value) =>
+      accept(id, { ok: true, value: value as V }),
+    ),
     *admit(program, input) {
       const record = yield* read();
       const { snapshot } = record;
@@ -282,12 +292,20 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
       },
     },
     *read() {
-      const snapshot = (yield* read()).snapshot;
-      const interaction =
+      const current = yield* read();
+      const snapshot = current.obligations?.length
+        ? { ...current.snapshot, publications: yield* publications(records, identity, current) }
+        : current.snapshot;
+      const request =
         snapshot.status === "running" && snapshot.pending
-          ? (yield* records.request(identity, snapshot.pending.id))?.registration
+          ? yield* records.request(identity, snapshot.pending.id)
           : undefined;
-      return interaction ? { ...snapshot, interaction } : snapshot;
+      if (request?.registration) {
+        return { ...snapshot, interaction: request.registration };
+      }
+      return request?.grant && request.revoked === undefined
+        ? { ...snapshot, occupied: true as const }
+        : snapshot;
     },
     *park(revision, request, checkpoint, scope) {
       const snapshot = yield* current(revision);

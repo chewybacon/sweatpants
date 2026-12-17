@@ -1,11 +1,12 @@
-import type { Operation, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import { createScopedGuest, type GuestPlacement } from "@sweatpan.ts/execution";
+import type { GuestPlacement } from "@sweatpan.ts/execution";
+import { createFunctionGuest, createResourceHandler } from "@sweatpan.ts/hosting/program";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
+import { createNativeSampler, toolSample } from "./sampling.ts";
 import type { ToolAcquisition } from "./contracts/internal.ts";
-import type { ToolContext, ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolContext, ToolProgram } from "./contracts/authoring.ts";
 
 function noRecordedClosure(): never {
   throw new Error(
@@ -22,54 +23,54 @@ export function createToolGuest<
   R,
   Y,
 >(
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   input: StandardSchemaV1.InferOutput<S>,
-  recording: Pick<ToolContext<D, L, Y>, "record" | "await"> = {
+  recording: Pick<ToolContext<D, L, Y>, "record" | "await"> &
+    Partial<Pick<ReturnType<typeof createNativeSampler>, "sample">> = {
     record: noRecordedClosure,
     await: noRecordedClosure,
   },
+  services: ReadonlySet<string> = new Set(),
 ) {
-  function* requireOutcome<T, E>(
-    operation: Operation<Outcome<T, E>, CapabilityRequest>,
-    message?: string | ((error: E) => string),
-  ): Operation<T, CapabilityRequest> {
-    const outcome = yield* operation;
-    if (!outcome.ok) {
-      const text =
-        typeof message === "function"
-          ? message(outcome.error)
-          : (message ??
-            (outcome.error instanceof Error ? outcome.error.message : String(outcome.error)));
-      throw new Error(text, { cause: outcome.error });
-    }
-    return outcome.value;
+  return createFunctionGuest({
+    binding: tool.id,
+    requires: { call: tool.capabilities, elicit: tool.elicits },
+    inbox: Object.values(tool.elicits).filter((effect) => !services.has(effect.id)),
+    run({ call, elicit }, scope) {
+      return tool.body(input, {
+        scope,
+        capabilities: call,
+        call,
+        ...recording,
+        elicit,
+      });
+    },
+  });
+}
+
+/** Rebuild the same projection on a worker without transporting handlers. */
+export function createPlacedToolGuest<
+  S extends StandardSchemaV1,
+  D extends Record<string, EffectDefinition>,
+  L extends Record<string, EffectDefinition>,
+  R,
+>(tool: ToolProgram<S, D, L, R>, input: unknown) {
+  const declared = new Set(Object.values(tool.elicits).map((effect) => effect.id));
+  if (
+    !input ||
+    typeof input !== "object" ||
+    !("context" in input) ||
+    !("services" in input) ||
+    !Array.isArray(input.services) ||
+    !input.services.every((id) => declared.has(id))
+  ) {
+    throw new Error("Incompatible tool placement");
   }
-  const capabilities = Object.fromEntries(
-    Object.entries(tool.capabilities).map(([key, effect]) => [key, effect.call]),
-  ) as ToolContext<D, L, Y>["capabilities"];
-  const call = Object.fromEntries(
-    Object.entries(tool.capabilities).map(([key, effect]) => [
-      key,
-      (context: unknown) => requireOutcome(effect.call(context)),
-    ]),
-  ) as ToolContext<D, L, Y>["call"];
-  const ask = Object.fromEntries(
-    Object.entries(tool.elicits).map(([key, effect]) => [
-      key,
-      (context: unknown) => requireOutcome(effect.call(context)),
-    ]),
-  ) as ToolContext<D, L, Y>["ask"];
-  return createScopedGuest((scope) =>
-    tool.body(input, {
-      scope,
-      capabilities,
-      call,
-      ask,
-      ...recording,
-      elicit<K extends keyof L>(key: K, ...args: Parameters<L[K]["call"]>) {
-        return tool.elicits[key].call(args[0]) as ReturnType<L[K]["call"]>;
-      },
-    }),
+  return createToolGuest(
+    tool,
+    input.context as StandardSchemaV1.InferOutput<S>,
+    undefined,
+    new Set(input.services),
   );
 }
 
@@ -87,7 +88,7 @@ export function createToolAcquisition<
 >(
   runtime: Runtime<Y>,
   effects: EffectCapabilities<Y>,
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   name: string,
   placement?: GuestPlacement<Y>,
 ): ToolAcquisition<StandardSchemaV1.InferOutput<S>, R, Y> {
@@ -97,7 +98,7 @@ export function createToolAcquisition<
     ...Object.entries(tool.elicits).map(([key, effect]) => [`elicit:${key}`, effect]),
   ]);
   function fresh() {
-    return effects.grant(selected, { record: true });
+    return { ...effects.grant(selected, { record: true }), sampler: createNativeSampler() };
   }
   // A persisted child can resume before parent acquisition. Admission depends
   // only on declared effects (including recorded work), not on a live body's
@@ -109,30 +110,51 @@ export function createToolAcquisition<
     acquire: ToolAcquisition<StandardSchemaV1.InferOutput<S>, R, Y>["operations"]["acquire"];
   }>(name, {
     *acquire(input) {
+      const services = new Set<string>();
+      for (const destination of Object.values(tool.elicits)) {
+        if (yield* effects.installed(destination.id)) {
+          services.add(destination.id);
+        }
+      }
       if (placement) {
-        return yield* placement.acquire<R, CapabilityRequest>({ program: tool.id, input });
+        return yield* placement.acquire<R, CapabilityRequest>({
+          program: tool.id,
+          input: { context: input, services: [...services] },
+        });
       }
       const grant = fresh();
       yield* grant.install();
       yield* current.set(grant);
-      return createToolGuest(tool, input, {
-        record: grant.record,
-        *await(start, options) {
-          const outcome = yield* grant.record(function* () {
-            const value = yield* runtime.fromPromise(async (signal) => start(signal));
-            return { ok: true as const, value };
-          }, options.record);
-          return outcome.value;
+      return createToolGuest(
+        tool,
+        input,
+        {
+          record: grant.record,
+          sample: grant.sampler.sample,
+          *await(start, options) {
+            const outcome = yield* grant.record(function* () {
+              const value = yield* runtime.fromPromise(async (signal) => start(signal));
+              return { ok: true as const, value };
+            }, options.record);
+            return outcome.value;
+          },
         },
-      });
+        services,
+      );
     },
   });
   return {
     ...api,
     admission,
+    local: (resources) =>
+      createResourceHandler(runtime, resources, Object.values(tool.elicits), tool.id, () => {}),
     *handle(request) {
-      const grant = placement ? remoteGrant : yield* current.expect();
-      return yield* grant.handle(request);
+      if (placement) {
+        return yield* remoteGrant.handle(request);
+      }
+      const grant = yield* current.expect();
+      const outcome = yield* grant.handle(request);
+      return request.effect === toolSample.id ? grant.sampler.accept(outcome) : outcome;
     },
   };
 }

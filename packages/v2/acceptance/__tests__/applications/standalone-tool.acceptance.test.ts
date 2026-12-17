@@ -9,6 +9,7 @@ import {
   InvocationError,
   createToolHost,
   defineTool,
+  unwrap,
   type InvocationErrorCode,
   type InvocationErrorKind,
 } from "@sweatpan.ts/tools";
@@ -28,7 +29,7 @@ const chooseChild = defineTool("standalone/child/1")
   .parameters(z.object({ topic: z.string() }))
   .elicits({ pick: pickOption })
   .execute(function* ({ topic }, ctx) {
-    const picked = yield* ctx.elicit("pick", { options: [`${topic}-a`, `${topic}-b`] });
+    const picked = yield* ctx.elicit.pick({ options: [`${topic}-a`, `${topic}-b`] });
     if (!picked.ok) {
       throw new Error("Pick declined");
     }
@@ -38,7 +39,7 @@ const chooseParent = defineTool("standalone/parent/1")
   .parameters(z.object({ topic: z.string() }))
   .capabilities({ choose: chooseChild })
   .execute(function* (input, ctx) {
-    const picked = yield* ctx.call.choose(input);
+    const picked = yield* unwrap(ctx.call.choose(input));
     return { picked };
   });
 const confirmRoot = defineTool("standalone/confirm/1")
@@ -51,7 +52,7 @@ const confirmRoot = defineTool("standalone/confirm/1")
     }),
   })
   .execute(function* ({ label }, ctx) {
-    const confirmed = yield* ctx.elicit("confirm", label);
+    const confirmed = yield* ctx.elicit.confirm(label);
     return { confirmed: confirmed.ok && confirmed.value };
   });
 
@@ -230,7 +231,12 @@ forEachRuntime((runtime) => {
     // Withdrawn authority is stale: the client should re-read, not see a server failure.
     await runtime.start(function* () {
       const store = yield* storage.acquire("second", confirmRoot.id);
-      yield* store.open().interactions.invalidate(second.waiting[0].grant, "withdrawn");
+      const journal = store.open();
+      const state = yield* journal.read();
+      if (state.status !== "running" || !state.pending) {
+        throw new Error("Missing wait");
+      }
+      yield* journal.cancellation.request(state.pending.id, "withdrawn");
     }).result;
     const revoked = await handlers.PUT(
       httpContext("PUT", "second", {
@@ -274,11 +280,11 @@ forEachRuntime((runtime) => {
       .parameters(z.string())
       .elicits({ amount, confirm })
       .execute(function* (label, ctx) {
-        const number = yield* ctx.elicit("amount", label);
+        const number = yield* ctx.elicit.amount(label);
         if (!number.ok) {
           return { amount: 0, confirmed: false };
         }
-        const approved = yield* ctx.elicit("confirm", number.value);
+        const approved = yield* ctx.elicit.confirm(number.value);
         if (!approved.ok) {
           throw new Error("Confirmation declined");
         }

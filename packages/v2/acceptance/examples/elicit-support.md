@@ -18,7 +18,7 @@ server handler inventory. A tool with no elicits requires no frontend support.
 The selected routes are retained in the root journal's admission input. The flight
 journey reconstructs its binding from that input after SQLite reopen, validates the
 selected tool and routes, and installs server handlers through the existing
-`installElicitHandlers`. Client routes use the host's existing participant waits.
+`installElicitHandlers`. Client routes publish a durable exchange. Server routes use the installed service.
 Reconnecting with no handlers cannot change a parked question into a server call.
 A compatible frontend can subsequently respond using the retained selection;
 `chat.answer` validates the outcome and exact grant. Answering never drives work.

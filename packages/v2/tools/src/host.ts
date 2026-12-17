@@ -1,5 +1,6 @@
 import type { Api, Operation } from "@standard-durability/core";
-import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
+import type { CapabilityRequest } from "@sweatpan.ts/core";
+import { interactionRecords, readToolEvents } from "./interaction-history.ts";
 import {
   JournalAuthorityError,
   JournalProgramMismatch,
@@ -18,28 +19,19 @@ import type {
   ToolHostOptions,
   ToolHostSnapshot,
   ToolInput,
-  ToolInteractionRecord,
   ToolResult,
-  ToolRunContext,
 } from "./contracts/host.ts";
-import type { ToolSession, ToolSessionOptions } from "./contracts/internal.ts";
-import { createToolSession } from "./session.ts";
+import type { ToolProgram } from "./contracts/authoring.ts";
+import { normalizeInput } from "./admission.ts";
+import { createToolRunner } from "./routing.ts";
 import { InvocationError } from "./invocation-error.ts";
 import { createInvocationDriver } from "./invocation.ts";
 import { collectInvocationTools } from "./invocation-catalog.ts";
-import { isAuthoredTool } from "./define-tool.ts";
-import { toolSample } from "./sampling.ts";
-import { installToolDecision, installToolRouting } from "./middleware.ts";
-import {
-  declaredInteraction,
-  InteractionReplyInvalid,
-  respondToInteraction,
-} from "./interaction-request.ts";
+import { InteractionReplyInvalid, respondToInteraction } from "./interaction-request.ts";
 import { createToolInteractionStream } from "./interaction-stream.ts";
-import { childHostingResult, type HostedResult } from "@sweatpan.ts/hosting";
+import type { HostedResult } from "@sweatpan.ts/hosting";
 
 type Journal<R, Y> = OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;
-type Stored<R, Y> = ReturnType<Journal<R, Y>["read"]> extends Operation<infer T, Y> ? T : never;
 
 const authorityCodes: Record<
   JournalAuthorityReason,
@@ -100,58 +92,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
     }
     return opened.journal;
   }
-  function runSession<T extends InvocationProgram>(
-    tool: T,
-    binding: Pick<ToolSessionOptions<unknown, unknown, ToolResult<T>, Y>, "journal" | "child">,
-  ): Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y> {
-    // InvocationProgram is a structural view of ToolDefinition; runtime admission enforces schema/result alignment.
-    return createToolSession(runtime, tool as never, {
-      placement: options.placement,
-      recovery: options.recovery,
-      ...binding,
-      matches: options.storage.matches,
-      configure: (context) => configureChildren(context, tool),
-    }).run() as Operation<HostedResult<ToolResult<T>, CapabilityRequest>, Y>;
-  }
-  function* configureChildren(
-    session: ToolSession<unknown, unknown, unknown, Y>,
-    definition: InvocationProgram,
-  ): Operation<void, Y> {
-    const installed = new Set<string>();
-    for (const capability of Object.values(definition.capabilities)) {
-      if (!isAuthoredTool(capability) || installed.has(capability.id)) {
-        continue;
-      }
-      installed.add(capability.id);
-      yield* installToolRouting(runtime, session.host, session.journal, {
-        tool: capability,
-        *run(child) {
-          const result = yield* runSession(capability, {
-            journal: child.journal,
-            child: child.link,
-          });
-          return childHostingResult(result);
-        },
-      });
-    }
-    if (options.sample) {
-      yield* session.effects.install(toolSample, options.sample);
-    }
-    if (options.decide) {
-      yield* installToolDecision(runtime, session.effects, options.decide);
-    }
-    if (options.configure) {
-      const context: ToolRunContext<Y> = {
-        tool: definition,
-        journal: session.journal,
-        effects: session.effects,
-        acquisition: session.acquisition,
-        recovery: session.recovery,
-        host: session.host,
-      };
-      yield* options.configure(context);
-    }
-  }
+  const runSession = createToolRunner(runtime, { ...options, matches: options.storage.matches });
   const methods: ToolHostMethods<Y> = {
     respond: (tool, execution, reply) =>
       runtime.composition.scoped(function* () {
@@ -171,8 +112,12 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
             if (!contract) {
               throw new InvocationError("PROGRAM_MISMATCH", { target });
             }
-            const interactions = child?.journal.interactions ?? journal.interactions;
-            return yield* respondToInteraction(runtime, interactions, contract, reply);
+            return yield* respondToInteraction(
+              runtime,
+              contract,
+              reply,
+              child?.journal.responses ?? journal.resources,
+            );
           },
           function* (error) {
             if (error instanceof InteractionReplyInvalid) {
@@ -204,6 +149,8 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
           interactions.push({
             target: { execution: item.execution, program: item.program },
             key: item.key,
+            context: item.context,
+            blocking: item.blocking,
             grant: item.grant,
             request: { effect: item.declaration.id, input: item.input },
           });
@@ -226,7 +173,7 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         if (resolveOptions !== undefined && Object.hasOwn(resolveOptions, "input")) {
           const value = resolveOptions.input;
           const parsed = yield* runtime.fromPromise(async () =>
-            tool.context["~standard"].validate(value),
+            normalizeInput(tool.context, value),
           );
           if (parsed.issues) {
             throw new InvocationError("INPUT_INVALID", {
@@ -253,7 +200,11 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         // Reject conflicting declared child tool IDs before running configure or acquiring a Guest.
         collectInvocationTools(tool);
         const journal = yield* openAdmitted<ToolResult<T>>(tool, execution);
-        return yield* runSession(tool, { journal });
+        // InvocationProgram hides the callable signature for heterogeneous inventories.
+        // The verified root binds this declaration's schema and terminal type together.
+        const definition = tool as T &
+          ToolProgram<T["context"], T["capabilities"], T["elicits"], ToolResult<T>>;
+        return yield* runSession(definition, { journal });
       });
       return yield* projectStep(api.operations, tool, execution, result);
     },
@@ -263,8 +214,34 @@ export function createToolHost<Y>(runtime: Runtime<Y>, options: ToolHostOptions<
         if (!opened) {
           return undefined;
         }
-        const { history: _history, ...snapshot } = opened.stored;
-        const interactionHistory = yield* readInteractions(tool, opened.stored);
+        const {
+          history: _history,
+          interaction: _interaction,
+          publications: _publications,
+          ...snapshot
+        } = opened.stored;
+        const interactionHistory = Object.keys(tool.elicits).length
+          ? interactionRecords(yield* readToolEvents(opened.journal, opened.stored, tool))
+          : [];
+        if (
+          snapshot.status === "running" &&
+          snapshot.pending &&
+          "resource" in snapshot.pending.request
+        ) {
+          const { effect, input } = snapshot.pending.request;
+          snapshot.pending = { ...snapshot.pending, request: { effect, input } };
+        }
+        if (snapshot.cancellation && "resource" in snapshot.cancellation.request) {
+          const { effect, input } = snapshot.cancellation.request;
+          snapshot.cancellation = { ...snapshot.cancellation, request: { effect, input } };
+        }
+        if (snapshot.status === "running" && snapshot.children) {
+          return {
+            ...snapshot,
+            children: snapshot.children.map(({ binding: _binding, ...link }) => link),
+            interactionHistory,
+          };
+        }
         return { ...snapshot, interactionHistory } satisfies ToolHostSnapshot<ToolResult<T>>;
       }),
   };
@@ -292,7 +269,6 @@ function* projectStep<Y, T extends InvocationProgram>(
   execution: string,
   result: HostedResult<ToolResult<T>, CapabilityRequest>,
 ): Operation<InvocationStep<ToolResult<T>>, Y> {
-  const program = tool.id;
   if (result.state === "completed") {
     return { done: true, state: "completed", value: result.value };
   }
@@ -301,18 +277,28 @@ function* projectStep<Y, T extends InvocationProgram>(
     return result.failure === undefined ? base : { ...base, failure: result.failure };
   }
   if (result.state === "waiting") {
-    const { key, request } = declaredInteraction(program, tool, result.pending.request);
+    // A deferred may be one of several published occurrences. A concurrent
+    // resolution can retire the blocking item before projection.
+    const [first, ...rest] = yield* host.interactions(tool, execution);
+    if (first && [first, ...rest].some((item) => item.blocking)) {
+      return { done: false, state: "waiting", interactions: [first, ...rest] };
+    }
     return {
       done: false,
-      state: "waiting",
-      interactions: [{ target: { execution, program }, key, grant: result.grant, request }],
+      state: "stopped",
+      stop: { state: "yielded", reason: "accepted-pending" },
+      interactions: first ? [first, ...rest] : [],
     };
   }
   const interactions =
-    result.state === "child" || result.state === "yielded"
+    result.state === "child" || result.state === "yielded" || Object.keys(tool.elicits).length
       ? yield* host.interactions(tool, execution)
       : [];
-  if (result.state === "child" && result.reason === "waiting" && interactions.length > 0) {
+  if (
+    result.state === "child" &&
+    result.reason === "waiting" &&
+    interactions.some((item) => item.blocking)
+  ) {
     return {
       done: false,
       state: "waiting",
@@ -321,85 +307,4 @@ function* projectStep<Y, T extends InvocationProgram>(
     };
   }
   return { done: false, state: "stopped", stop: result, interactions };
-}
-
-/** Project declared elicitations from accepted history while the connection is open. */
-function* readInteractions<R, Y>(
-  tool: { readonly elicits: Record<string, EffectDefinition> },
-  stored: Stored<R, Y>,
-): Operation<ToolInteractionRecord[], Y> {
-  const declared = new Set(Object.values(tool.elicits).map((effect) => effect.id));
-  if (declared.size === 0) {
-    return [];
-  }
-  const interactions: ToolInteractionRecord[] = [];
-  const { history } = stored;
-  for (let offset = 0; offset < history.end.position; ) {
-    const page = yield* history.read(offset, 128);
-    if (!page.length) {
-      throw new Error("Incomplete tool interaction history");
-    }
-    for (const entry of page) {
-      if (!declared.has(entry.request.effect)) {
-        continue;
-      }
-      const base = {
-        sequence: entry.sequence,
-        effect: entry.request.effect,
-        input: entry.request.input,
-      };
-      if (!entry.outcome.ok) {
-        interactions.push({ ...base, state: "failed", error: entry.outcome.error });
-        continue;
-      }
-      const value = entry.outcome.value;
-      if (value && typeof value === "object" && "ok" in value) {
-        if (value.ok === true && "value" in value) {
-          interactions.push({
-            ...base,
-            state: "replied",
-            outcome: { ok: true, value: value.value },
-          });
-          continue;
-        }
-        if (value.ok === false && "error" in value) {
-          interactions.push({
-            ...base,
-            state: "replied",
-            outcome: { ok: false, error: value.error },
-          });
-          continue;
-        }
-      }
-      throw new Error("Invalid accepted tool Outcome");
-    }
-    offset = page.at(-1)!.sequence + 1;
-  }
-  if (
-    stored.status === "running" &&
-    stored.pending &&
-    declared.has(stored.pending.request.effect)
-  ) {
-    interactions.push({
-      sequence: stored.pending.sequence,
-      ...stored.pending.request,
-      state:
-        stored.interaction?.state === "waiting"
-          ? "waiting"
-          : stored.interaction?.state === "invalidated"
-            ? "cancelled"
-            : "blocked",
-    });
-  } else if (
-    stored.cancellation &&
-    declared.has(stored.cancellation.request.effect) &&
-    !interactions.some((item) => item.sequence === stored.cancellation!.position)
-  ) {
-    interactions.push({
-      sequence: stored.cancellation.position,
-      ...stored.cancellation.request,
-      state: "cancelled",
-    });
-  }
-  return interactions;
 }

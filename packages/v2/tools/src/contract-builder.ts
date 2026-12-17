@@ -1,6 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Operation, Outcome } from "@standard-durability/core";
-import { defineEffect, type CapabilityRequest, type EffectDefinition } from "@sweatpan.ts/core";
+import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
 import type { ToolContract } from "./contracts/internal.ts";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
 
@@ -37,20 +36,16 @@ export function defineToolContract<
   const rawElicits = declaration.elicits ?? ({} as L);
   const elicits = Object.freeze({ ...rawElicits });
   assertUniqueElicitIds(elicits);
-  const effect = defineEffect(
-    { key: declaration.id, context: declaration.parameters },
-    function* (): Operation<Outcome<R, never>, never> {
-      throw new Error("Tool contract requires server implementation");
-    },
-  );
+  const effect = defineEffect<S, R, never>({
+    key: declaration.id,
+    context: declaration.parameters,
+  });
   return Object.freeze({
     id: effect.id,
     name: declaration.name,
     description: declaration.description,
     context: declaration.parameters,
-    call: effect.call as (
-      context: StandardSchemaV1.InferInput<S>,
-    ) => Operation<Outcome<R, never>, CapabilityRequest>,
+    call: effect.call,
     capabilities: Object.freeze({}),
     elicits,
     resultSchema: declaration.result,

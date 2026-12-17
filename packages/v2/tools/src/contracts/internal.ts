@@ -1,14 +1,15 @@
+import type { createResourceHandler } from "@sweatpan.ts/hosting/program";
+import type { ReplyAcceptance, ReplyPort, ResourceJournal } from "@sweatpan.ts/durable/program";
+import type { InvocationProgram } from "./host.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { GuestPlacement, GuestWork, Guest } from "@sweatpan.ts/execution";
 import type {
-  Acceptance,
   OwnedJournal,
   Recovery,
   OwnedChild,
   ChildLink,
-  Interactions,
   JournalReader,
   PendingRequest,
   ResolutionGrant,
@@ -33,12 +34,13 @@ export interface ToolContract<
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
   R,
+  E = never,
 > extends EffectDefinition<
   StandardSchemaV1.InferOutput<S>,
   R,
   StandardSchemaV1.InferInput<S>,
   R,
-  never
+  E
 > {
   readonly context: S;
   /** Public effect surfaces; aliases and exact call/schema types are preserved. */
@@ -76,6 +78,7 @@ export interface ToolAcquisition<I, R, Y> extends Api<
   /** Admit through the current incarnation's grant, before owned-child routing. */
   readonly admission: EffectGrant<Record<string, EffectDefinition>, Y>["admission"];
   /** Deliver through the current incarnation; handlers are installed separately. */
+  local(resources: ResourceJournal<Y>): ReturnType<typeof createResourceHandler<Y>>;
   handle(request: CapabilityRequest): Operation<Outcome<unknown, string>, Y>;
 }
 
@@ -85,30 +88,80 @@ export interface ToolAdmission<I, O, Y> {
   admit(input: I): Operation<O, Y>;
 }
 
+/** Server policy. Revisions attest behavior, including captured configuration. */
+export interface ToolRouting {
+  readonly fallback: "authored" | "none";
+  readonly revision: string;
+}
+
+export interface OwnedBinding<Y> {
+  readonly kind: "owned";
+  readonly revision: string;
+  readonly placement?: GuestPlacement<Y>;
+}
+
+type Ordinary = { readonly body?: never } | { readonly capabilities?: never };
+
+/** The ordinary overloads exclude authored definitions even when their result
+ * would otherwise satisfy a handler's signature. */
+export interface ToolEffects<Y> extends Omit<EffectCapabilities<Y>, "install" | "provide"> {
+  provide<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E> & Ordinary,
+    handler: (context: NoInfer<C>) => NoInfer<O>,
+  ): Operation<void, Y>;
+  install(
+    definition: EffectDefinition & InvocationProgram,
+    binding: OwnedBinding<Y>,
+  ): Operation<void, Y>;
+  install<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E> &
+      Ordinary & {
+        readonly implementation: (context: C) => Operation<Outcome<O, E>, Y>;
+      },
+  ): Operation<void, Y>;
+  install<C, R, I, O, E>(
+    definition: EffectDefinition<C, R, I, O, E> & Ordinary,
+    handler: (context: NoInfer<C>) => Operation<Outcome<NoInfer<O>, NoInfer<E>>, Y>,
+  ): Operation<void, Y>;
+}
+
 /** One named-tool route installed on the existing Hosting.child operation. */
 export interface ToolRoute<S extends StandardSchemaV1, R, Y, ParentError = string> {
-  readonly tool: { readonly id: string; readonly context: S };
+  readonly tool: {
+    readonly id: string;
+    readonly context: S;
+    readonly callResult?: "value" | "outcome";
+  };
+  /** Resolve only after grant admission and before input normalization. */
+  select?(
+    pending: PendingRequest<CapabilityRequest>,
+    existing?: ChildLink,
+  ): Operation<
+    {
+      binding?: string;
+      placement?: GuestPlacement<Y>;
+    },
+    Y
+  >;
   /** Drive this child and return childHostingResult(result), preserving yields and blocking reasons. */
   run(
     child: OwnedChild<R, CapabilityRequest, unknown, string, unknown, Y>,
+    placement?: GuestPlacement<Y>,
   ): Operation<ChildHostingResult, Y>;
   /** Pure synchronous parent projection; default wraps the child's result as authored success. */
   readonly outcome?: (value: R) => Outcome<unknown, ParentError>;
 }
 
 /** Connection-bound ingress for one persisted tool execution, independent of a live Guest. */
-export interface ToolExecution<Tool, E, Y> {
+export interface ToolExecution<Tool, Y> {
   readonly execution: string;
   /** Original server definition selected by persisted program identity, not client input. */
   readonly tool: Tool;
-  readonly interactions: Pick<
-    Interactions<CapabilityRequest, unknown, E, Y>,
-    "request" | "respond"
-  >;
+  readonly responses: ReplyPort<Y>;
 }
 
 /** Trusted application wiring for resolving an existing direct tool child. */
-export interface ToolExecutionResolution<Tool extends { readonly id: string }, E, Y> {
+export interface ToolExecutionResolution<Tool extends { readonly id: string }, Y> {
   /** Already-authorized parent; only its persisted direct children are reachable. */
   readonly owner: Pick<
     JournalReader<unknown, unknown, unknown, unknown, unknown, Y>,
@@ -131,7 +184,7 @@ export interface ToolExecutionResolution<Tool extends { readonly id: string }, E
       readonly link: ChildLink;
       readonly journal: {
         readonly id: string;
-        readonly interactions: ToolExecution<Tool, E, Y>["interactions"];
+        readonly responses: ReplyPort<Y>;
       };
     },
     Y
@@ -148,12 +201,14 @@ export interface ToolInteractionContract {
 
 /** One observed, registered question. Not a lease, wire envelope or whole-tree status. */
 export interface ToolInteraction {
+  readonly context: unknown;
+  readonly blocking: boolean;
   readonly execution: string;
   readonly program: string;
   readonly parent: { readonly execution: string; readonly requestId: string } | undefined;
   readonly revision: number;
   readonly grant: ResolutionGrant;
-  /** Authored elicit alias on `program` (the `ctx.ask.<key>` name). */
+  /** Authored elicit alias on `program` (the `ctx.elicit.<key>` name). */
   readonly key: string;
   /** Matching declaration retained by reference; use original definitions for answer grants. */
   readonly declaration: ToolInteractionContract["elicits"][string];
@@ -194,13 +249,15 @@ export interface ToolSession<I, O, R, Y> {
   respond(
     grant: ResolutionGrant,
     outcome: Outcome<unknown, unknown>,
-  ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
+  ): Operation<ReplyAcceptance, Y>;
 }
 
 export interface ToolSessionOptions<I, O, R, Y> {
   readonly placement?: GuestPlacement<Y>;
   /** Verified parent-owned link supplies normalized child input. Root start is unavailable. */
   readonly child?: ChildLink;
+  /** Lower-precedence provider scope. Application drivers can override these. */
+  defaults?(effects: EffectCapabilities<Y>): Operation<void, Y>;
   /** Installed after required wiring, once per command in its owned scope. */
   configure?(session: ToolSession<I, O, R, Y>): Operation<void, Y>;
   readonly journal: OwnedJournal<R, CapabilityRequest, unknown, string, unknown, Y>;

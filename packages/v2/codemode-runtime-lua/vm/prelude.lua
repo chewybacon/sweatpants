@@ -1,5 +1,6 @@
 -- One JSON result per workflow scope. Preserve the completion across yielding cleanup.
 local input = ...
+do
 local protected = pcall
 local raise = error
 local enter_cleanup = workflow._enter_cleanup
@@ -15,15 +16,17 @@ function workflow.scope(body, cleanup)
     end
     enter_cleanup()
     local clean_ok, clean_error = protected(cleanup, completion)
-    leave_cleanup()
+    local cancelled = leave_cleanup()
     if not clean_ok then raise(clean_error) end
     if not ok then raise(value) end
+    if cancelled then raise("__workflow_cancelled__") end
     return value
 end
 function workflow.array(value)
-    value.__workflow_json_array = true
+    value[enter_cleanup] = true
     return value
 end
 function workflow.is_null(value)
-    return type(value) == "table" and value.__workflow_json_null == true
+    return type(value) == "table" and value[leave_cleanup] == true
+end
 end

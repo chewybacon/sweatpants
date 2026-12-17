@@ -7,15 +7,15 @@ import { createRecovery } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { defineTool } from "@sweatpan.ts/tools";
 import {
   createToolAdmission,
+  installElicitHandlers,
+  respondToInteraction,
   createToolAcquisition,
   admitTool,
-  installElicitHandlers,
 } from "@sweatpan.ts/tools/internal";
 import { createLatch, createProtocolRig, createSqliteJournalRig } from "@sweatpan.ts/testing";
 import { createMemoryJournalStore } from "@sweatpan.ts/storage-memory";
@@ -78,7 +78,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               },
               { record: { key: "read" } },
             );
-            const answer = yield* ctx.elicit("question", input.query);
+            const answer = yield* ctx.elicit.question(input.query);
             if (!answer.ok) {
               throw new Error("Authored refusal");
             }
@@ -146,7 +146,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             journal,
             recovery: recovery.operations,
             attempts: journal.attempts,
-            interactions: journal.interactions,
+            local: acquisition.local(journal.resources),
             handle: acquisition.handle,
           });
           return {
@@ -154,11 +154,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               return start(function* () {
                 yield* host.around(acquisition.admission);
                 // Outer scope parks all declared elicits; an inner scope may override it.
-                yield* installElicitHandlers(host, effects, tool);
                 yield* installGuestRetention(runtime.composition, host, recovery, journal);
                 if (automatic) {
                   const result = yield* runtime.composition.scoped(function* () {
-                    yield* installElicitHandlers(host, effects, tool, {
+                    yield* installElicitHandlers(effects, tool, {
                       *question(context) {
                         expectTypeOf(context).toEqualTypeOf<{ question: string }>();
                         expect(context).toEqual({ question: "auth" });
@@ -173,9 +172,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                     });
                     return yield* host.operations.run();
                   });
-                  expect(
-                    yield* host.operations.deliveryMode({ effect: question.id, input: "auth" }),
-                  ).toBe("wait");
+                  expect(yield* effects.installed(question.id)).toBe(false);
                   return result;
                 }
                 return yield* host.operations.run();
@@ -183,12 +180,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             },
             answer(grant: Parameters<typeof journal.interactions.request>[0]) {
               return start(function* () {
-                const answers = yield* installEffectReplies(
-                  host,
-                  effects.grant(tool.elicits),
-                  journal.interactions,
+                return yield* respondToInteraction(
+                  runtime,
+                  tool,
+                  { grant, outcome: { ok: true, value: "yes" } },
+                  journal.resources,
                 );
-                return yield* answers.respond(grant, { ok: true, value: "yes" });
               }).result;
             },
           };

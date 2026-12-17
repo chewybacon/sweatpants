@@ -18,7 +18,7 @@ import { createMcpApp, type McpApp } from "@sweatpan.ts/protocol-mcp";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { responsesServer } from "../../examples/openai-responses-server.ts";
 import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
-import { createToolHost, defineTool, implementTool } from "@sweatpan.ts/tools";
+import { createToolHost, defineTool, unwrap, implementTool } from "@sweatpan.ts/tools";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -77,7 +77,7 @@ it("shares framework bindings between agent and MCP without sharing exposure lis
     .parameters(z.object({}))
     .capabilities({ lookup })
     .execute(function* (_, ctx) {
-      return yield* ctx.call.lookup({});
+      return yield* unwrap(ctx.call.lookup({}));
     });
   const framework = configureFramework({
     database: join(dir, "shared.sqlite"),
@@ -234,6 +234,51 @@ forEachRuntime((runtime) => {
     });
   });
 
+  it(`${runtime.name}: a duplicate returns a signed continuation, not an implicit drive`, async () => {
+    const { app, host } = assemble(temporaryDirectory());
+    const { client, transport } = connect(() => app, { autoFulfill: false, clientId: "alice" });
+    await client.connect(transport);
+    onTestFinished(() => client.close());
+    const call = (requestState?: string, inputResponses?: Record<string, unknown>) =>
+      client.callTool(
+        { name: "play_ttt", arguments: {}, ...{ requestState, inputResponses } },
+        { allowInputRequired: true },
+      ) as Promise<CallToolResult | InputRequiredResult>;
+    const first = await call();
+    if (!isInputRequiredResult(first) || !first.requestState) {
+      throw new Error("Expected input");
+    }
+    // A second authorized connection commits the input but never advances.
+    await runtime.start(function* () {
+      const [move] = yield* host.operations.interactions(playTtt, "game-1");
+      yield* host.operations.respond(playTtt, "game-1", {
+        grant: move!.grant,
+        outcome: { ok: true, value: { position: 4 } },
+      });
+    }).result;
+    const replay = await call(first.requestState, {
+      pickMove: { action: "accept", content: { position: 4 } },
+    });
+    if (isInputRequiredResult(replay)) {
+      throw new Error("Unexpected drive");
+    }
+    const continuation = replay._meta?.["sweatpan.ts/continue"];
+    if (typeof continuation !== "string") {
+      throw new Error("Missing signed continuation");
+    }
+    const view = await runtime.start(() => host.operations.read(playTtt, "game-1")).result;
+    expect(view?.frontier.position).toBe(2);
+    expect(
+      await call(continuation, { pickMove: { action: "accept", content: { position: 0 } } }),
+    ).toMatchObject({ isError: true });
+    const next = await call(continuation);
+    if (!isInputRequiredResult(next)) {
+      throw new Error("Expected next move");
+    }
+    const request = next.inputRequests?.pickMove as ElicitRequest;
+    expect(seen(request.params)).toMatchObject({ execution: "game-1", seat: "O" });
+  });
+
   it(`${runtime.name}: stale, tampered and repeated MCP replies never add a mark`, async () => {
     const dir = temporaryDirectory();
     let { app, host } = assemble(dir);
@@ -335,14 +380,14 @@ forEachRuntime((runtime) => {
       .parameters(z.object({ prompt: z.string() }))
       .elicits({ reply: askStep })
       .execute(function* (input, ctx) {
-        return yield* ctx.ask.reply({ prompt: input.prompt });
+        return yield* unwrap(ctx.elicit.reply({ prompt: input.prompt }));
       });
     const sequentialParent = defineTool("fixture/mcp-seq-parent/1")
       .named("play_match")
       .parameters(z.object({ label: z.string() }))
       .capabilities({ playTtt })
       .execute(function* (input, ctx) {
-        const result = yield* ctx.call.playTtt({});
+        const result = yield* unwrap(ctx.call.playTtt({}));
         return { label: input.label, winner: result.winner };
       });
     const deepParent = defineTool("fixture/mcp-deep-parent/1")
@@ -350,8 +395,8 @@ forEachRuntime((runtime) => {
       .parameters(z.object({ topic: z.string() }))
       .capabilities({ innerChild })
       .execute(function* (input, ctx) {
-        const first = yield* ctx.call.innerChild({ prompt: `${input.topic}:1` });
-        const second = yield* ctx.call.innerChild({ prompt: `${input.topic}:2` });
+        const first = yield* unwrap(ctx.call.innerChild({ prompt: `${input.topic}:1` }));
+        const second = yield* unwrap(ctx.call.innerChild({ prompt: `${input.topic}:2` }));
         return { first: first.answer, second: second.answer };
       });
     const host = createToolHost(runtime, {
@@ -462,14 +507,14 @@ forEachRuntime((runtime) => {
       .parameters(z.object({}))
       .elicits({ nested: nestedElicit })
       .execute(function* (_, ctx) {
-        return yield* ctx.ask.nested({});
+        return yield* unwrap(ctx.elicit.nested({}));
       });
     const parent = defineTool("fixture/mcp-nested-parent/1")
       .named("nested_parent")
       .parameters(z.object({}))
       .capabilities({ child })
       .execute(function* (_, ctx) {
-        return yield* ctx.call.child({});
+        return yield* unwrap(ctx.call.child({}));
       });
     const host = createToolHost(runtime, {
       name: "nested-mcp",

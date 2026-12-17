@@ -15,11 +15,10 @@ import { createScopedGuest } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { defineTool } from "@sweatpan.ts/tools";
-import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
+import { respondToInteraction, createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -112,7 +111,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               throw new Error("Read failed");
             }
             expectTypeOf(file.value).toEqualTypeOf<{ contents: string }>();
-            const answer = yield* ctx.elicit("clarification", `Include ${input.query}?`);
+            const answer = yield* ctx.elicit.clarification(`Include ${input.query}?`);
             if (!answer.ok) {
               throw new Error("Clarification failed");
             }
@@ -178,7 +177,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               journal: child.journal,
               recovery: recovery.operations,
               attempts: child.journal.attempts,
-              interactions: child.journal.interactions,
+              local: acquisition.local(child.journal.resources),
               handle: acquisition.handle,
             });
             return { host, recovery };
@@ -187,11 +186,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             yield* effects.install(readFile);
             const { host, recovery } = childHost(child);
             yield* host.around(acquisition.admission);
-            yield* host.around({
-              *deliveryMode([request], next) {
-                return request.effect === clarification.id ? "wait" : yield* next(request);
-              },
-            });
             yield* installGuestRetention(runtime.composition, host, recovery, child.journal);
             const result = yield* host.operations.run();
             if (result.state === "waiting") {
@@ -264,13 +258,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                 if (!waiting) {
                   throw new Error("Tool is not waiting");
                 }
-                const { host } = childHost(waiting.child);
-                const answers = yield* installEffectReplies(
-                  host,
-                  effects.grant(investigate.elicits),
-                  waiting.child.journal.interactions,
+                return yield* respondToInteraction(
+                  runtime,
+                  investigate,
+                  { grant: waiting.grant, outcome: { ok: true, value: raw } },
+                  waiting.child.journal.resources,
                 );
-                return yield* answers.respond(waiting.grant, { ok: true, value: raw });
               }).result;
             },
             get wait() {
@@ -333,7 +326,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             records: 1,
             reads: 1,
             inputs: 1,
-            responses: 2,
+            responses: 1,
             acquisitions: 3,
             disposals: 3,
             projections: 1,

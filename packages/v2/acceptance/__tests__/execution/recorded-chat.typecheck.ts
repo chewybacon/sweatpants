@@ -82,7 +82,27 @@ export function chatHostInference<Y>(
         });
       },
     }),
-    createChatToolBinding(runtime, text, { definition, recovery, matches: () => true }),
+    createChatToolBinding(runtime, text, {
+      definition,
+      recovery,
+      matches: () => true,
+      *configure({ host, effects }) {
+        yield* effects.install(count, { kind: "owned", revision: "count/1" });
+        yield* host.around({
+          *run(args, next) {
+            const result = yield* next(...args);
+            if (result.state === "completed") {
+              const value: string = result.value;
+              void value;
+              // @ts-expect-error The neighboring binding's numeric result does not apply.
+              const wrong: number = result.value;
+              void wrong;
+            }
+            return result;
+          },
+        });
+      },
+    }),
   ];
   return bindings;
 }

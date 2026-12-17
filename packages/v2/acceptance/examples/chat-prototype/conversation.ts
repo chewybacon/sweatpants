@@ -326,7 +326,7 @@ export function createConversation<Y>(
       const command = answerSchema.parse(input);
       const root = journal(command.root);
       const child = yield* root.openDescendantInteractions(command.execution);
-      const request = yield* child.journal.interactions.request(command.grant);
+      const request = yield* child.journal.responses.request(command.grant);
       if (
         !request ||
         typeof request !== "object" ||
@@ -338,7 +338,7 @@ export function createConversation<Y>(
       const receipt = yield* api
         .turn(command.root)
         .respond(command, { ok: true, value: command.value });
-      return { receipt: receipt.entry.receipt, duplicate: receipt.duplicate };
+      return { receipt: receipt.receipt, duplicate: receipt.duplicate };
     },
     preview(execution: string) {
       return (

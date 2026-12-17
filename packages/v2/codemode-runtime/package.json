@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./program": {
+      "development": {
+        "types": "./src/program.ts",
+        "import": "./src/program.ts"
+      },
+      "types": "./dist/program.d.ts",
+      "import": "./dist/program.js"
     }
   },
   "scripts": {
@@ -25,6 +33,7 @@
   },
   "dependencies": {
     "@standard-durability/core": "workspace:*",
+    "@sweatpan.ts/core": "workspace:*",
     "@sweatpan.ts/execution": "workspace:*",
     "@sweatpan.ts/runtime": "workspace:*"
   },

@@ -1,6 +1,6 @@
 import { createReadableStream } from "@sweatpan.ts/runtime";
 import { type ChatRunEvent } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-chat-program.ts";
@@ -148,7 +148,7 @@ forEachRuntime((runtime) => {
       throw new Error("Expected finished event");
     }
     const observed = chatView.parse(terminal.view);
-    const question = [...iterateChatPartQuestions(observed.turns[0]!.messages[0]!.parts)][0]!;
+    const question = [...iterateChatInteractions(observed.turns[0]!.messages[0]!.parts)][0]!;
     if (question.state !== "open") {
       throw new Error("Expected open question");
     }

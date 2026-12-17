@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ChildLink } from "@sweatpan.ts/durable";
 import type { Runtime } from "@sweatpan.ts/runtime";
+import { normalizeInput } from "@sweatpan.ts/tools/internal";
 import { defineTool } from "@sweatpan.ts/tools";
 import type {
   ChatRecoveryFactory,
@@ -82,9 +83,7 @@ export function* admitCall<Y>(
   }
   let rejection: ChatToolRejection;
   if (tool) {
-    const parsed = yield* runtime.fromPromise(async () =>
-      tool.context["~standard"].validate(call.input),
-    );
+    const parsed = yield* runtime.fromPromise(async () => normalizeInput(tool.context, call.input));
     if (!parsed.issues) {
       return { binding: tool, input: parsed.value };
     }

@@ -99,7 +99,48 @@ Root cancellation at an observed parked request is implemented below. Do not
 substitute native runtime shutdown for it, or run logical workflow cleanup merely
 because a server is restarting.
 
+## Typed send and return addresses
+
+A framework can build an exchange with the library supplied to `createProgram`
+on `@sweatpan.ts/hosting/program`:
+
+```ts
+function* exchange({ deferred, send }, seat, flight) {
+  const reply = yield* deferred(seat);
+  yield send(seat, { request: flight, replyTo: reply.address });
+  return yield* reply;
+}
+```
+
+The principal's `inbox(seat).messages()` returns the normalized request and
+a serializable return address. An operative can send a wire outcome from
+its own durable function. Declare the inbox transport as a requirement and
+install it in the operative's host with `yield* effects.install(inbox.transport)`.
+
+```ts
+import { send } from "@sweatpan.ts/durable/program";
+
+const desk = defineFunction({
+  id: "seat-desk",
+  input: z.string(),
+  requires: { deliver: { seat: inbox.transport } },
+  *run(code) {
+    yield send(message.replyTo, { ok: true, value: { code } });
+    return "submitted";
+  },
+});
+```
+
+Here the desk serves a single pinned message. Reconstruct the same address on
+replay. The address alone grants no authority. The receiving host checks the
+occurrence, binding and permission. Both the return transport and authenticated
+`respond` ingress resolve the same resource. Resolution does not advance the
+principal. Only the principal's read observes the resolved outcome in its history.
+
 ## Participant interactions
+
+The registration API below is for guests with a pending-request protocol.
+Tools use durable submissions instead.
 
 Local elicitation is one durable pending operation. Supply `interactions` from the
 same execution store and select waiting through scoped middleware:

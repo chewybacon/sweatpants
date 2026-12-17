@@ -2,11 +2,7 @@ import { matchesRequest } from "./matches-request.ts";
 import { z } from "zod";
 import { createChatToolBinding } from "./chat-tool-binding.ts";
 import { createRecovery } from "@sweatpan.ts/durable";
-import { childHostingResult, type EffectCapabilities, type Hosting } from "@sweatpan.ts/hosting";
-import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { OwnedJournal } from "@sweatpan.ts/durable";
-import type { Operation } from "@standard-durability/core";
-import { createToolSession, installToolRouting, isAuthoredTool } from "@sweatpan.ts/tools/internal";
+import { createToolRunner } from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import type {
   AgentDefinition,
@@ -18,23 +14,12 @@ import type {
 import { collectAuthoredTools } from "./tool-catalog.ts";
 import type { BoundTool } from "./types.ts";
 
-function directAuthoredChildren(tool: BoundTool): readonly BoundTool[] {
-  const seen = new Set<BoundTool>();
-  const children: BoundTool[] = [];
-  for (const effect of Object.values(tool.capabilities)) {
-    if (isAuthoredTool(effect)) {
-      const child = effect as BoundTool;
-      if (!seen.has(child)) {
-        seen.add(child);
-        children.push(child);
-      }
-    }
-  }
-  return children;
-}
-
 /** Select authored tools once. Neither selection nor binding starts an execution. */
 export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] }): AgentDefinition {
+  return createAgentCatalog(tools).agent;
+}
+
+export function createAgentCatalog(tools: readonly AgentTool[]) {
   const names = new Set<string>();
   const ids = new Set<string>();
   const catalog = tools.map((entry) => {
@@ -62,42 +47,28 @@ export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] })
   const allTools = collectAuthoredTools(tools);
   const descendantInteractionContracts = [...allTools.values()].filter((tool) => !ids.has(tool.id));
 
-  return Object.freeze({
+  const agent: AgentDefinition = Object.freeze({
     bind<R, Y>(
       runtime: Runtime<Y>,
       program: ChatProgram<R>,
-      { installEffects, ...run }: AgentRun<R, Y>,
+      { installEffects, sample, decide, routing, simulation, ...run }: AgentRun<R, Y>,
     ) {
       const recovery: ChatRecoveryFactory<Y> = (options) =>
         createRecovery(runtime.composition, options);
       const defaults = { recovery, matches: matchesRequest, placement: run.placement };
 
-      function* configureToolHost(
-        tool: BoundTool,
-        host: Hosting<unknown, CapabilityRequest, unknown, string, Y>,
-        journal: OwnedJournal<unknown, CapabilityRequest, unknown, string, unknown, Y>,
-        effects: EffectCapabilities<Y>,
-      ): Operation<void, Y> {
-        for (const child of directAuthoredChildren(tool)) {
-          yield* installToolRouting(runtime, host, journal, {
-            tool: child,
-            *run(owned) {
-              const session = createToolSession(runtime, child, {
-                journal: owned.journal,
-                child: owned.link,
-                ...defaults,
-                *configure(context) {
-                  yield* configureToolHost(child, context.host, context.journal, context.effects);
-                },
-              });
-              return childHostingResult(yield* session.run());
-            },
-          });
-        }
-        if (installEffects) {
-          yield* installEffects(effects);
-        }
-      }
+      const runTool = createToolRunner(runtime, {
+        ...defaults,
+        routing,
+        simulation,
+        sample,
+        decide,
+        *configure({ effects }) {
+          if (installEffects) {
+            yield* installEffects(effects);
+          }
+        },
+      });
 
       return program.bind(runtime, {
         ...run,
@@ -106,15 +77,18 @@ export function defineAgent({ tools }: { readonly tools: readonly AgentTool[] })
         tools: catalog.map(({ tool, definition }) =>
           // Keep the schema, body and grant declarations together across catalog
           // erasure. The existing binding owns admission before body acquisition.
-          createChatToolBinding(runtime, tool, {
-            definition,
-            ...defaults,
-            *configure({ effects, host, journal }) {
-              yield* configureToolHost(tool, host, journal, effects);
+          createChatToolBinding(
+            runtime,
+            tool,
+            {
+              definition,
+              ...defaults,
             },
-          }),
+            runTool,
+          ),
         ),
       });
     },
   });
+  return { agent, contracts: [...allTools.values()] };
 }

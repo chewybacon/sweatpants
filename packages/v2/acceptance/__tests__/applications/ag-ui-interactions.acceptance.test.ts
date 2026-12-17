@@ -10,7 +10,7 @@ import { cardChatConfig } from "../../../../../apps/yo-chat-v2/src/server/card-c
 import { installCardDeck } from "../../../../../apps/yo-chat-v2/src/server/card-capabilities.ts";
 import { toAgUiEvents } from "@sweatpan.ts/protocol-ag-ui";
 import { singleSampleStream, type ChatCommand } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { forEachRuntime } from "../runtime/assembly.ts";
 
@@ -100,7 +100,7 @@ forEachRuntime((runtime) => {
       after: null,
     });
     const questions = initial.view.turns.flatMap((turn) => [
-      ...iterateChatPartQuestions(turn.messages[0].parts),
+      ...iterateChatInteractions(turn.messages[0].parts),
     ]);
     const [message] = initial.view.turns[0].messages;
     expect(initial.view.turns[0].messages).toHaveLength(1);
@@ -110,20 +110,20 @@ forEachRuntime((runtime) => {
         type: "tool",
         invocation: { kind: "model", callId: "first" },
         state: "running",
-        parts: [{ type: "interaction", question: { state: "open" } }],
+        parts: [{ type: "interaction", state: "open" }],
       },
       {
         type: "tool",
         invocation: { kind: "model", callId: "second" },
         state: "running",
-        parts: [{ type: "interaction", question: { state: "open" } }],
+        parts: [{ type: "interaction", state: "open" }],
       },
     ]);
     expect(questions).toHaveLength(2);
     const expected = questions.map((question) => ({
       id: question.id,
       reason: "input_required",
-      metadata: { "sweatpants/question": question },
+      metadata: { "sweatpants/interaction": question },
     }));
     expect(initial.terminal).toMatchObject({
       outcome: { type: "interrupt", interrupts: expected },
@@ -159,14 +159,12 @@ forEachRuntime((runtime) => {
               {
                 type: "tool",
                 invocation: { kind: "model", callId: "first" },
-                parts: [{ type: "interaction", question: { id: questions[0].id, state: "open" } }],
+                parts: [{ type: "interaction", id: questions[0].id, state: "open" }],
               },
               {
                 type: "tool",
                 invocation: { kind: "model", callId: "second" },
-                parts: [
-                  { type: "interaction", question: { id: questions[1].id, state: "answered" } },
-                ],
+                parts: [{ type: "interaction", id: questions[1].id, state: "replied" }],
               },
             ],
           },

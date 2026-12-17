@@ -1,9 +1,7 @@
 import type { Operation } from "@standard-durability/core";
 import type { JournalReader } from "@sweatpan.ts/durable";
-import type { CapabilityRequest } from "@sweatpan.ts/core";
-import type { Runtime } from "@sweatpan.ts/runtime";
+import { readToolEvents } from "@sweatpan.ts/tools/internal";
 import type {
-  ChatQuestionView,
   ChatToolChildView,
   ChatToolInvocationView,
   ChatToolPartView,
@@ -37,29 +35,8 @@ function* entries<Y>(reader: Reader<Y>) {
   return { state, records };
 }
 
-function buildToolPart(
-  name: string,
-  invocation: ChatToolInvocationView,
-  parts: ChatToolChildView[],
-  detail: {
-    readonly program: string;
-    readonly status: "running" | "completed" | "cancelled";
-    readonly value?: unknown;
-  },
-): ChatToolPartView {
-  const base = { type: "tool" as const, name, program: detail.program, invocation, parts };
-  if (detail.status === "completed") {
-    return { ...base, state: "completed", result: detail.value };
-  }
-  if (detail.status === "cancelled") {
-    return { ...base, state: "cancelled" };
-  }
-  return { ...base, state: "running" };
-}
-
 /** Project persisted history and owned descendants without acquiring or running a Guest. */
 export function* readChatTurnView<Y>(
-  runtime: Runtime<Y>,
   options: ReadChatTurnViewOptions<Y>,
 ): Operation<ChatTurnView, Y> {
   const { program, reader, root, prompt } = options;
@@ -69,68 +46,54 @@ export function* readChatTurnView<Y>(
   }
   const messages: { role: "assistant"; id: string; parts: ChatTurnPartView[] }[] = [];
   const calls = new Map<string, { parts: ChatTurnPartView[]; index: number; name: string }>();
-  function* readToolChildren(child: Reader<Y>): Operation<ChatToolChildView[], Y> {
-    const detail = yield* entries(child);
-    const contract = options.tools.find((tool) => tool.id === detail.state.program);
-    const children: ChatToolChildView[] = [];
-    for (const entry of detail.records) {
-      const request = entry.request as CapabilityRequest;
-      const declaration = Object.values(contract?.elicits ?? {}).find(
-        (effect) => effect.id === request.effect,
-      );
-      if (declaration) {
-        const decoded = yield* runtime.fromPromise(async () =>
-          declaration.context["~standard"].validate(request.input),
-        );
-        if (decoded.issues) {
-          throw new Error("Invalid stored tool interaction input");
-        }
-        const base = {
-          id: entry.id,
-          execution: child.id,
+  function* readToolPart(
+    child: Reader<Y>,
+    invocation: ChatToolInvocationView,
+    name?: string,
+  ): Operation<ChatToolPartView, Y> {
+    const detail = yield* child.read();
+    const contract = options.tools.find((tool) => tool.id === detail.program);
+    const parts: ChatToolChildView[] = [];
+    const events = yield* readToolEvents(child, detail, contract);
+    for (const { id, interaction } of events) {
+      if (interaction) {
+        const target = {
+          type: "interaction" as const,
+          id,
           root,
-          program: detail.state.program,
-          effect: request.effect,
-          input: decoded.value,
+          program: detail.program,
+          execution: child.id,
         };
-        const outcome = entry.outcome as
-          | { ok: boolean; value?: { ok: boolean; value?: unknown; error?: unknown } }
-          | undefined;
-        let question: ChatQuestionView;
-        if (outcome?.ok && outcome.value?.ok) {
-          question = { ...base, state: "answered", value: outcome.value.value };
-        } else if (outcome?.ok && outcome.value && !outcome.value.ok) {
-          question = { ...base, state: "declined", error: outcome.value.error };
-        } else if (
-          detail.state.status === "running" &&
-          detail.state.pending?.id === entry.id &&
-          detail.state.interaction?.state === "waiting"
-        ) {
-          question = { ...base, state: "open", grant: detail.state.interaction.grant };
+        // A delivery failure is not a domain decline. Keep host errors off the wire.
+        if (interaction.state === "failed") {
+          parts.push({
+            ...target,
+            effect: interaction.effect,
+            input: interaction.input,
+            state: "blocked",
+          });
         } else {
-          question = {
-            ...base,
-            state: detail.state.status === "cancelled" ? "cancelled" : "blocked",
-          };
+          parts.push({ ...target, ...interaction });
         }
-        children.push({ type: "interaction", question });
+        continue;
       }
-      const links = yield* child.readChildren(entry.id);
+      const links = yield* child.readChildren(id);
       for (const link of links) {
         const descendant = yield* child.openChild(link.childId);
-        const descendantState = yield* descendant.read();
-        const nestedParts = yield* readToolChildren(descendant);
-        children.push(
-          buildToolPart(
-            descendantState.program,
-            { kind: "owned", execution: descendant.id },
-            nestedParts,
-            descendantState,
-          ),
-        );
+        parts.push(yield* readToolPart(descendant, { kind: "owned", execution: descendant.id }));
       }
     }
-    return children;
+    const base = {
+      type: "tool" as const,
+      name: name ?? detail.program,
+      program: detail.program,
+      invocation,
+      parts,
+    };
+    if (detail.status === "completed") {
+      return { ...base, state: "completed", result: detail.value };
+    }
+    return { ...base, state: detail.status };
   }
   for (const entry of records) {
     const record = program.decode(entry);
@@ -167,13 +130,10 @@ export function* readChatTurnView<Y>(
           throw new Error("Missing recorded tool call");
         }
         const child = yield* reader.openChild(link.childId);
-        const detail = yield* child.read();
-        const nestedParts = yield* readToolChildren(child);
-        slot.parts[slot.index] = buildToolPart(
-          slot.name,
+        slot.parts[slot.index] = yield* readToolPart(
+          child,
           { kind: "model", callId: call.id },
-          nestedParts,
-          detail,
+          slot.name,
         );
       }
     }

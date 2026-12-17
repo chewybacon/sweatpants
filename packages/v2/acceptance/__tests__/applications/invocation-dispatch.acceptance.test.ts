@@ -8,6 +8,7 @@ import type { Runtime } from "@sweatpan.ts/runtime";
 import {
   createToolHost,
   defineTool,
+  unwrap,
   type InvocationStep,
   type ToolHostOptions,
 } from "@sweatpan.ts/tools";
@@ -108,19 +109,21 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       );
     }).result;
   });
-  it(`${runtime.name}: root waiting projects the run result without scanning`, async () => {
+  it(`${runtime.name}: root waiting projects the current submission inventory`, async () => {
     const host = rig();
     await runtime.start(function* () {
       yield* host.around({
-        *interactions() {
-          throw new Error("unexpected scan");
+        *interactions(args, next) {
+          const items = yield* next(...args);
+          expect(items).toMatchObject([{ blocking: true }]);
+          return items;
         },
       });
       const driver = yield* host.drive(playTtt, "A", { input: {} });
       expect(question(yield* driver.operations.next()).target.execution).toBe("A");
     }).result;
   });
-  it(`${runtime.name}: declared child routing applies to every run unless configure overrides child`, async () => {
+  it(`${runtime.name}: declared child routing cannot be replaced with ordinary delivery`, async () => {
     const leaf = defineTool("dispatch/leaf")
       .parameters(z.string())
       .execute(function* () {
@@ -130,7 +133,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.string())
       .capabilities({ leaf })
       .execute(function* (s, ctx) {
-        return yield* ctx.call.leaf(s);
+        return yield* unwrap(ctx.call.leaf(s));
       });
     const path = databasePath();
     const host = rig(function* ({ effects, host, journal }) {
@@ -141,8 +144,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           },
         });
       }
-      yield* effects.install(leaf, function* () {
-        return { ok: true, value: "handler" };
+      yield* effects.api(leaf).install({
+        *handle() {
+          return { ok: true, value: "handler" };
+        },
       });
     }, path);
     await runtime.start(function* () {
@@ -153,11 +158,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         value: "body",
       });
       const override = yield* host.drive(parent, "override", { input: "hi" });
-      expect(yield* override.operations.next()).toMatchObject({
-        done: true,
-        state: "completed",
-        value: "handler",
-      });
+      const bypass = yield* runtime.composition.catchError(
+        () => override.operations.next(),
+        function* (error) {
+          return error;
+        },
+      );
+      expect(bypass).toEqual(new Error("A durable call requires an owned route"));
       const interrupted = yield* host.drive(parent, "run", { input: "hi" });
       let interrupt = true;
       const stop = new Error("stop after admission, before child dispatch");

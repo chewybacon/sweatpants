@@ -1,3 +1,4 @@
+export { unwrap } from "./unwrap.ts";
 export { defineTool } from "./define-tool.ts";
 export { createToolHost } from "./host.ts";
 export { implementTool } from "./implement.ts";

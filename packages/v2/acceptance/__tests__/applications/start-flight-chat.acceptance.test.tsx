@@ -6,7 +6,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { expect, it, onTestFinished } from "vitest";
 import { type ChatLoopRequest, type ChatRunEvent } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { FlightChat } from "../../../../../apps/yo-chat-v2/src/flights/FlightChat.tsx";
@@ -171,7 +171,7 @@ forEachRuntime((runtime) => {
     }
     async function reject(value: unknown) {
       const view = await read();
-      const question = [...iterateChatPartQuestions(view.turns[0].messages[0].parts)].find(
+      const question = [...iterateChatInteractions(view.turns[0].messages[0].parts)].find(
         (question) => question.state === "open",
       );
       if (!question || question.state !== "open") {
@@ -202,8 +202,8 @@ forEachRuntime((runtime) => {
     await ui.findByRole("button", { name: "1C" });
     expect(deliveries).toEqual({ search: 1, seats: 1, ticket: 0, tip: 0 });
     const before = await read();
-    const questions = [...iterateChatPartQuestions(before.turns[0].messages[0].parts)];
-    expect(questions.map((question) => question.state)).toEqual(["answered", "open"]);
+    const questions = [...iterateChatInteractions(before.turns[0].messages[0].parts)];
+    expect(questions.map((question) => question.state)).toEqual(["replied", "open"]);
     expect(new Set(questions.map((question) => question.id)).size).toBe(2);
     ui.unmount();
     ui = mount();
@@ -235,9 +235,7 @@ forEachRuntime((runtime) => {
     expect(requests).toHaveLength(3);
     const after = await read();
     expect(
-      [...iterateChatPartQuestions(after.turns[0].messages[0].parts)].map(
-        (question) => question.id,
-      ),
+      [...iterateChatInteractions(after.turns[0].messages[0].parts)].map((question) => question.id),
     ).toEqual(questions.map((question) => question.id));
     // Reusing a browser thread ID on the other demo never exposes this itinerary.
     const { handlers: cards } = createAcceptanceChatApp(runtime, cardChatConfig, open, async () => {

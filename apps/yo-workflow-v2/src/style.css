@@ -1,0 +1,59 @@
+#app {
+  max-width: 78rem;
+  margin: auto;
+  padding: 2rem;
+  font: 1rem/1.5 system-ui;
+}
+#app article {
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+}
+#app section {
+  min-width: 0;
+}
+#app header {
+  border-bottom: 1px solid;
+  margin-bottom: 2rem;
+}
+#app h1 {
+  font-size: 2rem;
+  font-weight: 650;
+}
+#app h2,
+#app label {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 1rem 0;
+}
+#app textarea,
+#app pre {
+  display: block;
+  width: 100%;
+  padding: 1rem;
+  margin: 1rem 0;
+  font: 0.94rem/1.55 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f2f6fb;
+  color: #1c3349;
+}
+#app section > button,
+#app section > input {
+  border: 1px solid #397273;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0.35rem 0 0;
+}
+#app section > button {
+  background: #145658;
+  color: white;
+  cursor: pointer;
+}
+#app section > button:disabled {
+  opacity: 0.5;
+}
+#app [role="alert"] {
+  color: #af3232;
+}

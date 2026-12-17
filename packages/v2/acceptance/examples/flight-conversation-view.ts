@@ -6,7 +6,14 @@ import type { JournalReader, OwnedJournal } from "@sweatpan.ts/durable";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import type { ChatExecution } from "@sweatpan.ts/agent/internal";
 import type { ChatLoopResult } from "@sweatpan.ts/chat";
-import { flightChat, flightResult, itineraryResult } from "./flight-chat.ts";
+import { readToolEvents } from "@sweatpan.ts/tools/internal";
+import {
+  chooseFlight,
+  saveItinerary,
+  flightChat,
+  flightResult,
+  itineraryResult,
+} from "./flight-chat.ts";
 import { materializeConversation, type ConversationNode } from "@sweatpan.ts/chat-client/view";
 import type {
   FlightQuestion,
@@ -136,12 +143,14 @@ export function createFlightConversationView<Y>(
           parentId: string | null,
         ): Operation<void, Y> {
           const state = yield* reader.read();
+          const contract = [chooseFlight, saveItinerary].find((tool) => tool.id === state.program);
+          const events = contract ? yield* readToolEvents(reader, state, contract) : [];
+          const byPosition = new Map(events.map((event) => [event.sequence, event]));
           const entries: {
             id: string;
             sequence: number;
             request: CapabilityRequest;
             outcome?: Outcome<unknown, unknown>;
-            cancelled?: boolean;
           }[] = [];
           for (let offset = 0; offset < state.history.end.position; ) {
             const page = yield* state.history.read(offset, 128);
@@ -163,10 +172,10 @@ export function createFlightConversationView<Y>(
               id: state.pending.id,
               sequence: state.pending.sequence,
               request: state.pending.request as CapabilityRequest,
-              cancelled: state.interaction?.state === "invalidated",
             });
           }
-          // Cancellation is retained control evidence, not an invented failed answer.
+          // A cancelled batch still owns its tool history. The cancellation
+          // position can also be occupied by the first cleanup instruction.
           if (
             state.cancellation &&
             !entries.some((entry) => entry.id === state.cancellation!.requestId)
@@ -175,7 +184,6 @@ export function createFlightConversationView<Y>(
               id: state.cancellation.requestId,
               sequence: state.cancellation.position,
               request: state.cancellation.request as CapabilityRequest,
-              cancelled: true,
             });
           }
           const calls = new Map<
@@ -185,26 +193,37 @@ export function createFlightConversationView<Y>(
           for (const entry of entries) {
             const id = JSON.stringify([reader.id, entry.id]);
             const order = entry.sequence + 1;
-            const context = question(entry.request.effect, entry.request.input);
-            if (context) {
-              const answered = entry.outcome?.ok
-                ? z.object({ ok: z.literal(true), value: z.unknown() }).parse(entry.outcome.value)
-                : undefined;
+            const event = byPosition.get(entry.sequence);
+            const interaction = event?.interaction;
+            if (event && interaction) {
+              const context = question(interaction.effect, interaction.input);
+              if (!context) {
+                throw new Error("Unknown flight interaction");
+              }
+              const occurrence = JSON.stringify([reader.id, event.id]);
+              const answered = interaction.state === "replied" ? interaction.outcome : undefined;
+              if (answered && !answered.ok) {
+                throw new Error("Unsupported flight decline");
+              }
               nodes.push({
                 ...historyQuestion(
-                  id,
+                  occurrence,
                   context,
-                  entry.cancelled ? "cancelled" : answered ? "replied" : "waiting",
+                  interaction.state === "cancelled"
+                    ? "cancelled"
+                    : answered
+                      ? "replied"
+                      : "waiting",
                   answered?.value,
                 ),
                 parentId,
                 order,
               });
-              if (!entry.outcome && !entry.cancelled && state.interaction?.state === "waiting") {
+              if (interaction.state === "open") {
                 targets.push({
-                  id,
+                  id: occurrence,
                   execution: reader.id,
-                  grant: state.interaction.grant,
+                  grant: interaction.grant,
                   question: context,
                 });
               }
@@ -290,7 +309,7 @@ export function createFlightConversationView<Y>(
       const parsed = command.parse(input);
       const target = input.target;
       const child = yield* journal.openDescendantInteractions(target.execution);
-      const stored = yield* child.journal.interactions.request(target.grant);
+      const stored = yield* child.journal.responses.request(target.grant);
       if (
         !stored ||
         typeof stored !== "object" ||
@@ -306,7 +325,7 @@ export function createFlightConversationView<Y>(
             ? parsed.value.seat
             : "save";
       const receipt = yield* chat.respond(target, { ok: true, value });
-      return { receipt: receipt.entry.receipt, duplicate: receipt.duplicate };
+      return { receipt: receipt.receipt, duplicate: receipt.duplicate };
     },
   };
 }

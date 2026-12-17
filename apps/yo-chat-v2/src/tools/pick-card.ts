@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect, reject } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 
 export const playingCard = z.object({
   rank: z.string(),
@@ -41,10 +41,12 @@ export const pickCard = defineTool("yo-chat/cards/pick/2")
   .capabilities({ draw: drawCards })
   .elicits({ chooseCard })
   .execute(function* ({ count }, ctx) {
-    const cards = yield* ctx.call.draw(count);
-    const card = yield* ctx.ask.chooseCard({
-      prompt: `Pick one of these ${cards.length} cards:`,
-      cards,
-    });
+    const cards = yield* unwrap(ctx.call.draw(count));
+    const card = yield* unwrap(
+      ctx.elicit.chooseCard({
+        prompt: `Pick one of these ${cards.length} cards:`,
+        cards,
+      }),
+    );
     return { card };
   });

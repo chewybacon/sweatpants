@@ -46,7 +46,6 @@ export type {
   ChatCommand,
   ChatEventDecoder,
   ChatInteractionPartView,
-  ChatQuestionView,
   ChatResolutionGrant,
   ChatRunEvent,
   ChatSampleDelta,

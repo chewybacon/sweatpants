@@ -1,3 +1,10 @@
+import type {
+  Publication,
+  ReplyPort,
+  ResourceJournal,
+  ResourceSlot,
+  Submission,
+} from "./resource-contracts.ts";
 import type { Signal } from "@sweatpan.ts/runtime";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { Execution, ScopeBoundary, RestoredGuest } from "@sweatpan.ts/execution";
@@ -100,6 +107,8 @@ export interface PendingRequest<Q> {
 
 /** An owned call belongs to one exact parent boundary, including across replay. */
 export interface ChildLink {
+  /** Opaque selection pinned at acquisition. Only the owner interprets it. */
+  readonly binding?: string;
   readonly parentId: string;
   readonly requestId: string;
   readonly childId: string;
@@ -137,9 +146,12 @@ export interface Journal<R, Q, V, E, S, Y> {
   read(): Operation<
     JournalSnapshot<R, Q, S> & {
       readonly history: AcceptedHistory<Q, V, E, Y>;
+      readonly publications?: readonly Publication[];
       /** Existing registration for the current pending request, read atomically with
        * state. Absent before registration or after acceptance; never creates authority. */
       readonly interaction?: InteractionRegistration;
+      /** A delivery began at this frontier without a recorded outcome. */
+      readonly occupied?: true;
     },
     Y
   >;
@@ -339,6 +351,9 @@ export interface JournalBindingOptions {
 
 /** Owned call assembly; program/input are compared on reacquisition. */
 export interface OwnedChildOptions<R, V, E> {
+  /** Recheck the exact observed boundary after asynchronous admission. */
+  readonly pending?: PendingRequest<unknown>;
+  readonly binding?: string;
   readonly program: string;
   readonly input: unknown;
   /** Pure terminal projection. Must not perform effects; failures leave both journals unchanged. */
@@ -347,9 +362,10 @@ export interface OwnedChildOptions<R, V, E> {
 
 /** Nonempty owned call group. Projection runs after every child is terminal. */
 export interface OwnedChildrenOptions<C, V, E> {
+  readonly pending?: PendingRequest<unknown>;
   /** all by default; race atomically pins the first completed child and stops siblings. */
   readonly join?: "all" | "race";
-  readonly children: readonly { readonly program: string; readonly input: unknown }[];
+  readonly children: readonly Pick<ChildLink, "program" | "input" | "binding">[];
   /**
    * all supplies values in declaration order; race supplies only the pinned winner.
    * Runs after loser cleanup drains. Must perform no effects. Cleanup failures follow
@@ -368,6 +384,8 @@ export interface JournalReader<R, Q, V, E, S = unknown, Y = never> extends Pick<
   "read"
 > {
   readonly id: string;
+  /** Separate resource facts: never append a synthetic observation to history. */
+  readSubmission?(receipt: string): Operation<Submission | undefined, Y>;
   /** Read persisted direct children in declaration order for a pending request ID
    * or accepted receipt. Unknown/non-child boundaries return an empty list. Retained
    * links survive completion; this neither creates children nor advances execution. */
@@ -394,6 +412,7 @@ export interface OwnedJournal<R, Q, V, E, S = unknown, Y = never>
    */
   admit(program: string, input: unknown): Operation<unknown, Y>;
   readonly cancellation: CancellationJournal<Q, Y>;
+  readonly resources: ResourceJournal<Y>;
   readonly attempts: Attempts<Q, V, E, Y>;
   readonly attemptControl: AttemptControl<Q, V, E, Y>;
   readonly interactions: Interactions<Q, V, E, Y>;
@@ -452,6 +471,7 @@ export interface OwnedChildInteractions<Q, V, E, Y> {
   readonly link: ChildLink;
   readonly journal: {
     readonly id: string;
+    readonly responses: ReplyPort<Y>;
     readonly interactions: Pick<Interactions<Q, V, E, Y>, "request" | "respond">;
   };
 }
@@ -464,6 +484,9 @@ export interface OwnedChild<R, Q, V, E, S = unknown, Y = never> {
 
 /** Current state of one member of a colocated owned execution tree. */
 export interface JournalRecord<R = unknown, Q = unknown, S = unknown> {
+  /** Only undischarged allocations, indexed by execution; winners remain on their request rows. */
+  obligations?: string[];
+  lastScope?: ScopeBoundary;
   snapshot: JournalSnapshot<R, Q, S>;
   queuedStop?: string;
   parent?: ChildLink;
@@ -471,6 +494,9 @@ export interface JournalRecord<R = unknown, Q = unknown, S = unknown> {
 
 /** Retained authority for one request; never grows with unrelated requests. */
 export interface RequestRecord {
+  resource?: ResourceSlot;
+  /** Independent witness for a versioned owned boundary, even if a link is damaged. */
+  boundary?: PendingRequest<unknown>;
   grant?: AttemptGrant;
   revoked?: string;
   registration?: InteractionRegistration;

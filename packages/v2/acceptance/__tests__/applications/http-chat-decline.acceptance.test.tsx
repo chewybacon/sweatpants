@@ -9,7 +9,7 @@ import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
 import { defineTool } from "@sweatpan.ts/tools";
 import type { ChatLoopRequest, ChatRunEvent, ChatSampling } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
@@ -37,7 +37,7 @@ const shareTopic = defineTool("acceptance/decline/share/1")
   .parameters(z.object({ topic: z.string() }))
   .elicits({ confirm: confirmShare })
   .execute(function* (input, ctx) {
-    const reply = yield* ctx.elicit("confirm", { topic: input.topic });
+    const reply = yield* ctx.elicit.confirm({ topic: input.topic });
     if (!reply.ok) {
       const failure = reply.error as { readonly reason?: unknown };
       return { shared: false, reason: String(failure.reason) };
@@ -380,8 +380,10 @@ forEachRuntime((runtime) => {
       throw new Error("Expected finished event");
     }
     const view = chatView.parse(finished.view);
-    const questions = [...iterateChatPartQuestions(view.turns[0]!.messages[0]!.parts)];
-    expect(questions).toMatchObject([{ state: "declined", error: { reason: "not now" } }]);
+    const questions = [...iterateChatInteractions(view.turns[0]!.messages[0]!.parts)];
+    expect(questions).toMatchObject([
+      { state: "replied", outcome: { ok: false, error: { reason: "not now" } } },
+    ]);
 
     // A fresh mount renders the declined history from the server, not local state.
     ui.unmount();

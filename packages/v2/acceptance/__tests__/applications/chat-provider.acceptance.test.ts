@@ -68,7 +68,7 @@ import type {
 } from "@sweatpan.ts/providers";
 import type { Runtime } from "@sweatpan.ts/runtime";
 import { defineTool, type ToolDefinition } from "@sweatpan.ts/tools";
-import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
+import { respondToInteraction, createToolAcquisition } from "@sweatpan.ts/tools/internal";
 import {
   createHostedRecovery,
   createSqliteJournalRig,
@@ -363,7 +363,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         .execute(function* (question, ctx) {
           expectTypeOf(question).toEqualTypeOf<string>();
           expect(question).toBe("Proceed?");
-          const answer = yield* ctx.elicit("approval", question);
+          const answer = yield* ctx.elicit.approval(question);
           if (!answer.ok) {
             throw new Error("Approval failed");
           }
@@ -425,7 +425,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             journal: child.journal,
             recovery: recovery.operations,
             attempts: child.journal.attempts,
-            interactions: child.journal.interactions,
+            local: acquisition.local(child.journal.resources),
             handle: acquisition.handle,
           });
           return { host, recovery };
@@ -434,11 +434,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           const { host, recovery } = childHost(child);
           yield* installGuestRetention(runtime.composition, host, recovery, child.journal);
           yield* host.around(acquisition.admission);
-          yield* host.around({
-            *deliveryMode() {
-              return "wait" as const;
-            },
-          });
           const result = yield* host.operations.run();
           if (result.state === "waiting") {
             waiting = { child, grant: result.grant };
@@ -676,13 +671,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               if (!waiting) {
                 throw new Error("Not waiting");
               }
-              const interactions = waiting.child.journal.interactions;
-              const request = yield* interactions.request(waiting.grant);
-              const outcome = yield* effects.grant(confirm.elicits).validateOutcome(request, {
-                ok: true,
-                value,
-              });
-              return yield* interactions.respond(waiting.grant, { ok: true, value: outcome });
+              return yield* respondToInteraction(
+                runtime,
+                confirm,
+                { grant: waiting.grant, outcome: { ok: true, value } },
+                waiting.child.journal.resources,
+              );
             });
           },
         };
@@ -1041,7 +1035,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .elicits({ review })
       .execute(function* (input, ctx) {
         yield* ctx.scope.ensure(function* () {
-          yield* ctx.elicit("review", input);
+          yield* ctx.elicit.review(input);
         });
         return "done";
       });
@@ -1080,16 +1074,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           journal,
           recovery: recovery.operations,
           attempts: journal.attempts,
-          interactions: journal.interactions,
+          local: acquisition.local(journal.resources),
           handle: acquisition.handle,
         });
         yield* host.around(acquisition.admission);
         yield* installGuestRetention(runtime.composition, host, recovery, journal);
-        yield* host.around({
-          *deliveryMode() {
-            return "wait";
-          },
-        });
         return yield* host.operations.run();
       });
     }
@@ -1176,7 +1165,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     await expect(start(() => escaped.next())).rejects.toThrow("scope exited");
     expect(await start(() => readJournal(journal))).toEqual(discoveryBefore);
     expect(await start(() => store.activations.read())).toEqual(discoveryIntent);
-    await start(() => journal.cancellation.request(waiting.grant.requestId, "stop requested"));
+    await start(() => journal.cancellation.request(waiting.pending.id, "stop requested"));
     journal = store.reopen();
     const before = await start(() => readJournal(journal));
     const intent = await start(() => store.activations.read());
@@ -1197,12 +1186,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(await start(() => readJournal(journal))).toEqual(before);
     expect(await start(() => store.activations.read())).toEqual(intent);
     await start(function* () {
-      const request = yield* journal.interactions.request(waiting.grant);
-      const effects = createEffectCapabilities(runtime, "cleanup.answer");
-      const answer = yield* effects
-        .grant(tool.elicits)
-        .validateOutcome(request, { ok: true, value: true });
-      yield* journal.interactions.respond(waiting.grant, { ok: true, value: answer });
+      yield* respondToInteraction(
+        runtime,
+        tool,
+        { grant: waiting.grant, outcome: { ok: true, value: true } },
+        journal.resources,
+      );
     });
     expect(await discover()).toEqual([]); // accepted, even though execution has not advanced yet
     expect(await run()).toMatchObject({ state: "cancelled", reason: "stop requested" });
@@ -1254,7 +1243,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           if (!inspected.ok) {
             throw new Error("Inspection failed");
           }
-          const answer = yield* ctx.elicit("approval", inspected.value);
+          const answer = yield* ctx.elicit.approval(inspected.value);
           if (!answer.ok || !answer.value) {
             throw new Error("Approval required");
           }
@@ -1271,7 +1260,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
               throw new Error("Release failed");
             }
             if (result.value === "denied") {
-              const resolution = yield* ctx.elicit("repair", label);
+              const resolution = yield* ctx.elicit.repair(label);
               if (!resolution.ok) {
                 throw new Error("Repair required");
               }
@@ -1536,7 +1525,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         if (binding.tool.id !== item.tool) {
           throw new Error("Unknown interaction owner");
         }
-        const stored = yield* binding.interactions.request(item.grant);
+        const stored = yield* binding.responses.request(item.grant);
         if (stored.effect !== item.effect) {
           throw new Error("Wrong interaction contract");
         }
@@ -1565,7 +1554,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                   return {
                     index,
                     status: "accepted" as const,
-                    receipt: result.entry.receipt,
+                    receipt: result.receipt,
+                    occurrence: result.occurrence,
                     duplicate: result.duplicate,
                   };
                 },
@@ -1675,7 +1665,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
                   (answer, index) =>
                     answer.index !== index ||
                     (answer.status === "accepted" &&
-                      answer.receipt !== submitted[index]!.target.grant.requestId),
+                      !isDeepStrictEqual(answer.occurrence, submitted[index]!.target.grant)),
                 )
               ) {
                 throw new Error("Uncorrelated answer acknowledgement");
@@ -2026,7 +2016,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           journal = store.reopen();
           const recovered = await client.flush(0);
           expect(recovered.answers).toEqual([
-            { index: 0, status: "accepted", duplicate: true, receipt: repairItem.grant.requestId },
+            {
+              index: 0,
+              status: "accepted",
+              duplicate: true,
+              occurrence: repairItem.grant,
+              receipt: expect.any(String),
+            },
           ]);
           expect((await answer(repairItem, valueFor(repairItem))).duplicate).toBe(true);
           expect(client.view().pendingAnswers).toBe(0);
@@ -2063,7 +2059,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           client.prepare(repairItem);
           const acknowledged = await client.flush(0);
           expect(acknowledged.answers).toEqual([
-            { index: 0, status: "accepted", duplicate: true, receipt: repairItem.grant.requestId },
+            {
+              index: 0,
+              status: "accepted",
+              duplicate: true,
+              occurrence: repairItem.grant,
+              receipt: expect.any(String),
+            },
           ]);
           expect(client.view()).toMatchObject({
             pendingAnswers: 0,
@@ -2078,7 +2080,13 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         const acceptedBeforeDiscovery = await advance([{ target: approvalItem, value: true }], 16)
           .result;
         expect(acceptedBeforeDiscovery.answers).toEqual([
-          { index: 0, status: "accepted", duplicate: false, receipt: approvalItem.grant.requestId },
+          {
+            index: 0,
+            status: "accepted",
+            duplicate: false,
+            occurrence: approvalItem.grant,
+            receipt: expect.any(String),
+          },
         ]);
         expect(reportOf(acceptedBeforeDiscovery)).toMatchObject({
           state: "child",
@@ -2216,14 +2224,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         resolveToolExecution(toolExecutions(journal), approvalItem.execution),
       ).result;
       expect(terminalBinding.tool).toBe(confirm);
-      expect(terminalBinding.interactions).not.toBe(approvalBinding.interactions);
+      expect(terminalBinding.responses).not.toBe(approvalBinding.responses);
       const terminalRequest = await start(() =>
-        terminalBinding.interactions.request(approvalItem.grant),
+        terminalBinding.responses.request(approvalItem.grant),
       ).result;
       expect(terminalRequest.effect).toBe(approval.id);
       // Old connection capabilities are not silently redirected to the reopened store.
       await expect(
-        start(() => approvalBinding.interactions.request(approvalItem.grant)).result,
+        start(() => approvalBinding.responses.request(approvalItem.grant)).result,
       ).rejects.toThrow();
       expect(await start(bindingState).result).toEqual(terminalBeforeBinding);
       expect(acquired).toBe(terminalAcquisitions);
@@ -2233,7 +2241,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           index,
           status: "accepted",
           duplicate: true,
-          receipt: answer.target.grant.requestId,
+          occurrence: answer.target.grant,
+          receipt: expect.any(String),
         })),
       );
       expect(reportOf(retry)).toEqual({ state: "completed", value: "Both tasks settled." });

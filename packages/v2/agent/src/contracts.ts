@@ -1,3 +1,4 @@
+import type { ReplyAcceptance } from "@sweatpan.ts/durable/program";
 import type { Api, Operation, OperationMiddleware, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type {
@@ -14,7 +15,7 @@ import type {
   ChatView,
 } from "@sweatpan.ts/chat";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import type { Acceptance, JournalReader, OwnedChild, ResolutionGrant } from "@sweatpan.ts/durable";
+import type { JournalReader, OwnedChild, ResolutionGrant } from "@sweatpan.ts/durable";
 import type { Guest, GuestPlacement, GuestWork } from "@sweatpan.ts/execution";
 import type {
   ChildHostingResult,
@@ -29,9 +30,11 @@ import type { EffectionYield } from "@sweatpan.ts/runtime-effection";
 import type {
   ToolInteraction,
   ToolInteractionContract,
+  ToolEffects,
+  ToolRouting,
   ToolRecoveryFactory,
-  ToolSession,
 } from "@sweatpan.ts/tools/internal";
+import type { ToolRunContext, ToolSampleHandler } from "@sweatpan.ts/tools";
 import type { BoundTool } from "./types.ts";
 
 // Each body takes its own normalized input and grants. The inventory stores it
@@ -45,7 +48,11 @@ export type AgentRun<R, Y> = Omit<
   "tools" | "descendantInteractionContracts" | "recovery" | "matches"
 > & {
   /** Called in each child host scope, never during model inventory construction. */
-  readonly installEffects?: (effects: EffectCapabilities<Y>) => Operation<void, Y>;
+  readonly routing?: ToolRouting;
+  readonly simulation?: { readonly responders: readonly string[] };
+  readonly sample?: ToolSampleHandler<Y>;
+  readonly decide?: DecisionProvider<Y>;
+  readonly installEffects?: (effects: ToolEffects<Y>) => Operation<void, Y>;
 };
 
 export interface AgentDefinition {
@@ -85,7 +92,7 @@ export interface ChatHttpServer {
 
 /** Direct per-child effect installer, run in every tool host scope (including authored children). */
 export type ChatAppEffectsInstaller<Y> = (context: {
-  readonly effects: EffectCapabilities<Y>;
+  readonly effects: ToolEffects<Y>;
 }) => Operation<void, Y>;
 
 /** Optional stream projection applied by the app's default HTTP handlers (e.g. `toAgUiEvents`). */
@@ -95,6 +102,8 @@ export type ChatEventProjector<Y> = (
 
 /** Portable application wiring. Resources acquired by openStore belong to the run scope. */
 export interface ChatAppConfig<Y> {
+  readonly routing?: ToolRouting;
+  readonly simulation?: { readonly responders: readonly string[] };
   readonly id: string;
   readonly system: string;
   readonly tools: readonly AgentTool[];
@@ -267,12 +276,7 @@ export interface ChatToolBindingOptions<R, Y, Input = unknown> {
   readonly recovery: ChatRecoveryFactory<Y>;
   readonly matches: (actual: CapabilityRequest, accepted: CapabilityRequest) => boolean;
   /** Install capability implementations and optional Host policies. */
-  configure?(
-    context: Pick<
-      ToolSession<unknown, Input, R, Y>,
-      "host" | "effects" | "recovery" | "acquisition" | "journal"
-    >,
-  ): Operation<void, Y>;
+  configure?(context: ToolRunContext<Y, Input, R>): Operation<void, Y>;
 }
 
 /** Server-only catalog binding. Use createChatToolBinding to preserve author inference.
@@ -338,7 +342,7 @@ export interface ChatExecution<R, Y> {
   respond(
     target: { readonly execution: string; readonly grant: ResolutionGrant },
     outcome: Outcome<unknown, unknown>,
-  ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
+  ): Operation<ReplyAcceptance, Y>;
   /** Fresh read-only pull stream, owned by the subscribing native scope. */
   interactions(): Stream<ToolInteraction, void, Y>;
 }

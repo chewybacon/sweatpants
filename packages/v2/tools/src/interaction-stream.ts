@@ -1,4 +1,4 @@
-import { declaredInteraction, waitingRequest } from "./interaction-request.ts";
+import { declaredInteraction } from "./interaction-request.ts";
 import type { JournalReader } from "@sweatpan.ts/durable";
 import { createJournalTreeStream, type JournalTreeObservation } from "@sweatpan.ts/hosting";
 import {
@@ -10,14 +10,14 @@ import {
 import type { ToolInteraction, ToolInteractionContract } from "./contracts/internal.ts";
 
 /**
- * Pull-only authored-tool question discovery over persisted owned journals. One owner,
+ * Pull-only authored-tool interaction discovery over persisted owned journals. One owner,
  * one subscription; early owner exit releases traversal. No Guest, producer task,
  * schema execution, answer authority or journal mutation. Reads are separate snapshots.
  * Missing/inconsistent waiting contracts fail the stream; earlier values remain partial.
- * Empty completion means no observed questions, not that all execution has finished.
+ * Empty completion means no open submissions, not that all execution has finished.
  *
  * Each effect ID must name exactly one alias per program (declarations enforce this);
- * an ambiguous catalog rejects before emitting that question. Catalog/objects are
+ * an ambiguous catalog rejects before emitting that interaction. Catalog/objects are
  * trusted assembly and must stay stable during traversal. Visibility, rendering and encoding belong to the caller.
  */
 export function createToolInteractionStream<Y>(
@@ -27,40 +27,44 @@ export function createToolInteractionStream<Y>(
 ): Stream<ToolInteraction, void, Y> {
   return createPullStream<ToolInteraction, void, Y, Y>(owner, () => {
     let nodes: Subscription<JournalTreeObservation, void, Y> | undefined;
+    const queued: ToolInteraction[] = [];
     return function* () {
       nodes ??= yield* createJournalTreeStream(owner, root);
       while (true) {
+        if (queued.length) {
+          return { done: false, value: queued.shift()! };
+        }
         const next = yield* nodes.next();
         if (next.done) {
           return { done: true, value: undefined };
         }
         const node = next.value;
         const state = node.state;
-        if (state.status !== "running" || state.interaction?.state !== "waiting") {
+        if (state.status !== "running") {
           continue;
         }
-        const pending = waitingRequest(state.pending, state.interaction.grant);
-        const { key, declaration, request } = declaredInteraction(
-          node.program,
-          contracts.get(node.program),
-          pending.request,
-        );
-        return {
-          done: false,
-          value: {
+        for (const item of node.publications ?? []) {
+          const { key, declaration } = declaredInteraction(
+            node.program,
+            contracts.get(node.program),
+            item.request,
+          );
+          queued.push({
             execution: node.execution,
             program: node.program,
             parent: node.parent,
             revision: state.revision,
-            grant: state.interaction.grant,
+            grant: item.grant,
             key,
             declaration,
-            input: request.input,
-            scope: pending.scope,
+            input: item.request.input,
+            context: item.context,
+            blocking: item.blocking,
+            scope: item.scope,
             cancellation: state.cancellation,
             cancellationRequested: state.cancellationRequested,
-          },
-        };
+          });
+        }
       }
     };
   });

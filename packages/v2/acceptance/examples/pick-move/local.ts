@@ -215,12 +215,8 @@ export function createLocalHost({ database, resolveProvider = catalogProvider }:
                         input: turn,
                         respond: (value: Answer) =>
                           command(root, function* () {
-                            const snapshot = yield* programs.read(tool, root);
-                            if (
-                              !snapshot ||
-                              snapshot.interaction?.state !== "waiting" ||
-                              !matches(snapshot.interaction.grant, grant)
-                            ) {
+                            const open = yield* programs.interactions(tool, root);
+                            if (!open.some((item) => matches(item.grant, grant))) {
                               throw new Error("Question is no longer open");
                             }
                             const validated = question.response

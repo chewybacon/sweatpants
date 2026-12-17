@@ -2,7 +2,7 @@ import { assertUniqueElicitIds } from "./elicit-support.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition } from "@sweatpan.ts/core";
 import type { ClientElicitHandlers, ElicitPluginBuilder } from "./contracts/participant.ts";
-import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolProgram } from "./contracts/authoring.ts";
 import { projectToolContract } from "./contract.ts";
 
 /** Declare a frontend's capability vocabulary without binding runtime instances. */
@@ -12,7 +12,7 @@ export function defineElicitPlugins<Capabilities extends object = Record<never, 
     D extends Record<string, EffectDefinition>,
     L extends Record<string, EffectDefinition>,
     Result,
-  >(definition: ToolDefinition<S, D, L, Result>): ElicitPluginBuilder<L, Capabilities> {
+  >(definition: ToolProgram<S, D, L, Result>): ElicitPluginBuilder<L, Capabilities> {
     assertUniqueElicitIds(definition.elicits);
     const contract = projectToolContract(definition);
     return Object.freeze({

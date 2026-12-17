@@ -1,4 +1,5 @@
 export { useChat } from "./use-chat.ts";
+export { usePlayground } from "./playground.ts";
 export { defineToolUI, type ToolUISource } from "./tool-ui-definition.ts";
 export { ToolView } from "./tool-view.ts";
 export type {

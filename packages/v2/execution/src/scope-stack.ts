@@ -41,6 +41,14 @@ export function createScopeStack() {
     get current(): ScopeFrame | undefined {
       return frames[frames.length - 1];
     },
+    activeOwner() {
+      const current = frames[frames.length - 1];
+      const owner = current && frames.find((frame) => frame.scope === current.scope);
+      if (!owner) {
+        throw new Error("No active logical owner");
+      }
+      return { scope: owner.scope, exiting: owner.mode === "cleanup" };
+    },
     get cancellationDeferred(): boolean {
       return cleanupFrames > 0 || criticalRegions.length > 0;
     },
@@ -90,7 +98,17 @@ export function createScopeStack() {
     },
     boundary(): ScopeBoundary {
       const current = frames[frames.length - 1]!;
+      const ancestors = frames.filter((frame) => !frame.critical && frame.scope !== current.scope);
+      const region = frames.find((frame) => frame.critical);
+      const evidence: { ancestors?: string[]; maskOwner?: string } = {};
+      if (ancestors.length) {
+        evidence.ancestors = ancestors.map((frame) => frame.scopeId);
+      }
+      if (region) {
+        evidence.maskOwner = region.scopeId;
+      }
       return {
+        ...evidence,
         scopeId: current.scopeId,
         frameId: `${current.id}/${current.mode}:${current.cleanupIndex}`,
         phase: cleanupFrames > 0 ? "cleanup" : "body",

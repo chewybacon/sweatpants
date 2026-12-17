@@ -5,6 +5,7 @@ import {
   installGuestRetention,
   joinChildHostingResults,
 } from "@sweatpan.ts/hosting";
+import { verifyOwner } from "@sweatpan.ts/durable/owned";
 import { createPullStream, type Runtime, type Subscription } from "@sweatpan.ts/runtime";
 import {
   createToolInteractionStream,
@@ -135,6 +136,7 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
                 unknown,
                 string
               >(pending.id, {
+                pending,
                 children: routes.map(({ binding, input }) => ({
                   program: binding.program,
                   input,
@@ -158,6 +160,7 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
         if (options.configure) {
           yield* options.configure({ host, effects });
         }
+        yield* verifyOwner(runtime.composition, journal, recovery, options.matches);
         return yield* host.operations.run();
       });
     },
@@ -172,9 +175,9 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
         () =>
           respondToInteraction(
             runtime,
-            child.journal.interactions,
             { id: child.link.program, elicits: tool.elicits },
             { grant: target.grant, outcome },
+            child.journal.responses,
           ),
         function* (error) {
           if (error instanceof InteractionReplyInvalid) {

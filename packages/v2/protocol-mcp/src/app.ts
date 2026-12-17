@@ -14,7 +14,7 @@ import {
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type { InvocationProgram, InvocationStep } from "@sweatpan.ts/tools";
-import { collectInvocationTools } from "@sweatpan.ts/tools/internal";
+import { inspectInvocation, indexInvocationTools } from "@sweatpan.ts/tools/internal";
 import type { McpApp, McpAppOptions, McpEnvironment, McpElicitation } from "./contracts.ts";
 import { projectForm, readForm, toJsonSchema } from "./forms.ts";
 import type { McpForm, McpPendingInteraction, McpRequestState } from "./types.ts";
@@ -58,10 +58,10 @@ function argumentsSchema(tool: InvocationProgram): StandardSchemaWithJSON {
 }
 
 function collectExposureElicits(
-  root: InvocationProgram,
+  reachable: ReadonlySet<InvocationProgram>,
 ): ReadonlyMap<string, ReadonlyMap<string, McpForm>> {
   const byProgram = new Map<string, ReadonlyMap<string, McpForm>>();
-  for (const program of collectInvocationTools(root).values()) {
+  for (const program of reachable) {
     const forms = new Map<string, McpForm>();
     for (const [key, effect] of Object.entries(program.elicits)) {
       forms.set(key, projectForm(`${program.id}.${key}`, effect));
@@ -95,6 +95,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
   const createExecutionId = options.createExecutionId ?? (() => crypto.randomUUID());
   const names = new Set<string>();
   const host = environment.host.operations;
+  const inventory = indexInvocationTools(options.tools);
   const exposures: Exposure[] = options.tools.map((tool) => {
     const name = tool.name ?? tool.id;
     if (names.has(name)) {
@@ -105,7 +106,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       name,
       tool,
       inputSchema: argumentsSchema(tool),
-      elicits: collectExposureElicits(tool),
+      elicits: collectExposureElicits(inventory.reachable(tool)),
     };
   });
 
@@ -124,7 +125,11 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       readonly grant: McpPendingInteraction["grant"];
       readonly outcome: Outcome<unknown, unknown>;
     }[] = [];
-    if (state) {
+    if (state?.purpose === "continue") {
+      if (state.pending.length || Object.keys(ctx.mcpReq.inputResponses ?? {}).length) {
+        invalid("Continuation cannot submit input");
+      }
+    } else if (state) {
       if (!state.pending.length) {
         invalid("requestState has no pending elicitations");
       }
@@ -158,8 +163,13 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
           });
         } else {
           // Acceptance validates each exact pending target, grant and authored reply schema.
+          let fresh = false;
           for (const reply of replies) {
-            yield* host.respond(exposure.tool, execution, reply);
+            const receipt = yield* host.respond(exposure.tool, execution, reply);
+            fresh ||= !receipt.duplicate;
+          }
+          if (!fresh && state.purpose !== "continue") {
+            return { execution, step: yield* inspectInvocation(host, exposure.tool, execution) };
           }
         }
         return { execution, step: yield* host.run(exposure.tool, execution) };
@@ -187,14 +197,15 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       };
     }
     if (step.state === "waiting") {
+      const required = step.interactions.filter((item) => item.blocking);
       const counts = new Map<string, number>();
-      for (const { key } of step.interactions) {
+      for (const { key } of required) {
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
       const seen = new Map<string, number>();
       const pending: McpPendingInteraction[] = [];
       const inputRequests: Record<string, ReturnType<typeof inputRequired.elicit>> = {};
-      for (const interaction of step.interactions) {
+      for (const interaction of required) {
         const { key, target } = interaction;
         const form = resolveForm(exposure, target.program, key);
         if (!form) {
@@ -207,7 +218,7 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
         const elicitation: McpElicitation = {
           tool: target.program,
           key,
-          context: interaction.request.input,
+          context: interaction.context,
         };
         pending.push({ requestKey, target, key, grant: interaction.grant });
         inputRequests[requestKey] = inputRequired.elicit({
@@ -224,6 +235,20 @@ export function createMcpApp<Y>(environment: McpEnvironment<Y>, options: McpAppO
       }
       const requestState = await codec.mint({ tool: exposure.tool.id, execution, pending }, ctx);
       return inputRequired({ inputRequests, requestState });
+    }
+    if (
+      step.state === "stopped" &&
+      step.stop.state === "yielded" &&
+      step.stop.reason === "accepted-pending"
+    ) {
+      const continuation = await codec.mint(
+        { tool: exposure.tool.id, execution, purpose: "continue", pending: [] },
+        ctx,
+      );
+      return {
+        content: [{ type: "text", text: "Input accepted; execution pending." }],
+        _meta: { ...meta, "sweatpan.ts/continue": continuation },
+      };
     }
     const reason =
       step.state === "cancelled"

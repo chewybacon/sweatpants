@@ -49,7 +49,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     }
     await runtime.start(function* () {
       const driver = yield* host.drive(playTtt, "game");
-      const step = yield* driver.operations.next(response);
+      // A lost acknowledgement cannot turn a duplicate into a fresh drive.
+      const accepted = yield* driver.operations.next(response);
+      expect(accepted).toMatchObject({
+        state: "stopped",
+        stop: { state: "yielded", reason: "accepted-pending" },
+      });
+      expect((yield* host.operations.read(playTtt, "game"))?.frontier.position).toBe(2);
+      const step = yield* driver.operations.next();
       if (step.done || step.stop !== undefined) {
         throw new Error("Expected a root interaction for O");
       }

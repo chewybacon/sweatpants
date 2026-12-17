@@ -34,7 +34,7 @@ export const rpsTool: ToolDefinition<
       if (!valid(machine)) {
         return result + "invalid model move";
       }
-      const answer = yield* ctx.elicit("move", {
+      const answer = yield* ctx.elicit.move({
         message: "Choose rock, paper, or scissors. Round " + remaining,
       });
       if (!answer.ok) {
@@ -92,7 +92,7 @@ export const structuredTool: ToolDefinition<
       return sampled.value.reason;
     }
     const plan = sampled.value.value;
-    const answer = yield* ctx.elicit("move", { message: plan.reason });
+    const answer = yield* ctx.elicit.move({ message: plan.reason });
     return answer.ok ? winner(plan.move, answer.value) : "player declined";
   });
 

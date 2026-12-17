@@ -1,14 +1,19 @@
 //! Boundary JSON is distinct from the checkpoint graph. Cycles are checkpointable,
 //! but cannot be sent to the host. Reserved markers preserve null and empty arrays.
-use piccolo::{Context, Table, Value};
+use piccolo::{Callback, Context, Function, Table, Value};
+
+// Keys are private, checkpoint-stable native identities. A Lua string field
+// cannot turn an application record into a null or array marker.
+pub type Markers<'gc> = (Callback<'gc>, Callback<'gc>);
 use serde_json::{Map, Value as Json};
 const NULL: &str = "__workflow_json_null";
 const ARRAY: &str = "__workflow_json_array";
 
-pub fn from_json<'gc>(ctx: Context<'gc>, value: &Json) -> Result<Value<'gc>, String> {
+pub fn from_json<'gc>(ctx: Context<'gc>, value: &Json, markers: Markers<'gc>) -> Result<Value<'gc>, String> {
     fn convert<'gc>(
         ctx: Context<'gc>,
         value: &Json,
+        markers: Markers<'gc>,
         depth: usize,
         left: &mut usize,
     ) -> Result<Value<'gc>, String> {
@@ -19,7 +24,7 @@ pub fn from_json<'gc>(ctx: Context<'gc>, value: &Json) -> Result<Value<'gc>, Str
         Ok(match value {
             Json::Null => {
                 let t = Table::new(&ctx);
-                t.set(ctx, NULL, true).map_err(|e| e.to_string())?;
+                t.set(ctx, markers.1, true).map_err(|e| e.to_string())?;
                 Value::Table(t)
             }
             Json::Bool(v) => Value::Boolean(*v),
@@ -37,9 +42,9 @@ pub fn from_json<'gc>(ctx: Context<'gc>, value: &Json) -> Result<Value<'gc>, Str
             Json::String(s) => Value::String(ctx.intern(s.as_bytes())),
             Json::Array(values) => {
                 let t = Table::new(&ctx);
-                t.set(ctx, ARRAY, true).map_err(|e| e.to_string())?;
+                t.set(ctx, markers.0, true).map_err(|e| e.to_string())?;
                 for (i, v) in values.iter().enumerate() {
-                    t.set(ctx, (i + 1) as i64, convert(ctx, v, depth + 1, left)?)
+                    t.set(ctx, (i + 1) as i64, convert(ctx, v, markers, depth + 1, left)?)
                         .map_err(|e| e.to_string())?;
                 }
                 Value::Table(t)
@@ -53,7 +58,7 @@ pub fn from_json<'gc>(ctx: Context<'gc>, value: &Json) -> Result<Value<'gc>, Str
                     t.set(
                         ctx,
                         ctx.intern(k.as_bytes()),
-                        convert(ctx, v, depth + 1, left)?,
+                        convert(ctx, v, markers, depth + 1, left)?,
                     )
                     .map_err(|e| e.to_string())?;
                 }
@@ -61,12 +66,13 @@ pub fn from_json<'gc>(ctx: Context<'gc>, value: &Json) -> Result<Value<'gc>, Str
             }
         })
     }
-    convert(ctx, value, 0, &mut 10000)
+    convert(ctx, value, markers, 0, &mut 10000)
 }
 
-pub fn to_json(value: Value<'_>) -> Result<Json, String> {
+pub fn to_json<'gc>(value: Value<'gc>, markers: Markers<'gc>) -> Result<Json, String> {
     fn convert<'gc>(
         value: Value<'gc>,
+        markers: Markers<'gc>,
         depth: usize,
         left: &mut usize,
         path: &mut Vec<Table<'gc>>,
@@ -102,20 +108,17 @@ pub fn to_json(value: Value<'_>) -> Result<Json, String> {
                             let key = std::str::from_utf8(s.as_bytes())
                                 .map_err(|_| "boundary key must be UTF-8")?;
                             if key == ARRAY || key == NULL {
-                                if !matches!(v, Value::Boolean(true)) {
-                                    return Err("invalid JSON marker".into());
-                                }
-                                if key == ARRAY {
-                                    array = true;
-                                } else {
-                                    null = true;
-                                }
-                            } else {
-                                object.insert(key.into(), convert(v, depth + 1, left, path)?);
+                                return Err("reserved boundary key".into());
                             }
+                            object.insert(key.into(), convert(v, markers, depth + 1, left, path)?);
+                        }
+                        Value::Function(Function::Callback(key)) if matches!(v, Value::Boolean(true)) => {
+                            if key == markers.0 { array = true; }
+                            else if key == markers.1 { null = true; }
+                            else { return Err("invalid JSON marker".into()); }
                         }
                         Value::Integer(i) if i > 0 && i <= 10000 => {
-                            numeric.insert(i, convert(v, depth + 1, left, path)?);
+                            numeric.insert(i, convert(v, markers, depth + 1, left, path)?);
                         }
                         _ => {
                             return Err(
@@ -148,5 +151,5 @@ pub fn to_json(value: Value<'_>) -> Result<Json, String> {
             _ => return Err("non-JSON boundary value".into()),
         })
     }
-    convert(value, 0, &mut 10000, &mut Vec::new())
+    convert(value, markers, 0, &mut 10000, &mut Vec::new())
 }

@@ -8,6 +8,14 @@
   ],
   "type": "module",
   "exports": {
+    "./program": {
+      "development": {
+        "types": "./src/program.ts",
+        "import": "./src/program.ts"
+      },
+      "types": "./dist/program.d.ts",
+      "import": "./dist/program.js"
+    },
     ".": {
       "development": {
         "types": "./src/index.ts",

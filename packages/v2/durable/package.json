@@ -15,6 +15,22 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./program": {
+      "development": {
+        "types": "./src/program.ts",
+        "import": "./src/program.ts"
+      },
+      "types": "./dist/program.d.ts",
+      "import": "./dist/program.js"
+    },
+    "./owned": {
+      "development": {
+        "types": "./src/owned.ts",
+        "import": "./src/owned.ts"
+      },
+      "types": "./dist/owned.d.ts",
+      "import": "./dist/owned.js"
     }
   },
   "scripts": {

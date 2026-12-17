@@ -169,7 +169,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         if (!risk.ok) {
           throw new Error("Prediction failed");
         }
-        const answer = yield* ctx.elicit("manualReview", risk.value);
+        const answer = yield* ctx.elicit.manualReview(risk.value);
         if (!answer.ok) {
           throw new Error("Review failed");
         }
@@ -237,7 +237,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const update = sql.prepare(
         "UPDATE sweatpants_requests SET payload=? WHERE tree=? AND execution=? AND request=?",
       );
-      for (const corrupt of [{ program: "wrong" }, { childId: parentLink.execution }]) {
+      expect(boundary.children[0].binding).toEqual(expect.any(String));
+      for (const corrupt of [
+        { program: "wrong" },
+        { childId: parentLink.execution },
+        { input: "redirected" },
+        { binding: undefined },
+        { binding: "other" },
+      ]) {
         update.run(
           serialize({ ...boundary, children: [{ ...boundary.children[0], ...corrupt }] }),
           ...keys,

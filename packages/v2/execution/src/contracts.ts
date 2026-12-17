@@ -82,6 +82,10 @@ export interface Execution<R, Q, Y, V = unknown, E = unknown> extends Omit<
 
 /** Replay-stable identity of the logical frame owning a suspension. */
 export interface ScopeBoundary {
+  /** Outer to inner, excluding the active owner. IDs are opaque. */
+  readonly ancestors?: readonly string[];
+  /** Owner of the outermost active critical region. */
+  readonly maskOwner?: string;
   readonly scopeId: string;
   readonly frameId: string;
   /** Cleanup remains eligible when root cancellation changes the exit disposition. */

@@ -1,22 +1,21 @@
-import { z } from "zod";
 import { assertUniqueElicitIds } from "./elicit-support.ts";
-import { toolSample } from "./sampling.ts";
+import { runToolSample, toolSample } from "./sampling.ts";
 import { toolDecision, toolDecisionFailureSchema } from "./decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Operation, Outcome } from "@standard-durability/core";
+import type { Operation } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
 import { DecisionError, type DecisionRequest } from "@sweatpan.ts/providers";
 import type {
   ToolBuilder,
   ToolContext,
   ToolDecider,
-  ToolDefinition,
+  ToolProgram,
   ToolSampler,
 } from "./contracts/authoring.ts";
 
 const authoredTools = new WeakSet<object>();
 
-type AuthoredTool = ToolDefinition<
+type AuthoredTool = ToolProgram<
   StandardSchemaV1,
   Record<string, EffectDefinition>,
   Record<string, EffectDefinition>,
@@ -67,25 +66,6 @@ function metadataBuilder(
   });
 }
 
-function* runToolSample(request: { prompt: string; schema?: z.ZodType; maxTokens?: number }) {
-  const payload: {
-    prompt: string;
-    schema?: Record<string, unknown>;
-    maxTokens?: number;
-  } = { prompt: request.prompt };
-  if (request.schema) {
-    payload.schema = z.toJSONSchema(request.schema, { io: "input" });
-  }
-  if (request.maxTokens !== undefined) {
-    payload.maxTokens = request.maxTokens;
-  }
-  const answer = yield* toolSample.call(payload);
-  if (!answer.ok) {
-    throw new Error("Tool sampling failed", { cause: answer.error });
-  }
-  return request.schema ? request.schema.parse(answer.value) : z.string().parse(answer.value);
-}
-
 function* runToolDecision(request: DecisionRequest) {
   const answer = yield* toolDecision.call(request);
   if (!answer.ok) {
@@ -116,6 +96,7 @@ function builder<
   description?: string,
   sampled = false,
   decided = false,
+  output?: StandardSchemaV1,
 ): ToolBuilder<S, D, L, Sampled, Decided> {
   const api = Object.freeze({
     capabilities<const Next extends Record<string, EffectDefinition>>(definitions: Next) {
@@ -176,40 +157,51 @@ function builder<
         true,
       );
     },
+    output(check: StandardSchemaV1) {
+      return builder(
+        id,
+        schema,
+        capabilities,
+        elicits,
+        modelName,
+        description,
+        sampled,
+        decided,
+        check,
+      );
+    },
     execute<R>(
       body: <Y>(
         input: StandardSchemaV1.InferOutput<S>,
         ctx: ToolContext<D, L, Y> & ToolSampler & ToolDecider,
       ) => Operation<R, any>,
-    ): ToolDefinition<S, D, L, R> {
-      const effect = defineEffect({ key: id, context: schema }, function* (): Operation<
-        Outcome<R, never>,
-        never
-      > {
-        throw new Error("Tool body requires Guest acquisition");
-      });
-      const wrappedBody: ToolDefinition<S, D, L, R>["body"] =
+      options?: { result: "outcome" },
+    ): ToolProgram<S, D, L, R> {
+      const effect = defineEffect<S, unknown, unknown>({ key: id, context: schema });
+      const wrappedBody: ToolProgram<S, D, L, R>["body"] =
         sampled || decided
           ? function* (input, ctx) {
               const nextCtx: Record<string, unknown> = { ...ctx };
               if (sampled) {
-                nextCtx.sample = runToolSample;
+                nextCtx.sample = "sample" in ctx ? ctx.sample : runToolSample;
               }
               if (decided) {
                 nextCtx.decide = runToolDecision;
               }
               return yield* body(input, nextCtx as never);
             }
-          : (body as ToolDefinition<S, D, L, R>["body"]);
+          : (body as ToolProgram<S, D, L, R>["body"]);
       const tool = Object.freeze({
         id: effect.id,
         name: modelName,
         description,
         context: schema,
         call: effect.call,
+        callResult: options?.result ?? ("value" as const),
         capabilities,
         elicits,
         body: wrappedBody,
+        output,
       });
       authoredTools.add(tool);
       return tool;

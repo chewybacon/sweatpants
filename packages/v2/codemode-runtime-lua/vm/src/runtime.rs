@@ -70,11 +70,19 @@ pub fn execute(mut command: Command) -> Result<State, String> {
     let source = format!("{PRELUDE}\n{}", command.source);
     let program = format!(
         "{:x}",
-        Sha256::digest(format!("{};{source}", if cfg!(feature = "standard-library") { "piccolo-runtime-5-libraries" } else { "piccolo-runtime-4" }))
+        Sha256::digest(format!("{};{source}", if cfg!(feature = "standard-library") { "piccolo-runtime-6-private-markers" } else { "piccolo-runtime-4" }))
     );
     if command.action == Action::Validate {
         let mut lua = Lua::empty();
-        lua.enter(|ctx| Closure::load_with_env(ctx, Some("workflow.lua"), source.as_bytes(), Table::new(&ctx)).map(|_| ()).map_err(|e| e.to_string()))?;
+        lua.enter(|ctx| Closure::load_with_env(ctx, Some("workflow.lua"), source.as_bytes(), Table::new(&ctx)).map(|_| ()).map_err(|e| {
+            if let piccolo::CompilerError::Parsing(parse) = &e {
+                let prefix = PRELUDE.bytes().filter(|b| *b == b'\n').count() as u64 + 1;
+                if let Some(line) = parse.line_number.0.checked_sub(prefix) {
+                    return format!("parse error at source line {}", line + 1);
+                }
+            }
+            e.to_string()
+        }))?;
         return Ok(State { program, vm: None, boundary: json!({"kind":"completed","value":null}), cancelling:false, reason:None, cleanup_depth:0, calls:Vec::new(), fuel_used });
     }
     if command.action == Action::Start && command.state.is_some() {
@@ -169,24 +177,6 @@ pub fn execute(mut command: Command) -> Result<State, String> {
                 env.set(ctx, library, selected).map_err(|e| e.to_string())?;
             }
         }
-        let effect = Callback::from_fn(&ctx, {
-            let pending = pending.clone();
-            move |ctx, _, mut stack| {
-                let (site, value): (piccolo::String, Value) = stack.consume(ctx)?;
-                let site = std::str::from_utf8(site.as_bytes())
-                    .map_err(|_| error(ctx, "effect site must be UTF-8".into()))?;
-                if site.is_empty() || site.len() > 200 {
-                    return Err(error(ctx, "effect site size invalid".into()));
-                }
-                let value = to_json(value).map_err(|e| error(ctx, e))?;
-                pending.replace(Some(json!({"site":site,"request":value})));
-                stack.replace(ctx, ());
-                Ok(CallbackReturn::Yield {
-                    to_thread: None,
-                    then: None,
-                })
-            }
-        });
         let enter = Callback::from_fn(&ctx, {
             let depth = cleanup.clone();
             move |ctx, _, mut stack| {
@@ -205,8 +195,28 @@ pub fn execute(mut command: Command) -> Result<State, String> {
                     return Err(error(ctx, "cleanup depth underflow".into()));
                 }
                 depth.set(depth.get() - 1);
-                stack.replace(ctx, ());
+                // A cancel received during protected cleanup takes effect on exit.
+                stack.replace(ctx, cancelling && depth.get() == 0);
                 Ok(CallbackReturn::Return)
+            }
+        });
+        let markers = (enter, leave);
+        let effect = Callback::from_fn_with(&ctx, markers, {
+            let pending = pending.clone();
+            move |markers, ctx, _, mut stack| {
+                let (site, value): (piccolo::String, Value) = stack.consume(ctx)?;
+                let site = std::str::from_utf8(site.as_bytes())
+                    .map_err(|_| error(ctx, "effect site must be UTF-8".into()))?;
+                if site.is_empty() || site.len() > 200 {
+                    return Err(error(ctx, "effect site size invalid".into()));
+                }
+                let value = to_json(value, *markers).map_err(|e| error(ctx, e))?;
+                pending.replace(Some(json!({"site":site,"request":value})));
+                stack.replace(ctx, ());
+                Ok(CallbackReturn::Yield {
+                    to_thread: None,
+                    then: None,
+                })
             }
         });
         natives.extend([effect, enter, leave]);
@@ -221,7 +231,7 @@ pub fn execute(mut command: Command) -> Result<State, String> {
             .set(ctx, "_leave_cleanup", leave)
             .map_err(|e| e.to_string())?;
         workflow
-            .set(ctx, "null", from_json(ctx, &Json::Null)?)
+            .set(ctx, "null", from_json(ctx, &Json::Null, markers)?)
             .map_err(|e| e.to_string())?;
         env.set(ctx, "workflow", workflow)
             .map_err(|e| e.to_string())?;
@@ -236,18 +246,18 @@ pub fn execute(mut command: Command) -> Result<State, String> {
                 .start(
                     ctx,
                     Function::Closure(root),
-                    from_json(ctx, &command.input)?,
+                    from_json(ctx, &command.input, markers)?,
                 )
                 .map_err(|e| e.to_string())?;
             thread
         };
         if command.action == Action::Resume {
             thread
-                .resume(ctx, from_json(ctx, &command.reply)?)
+                .resume(ctx, from_json(ctx, &command.reply, markers)?)
                 .map_err(|e| e.to_string())?;
         } else if command.action == Action::Reject {
             thread
-                .resume_err(&ctx, from_json(ctx, &command.reply)?.into())
+                .resume_err(&ctx, from_json(ctx, &command.reply, markers)?.into())
                 .map_err(|e| e.to_string())?;
         } else if command.action == Action::Cancel && !skip_cancel {
             let error = Value::String(ctx.intern(CANCEL.as_bytes())).into();
@@ -318,14 +328,15 @@ pub fn execute(mut command: Command) -> Result<State, String> {
             }).collect();
             Ok(State { program, vm:Some(snapshot), boundary:json!({"kind":"suspended","request":request}), cancelling,reason,cleanup_depth:cleanup.get(), calls, fuel_used })
         } else {
+            let markers = (ctx.fetch(&natives[natives.len()-2]), ctx.fetch(&natives[natives.len()-1]));
             let boundary = match result {
                 Ok(_) if cancelling => json!({"kind":"cancelled","reason":reason}),
-                Ok(value) => match to_json(value) {
+                Ok(value) => match to_json(value, markers) {
                     Ok(value) => json!({"kind":"completed","value":value}),
                     Err(e) => json!({"kind":"failed","error":e}),
                 },
                 Err(piccolo::Error::Lua(e)) if cancelling && matches!(e.0,Value::String(s) if s.as_bytes() == CANCEL.as_bytes()) => json!({"kind":"cancelled","reason":reason}),
-                Err(piccolo::Error::Lua(e)) => json!({"kind":"failed","error":to_json(e.0).unwrap_or_else(|_|json!("non-JSON Lua error"))}),
+                Err(piccolo::Error::Lua(e)) => json!({"kind":"failed","error":to_json(e.0, markers).unwrap_or_else(|_|json!("non-JSON Lua error"))}),
                 Err(e) => json!({"kind":"failed","error":e.to_string()}),
             };
             Ok(State { program, vm:None, boundary, cancelling,reason,cleanup_depth:cleanup.get(), calls:Vec::new(), fuel_used })

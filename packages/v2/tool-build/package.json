@@ -1,0 +1,36 @@
+{
+  "name": "@sweatpan.ts/tool-build",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": {
+        "types": "./src/index.ts",
+        "import": "./src/index.ts",
+        "require": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "lint": "cd ../../.. && oxlint --type-aware packages/v2/tool-build",
+    "format:check": "cd ../../.. && oxfmt packages/v2/tool-build --check"
+  },
+  "dependencies": {
+    "@sweatpan.ts/tools": "workspace:*",
+    "typescript-api": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -1034,6 +1034,70 @@ importers:
         specifier: 4.147.0
         version: 4.147.0(@cloudflare/workers-types@5.20261005.1)(@types/node@22.19.5)
 
+  apps/yo-workflow-v2:
+    dependencies:
+      '@astryxdesign/core':
+        specifier: ^0.7.11
+        version: 0.7.11(@stylexjs/stylex@0.19.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      '@stylexjs/stylex':
+        specifier: 0.19.1
+        version: 0.19.1
+      '@sweatpan.ts/agent':
+        specifier: workspace:*
+        version: link:../../packages/v2/agent
+      '@sweatpan.ts/codemode':
+        specifier: workspace:*
+        version: link:../../packages/v2/codemode
+      '@sweatpan.ts/codemode-runtime-lua':
+        specifier: workspace:*
+        version: link:../../packages/v2/codemode-runtime-lua
+      '@sweatpan.ts/core':
+        specifier: workspace:*
+        version: link:../../packages/v2/core
+      '@sweatpan.ts/tools':
+        specifier: workspace:*
+        version: link:../../packages/v2/tools
+      '@sweatpan.tsx/chat':
+        specifier: workspace:*
+        version: link:../../packages/v2/react-chat
+      react:
+        specifier: 'catalog:'
+        version: 19.2.3
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.2.3(react@19.2.3)
+      zod:
+        specifier: 'catalog:'
+        version: 4.1.13
+    devDependencies:
+      '@stylexjs/unplugin':
+        specifier: 0.19.1
+        version: 0.19.1(unplugin@2.3.11)
+      '@sweatpan.ts/tool-build':
+        specifier: workspace:*
+        version: link:../../packages/v2/tool-build
+      '@sweatpan.ts/vite':
+        specifier: workspace:*
+        version: link:../../packages/v2/vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.19.5
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.8
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.2.3(@types/react@19.2.8)
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 5.1.2(vite@7.3.1(@types/node@22.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.9.1))
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite:
+        specifier: 'catalog:'
+        version: 7.3.1(@types/node@22.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.9.1)
+
   packages/agent-host:
     dependencies:
       '@sweatpants/agent-sdk':
@@ -2945,6 +3009,9 @@ importers:
       '@sweatpan.ts/testing':
         specifier: workspace:*
         version: link:../testing
+      '@sweatpan.ts/tool-build':
+        specifier: workspace:*
+        version: link:../tool-build
       '@sweatpan.ts/tools':
         specifier: workspace:*
         version: link:../tools
@@ -2990,6 +3057,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+      typescript-api:
+        specifier: 'catalog:'
+        version: typescript@6.0.3
       vite:
         specifier: 'catalog:'
         version: 7.3.1(@types/node@22.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.21.0)(yaml@2.9.1)
@@ -3116,10 +3186,37 @@ importers:
       '@sweatpan.ts/codemode-runtime':
         specifier: workspace:*
         version: link:../codemode-runtime
+      '@sweatpan.ts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@sweatpan.ts/durable':
+        specifier: workspace:*
+        version: link:../durable
+      '@sweatpan.ts/execution':
+        specifier: workspace:*
+        version: link:../execution
+      '@sweatpan.ts/hosting':
+        specifier: workspace:*
+        version: link:../hosting
       '@sweatpan.ts/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@sweatpan.ts/tools':
+        specifier: workspace:*
+        version: link:../tools
+      zod:
+        specifier: 'catalog:'
+        version: 4.1.13
     devDependencies:
+      '@sweatpan.ts/codemode-runtime-lua':
+        specifier: workspace:*
+        version: link:../codemode-runtime-lua
+      '@sweatpan.ts/tool-build':
+        specifier: workspace:*
+        version: link:../tool-build
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.19.5
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -3196,6 +3293,9 @@ importers:
       '@standard-durability/core':
         specifier: workspace:*
         version: link:../standard-durability
+      '@sweatpan.ts/core':
+        specifier: workspace:*
+        version: link:../core
       '@sweatpan.ts/execution':
         specifier: workspace:*
         version: link:../execution
@@ -3224,7 +3324,13 @@ importers:
       '@sweatpan.ts/runtime':
         specifier: workspace:*
         version: link:../runtime
+      zod:
+        specifier: 'catalog:'
+        version: 4.1.13
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.19.5
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -3533,6 +3639,9 @@ importers:
       '@sweatpan.ts/chat-client':
         specifier: workspace:*
         version: link:../chat-client
+      '@sweatpan.ts/codemode':
+        specifier: workspace:*
+        version: link:../codemode
       '@sweatpan.ts/core':
         specifier: workspace:*
         version: link:../core
@@ -3743,6 +3852,22 @@ importers:
       '@sweatpan.ts/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.19.5
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  packages/v2/tool-build:
+    dependencies:
+      '@sweatpan.ts/tools':
+        specifier: workspace:*
+        version: link:../tools
+      typescript-api:
+        specifier: 'catalog:'
+        version: typescript@6.0.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

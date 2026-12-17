@@ -35,12 +35,12 @@ export const chooseFlight = defineTool("yo-chat/demo-flight-v1")
       { id: "flight-1" as const, airline: "SkyHigh", departure: "09:00", arrival: "12:15" },
       { id: "flight-2" as const, airline: "CloudAir", departure: "14:30", arrival: "17:45" },
     ];
-    const selected = yield* ctx.elicit("pickFlight", { destination, flights });
+    const selected = yield* ctx.elicit.pickFlight({ destination, flights });
     if (!selected.ok) {
       throw new Error("Flight selection not completed");
     }
     const flight = flights.find((item) => item.id === selected.value)!;
-    const seat = yield* ctx.elicit("pickSeat", {
+    const seat = yield* ctx.elicit.pickSeat({
       flight: `${flight.airline} to ${destination}`,
       seats: ["2A", "2B"],
     });

@@ -23,7 +23,7 @@ Set `X: null` to leave that seat's questions with the caller. The host does not 
 
 ## Lower-level reference rig (not required to play)
 
-[`game.ts`](game.ts) contains the referee and the players. The referee asks `yield* ctx.elicit('pickMove', turn)` for both X and O. The sampled player declares `.samples()` and calls `yield* ctx.sample({ prompt, schema: move })`. The human receives the same turn and a callback bound to this offer. Neither author opens a journal.
+[`game.ts`](game.ts) contains the referee and the players. The referee asks `yield* ctx.elicit.pickMove(turn)` for both X and O. The sampled player declares `.samples()` and calls `yield* ctx.sample({ prompt, schema: move })`. The human receives the same turn and a callback bound to this offer. Neither author opens a journal.
 
 ```ts
 const match = openMatch(runtime, db, matchId, players, { X: "opus/1", O: "sol/1" });

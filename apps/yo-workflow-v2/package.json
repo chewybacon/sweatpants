@@ -1,0 +1,35 @@
+{
+  "name": "yo-workflow-v2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --conditions=development --import tsx src/start.ts",
+    "start": "node server-dist/serve.js",
+    "build": "vite build && vite build --config server.config.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.11",
+    "@stylexjs/stylex": "0.19.1",
+    "@sweatpan.ts/agent": "workspace:*",
+    "@sweatpan.ts/codemode": "workspace:*",
+    "@sweatpan.ts/codemode-runtime-lua": "workspace:*",
+    "@sweatpan.ts/core": "workspace:*",
+    "@sweatpan.ts/tools": "workspace:*",
+    "@sweatpan.tsx/chat": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@stylexjs/unplugin": "0.19.1",
+    "@sweatpan.ts/tool-build": "workspace:*",
+    "@sweatpan.ts/vite": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

@@ -3,8 +3,11 @@ import type { EffectDefinition, CapabilityRequest } from "@sweatpan.ts/core";
 import type { OwnedChild } from "@sweatpan.ts/durable";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { type ToolDefinition } from "@sweatpan.ts/tools";
-import { createToolSession, projectToolContract } from "@sweatpan.ts/tools/internal";
+import {
+  createToolRunner,
+  projectToolContract,
+  type ToolProgram,
+} from "@sweatpan.ts/tools/internal";
 import type { ChatToolBinding, ChatToolBindingOptions } from "./contracts.ts";
 
 /** Capture one original tool's input/result types, hosting recipe and model metadata.
@@ -18,8 +21,13 @@ export function createChatToolBinding<
   Y,
 >(
   runtime: Runtime<Y>,
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   options: ChatToolBindingOptions<NoInfer<R>, Y, StandardSchemaV1.InferOutput<S>>,
+  runTool = createToolRunner(runtime, {
+    placement: options.placement,
+    recovery: options.recovery,
+    matches: options.matches,
+  }),
 ): ChatToolBinding<Y> {
   return {
     program: tool.id,
@@ -35,15 +43,12 @@ export function createChatToolBinding<
         // The catalog captures this program's result type before heterogeneous storage
         // erases it. Only a checked program binding restores that trusted protocol.
         const bound = child as OwnedChild<R, CapabilityRequest, unknown, string, unknown, Y>;
-        const session = createToolSession(runtime, tool, {
+        const result = yield* runTool(tool, {
           journal: bound.journal,
           child: child.link,
-          recovery: options.recovery,
-          matches: options.matches,
-          placement: options.placement,
           configure: options.configure,
         });
-        return childHostingResult(yield* session.run());
+        return childHostingResult(result);
       });
     },
   };

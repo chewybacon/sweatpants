@@ -91,7 +91,12 @@ for (const storage of ["memory", "sqlite"] as const) {
       const ingress = await start(() => root.openDescendantInteractions(leaf.journal.id));
       expect(ingress.link.program).toBe("grandchild");
       expect(ingress.link.parentId).toBe(left.id);
-      expect(Object.keys(ingress.journal).sort()).toEqual(["id", "interactions"]);
+      expect(Object.keys(ingress.journal).sort()).toEqual(["id", "interactions", "responses"]);
+      expect(Object.keys(ingress.journal.responses).sort()).toEqual([
+        "inspect",
+        "request",
+        "resolve",
+      ]);
       expect(await start(() => ingress.journal.interactions.request(wait.grant))).toBe(
         "Approve nested work?",
       );
@@ -164,7 +169,12 @@ for (const storage of ["memory", "sqlite"] as const) {
           definition.program,
         ),
       );
-      expect(Object.keys(ingress.journal).sort()).toEqual(["id", "interactions"]);
+      expect(Object.keys(ingress.journal).sort()).toEqual(["id", "interactions", "responses"]);
+      expect(Object.keys(ingress.journal.responses).sort()).toEqual([
+        "inspect",
+        "request",
+        "resolve",
+      ]);
       expect(Object.keys(ingress.journal.interactions).sort()).toEqual(["request", "respond"]);
       expect(ingress.link).toEqual(child.link);
       expect(await start(() => ingress.journal.interactions.request(registration.grant))).toBe(

@@ -73,6 +73,24 @@ export function createHosting<R, Q, V, E, S, Y>(
             }
             continue;
           }
+          if (options.local) {
+            const local = options.local;
+            const decision = yield* composition.catchError(
+              () => local(activation.pending),
+              function* (error) {
+                if (!(error instanceof JournalConflict) || expected) {
+                  throw error;
+                }
+                return "accepted" as const; // Re-read after another command won.
+              },
+            );
+            if (decision) {
+              if (decision === "accepted") {
+                continue;
+              }
+              return decision;
+            }
+          }
           const mode = yield* api.operations.deliveryMode(activation.pending.request);
           if (mode === "wait") {
             if (expected) {

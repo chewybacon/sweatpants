@@ -5,7 +5,11 @@ import { configureFramework, createNodeChatApp } from "@sweatpan.ts/agent/node";
 import { singleSampleStream, type ChatCommand, type ChatRunEvent } from "@sweatpan.ts/chat";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { toolSample } from "@sweatpan.ts/tools/internal";
-import { chatCommand, chatQuestionView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import {
+  chatCommand,
+  chatInteractionPartView,
+  iterateChatInteractions,
+} from "@sweatpan.ts/chat/wire";
 import { defaultHttpChatEnvironment } from "@sweatpan.ts/chat-client";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
@@ -134,6 +138,7 @@ forEachRuntime((runtime) => {
     ).toBe(503);
     expect(sampled).toBe(2);
     const question = {
+      type: "interaction",
       id: "question",
       root: "root",
       execution: "child",
@@ -141,28 +146,34 @@ forEachRuntime((runtime) => {
       effect: "confirm",
       input: {},
     };
-    expect(chatQuestionView.safeParse({ ...question, state: "open" }).success).toBe(false);
+    expect(
+      chatInteractionPartView.safeParse({ ...question, state: "open", blocking: true }).success,
+    ).toBe(false);
     for (const state of ["blocked", "cancelled"]) {
-      expect(chatQuestionView.safeParse({ ...question, state }).success).toBe(true);
+      expect(chatInteractionPartView.safeParse({ ...question, state }).success).toBe(true);
     }
     expect(
-      chatQuestionView.safeParse({ ...question, state: "answered", value: true }).success,
+      chatInteractionPartView.safeParse({
+        ...question,
+        state: "replied",
+        outcome: { ok: true, value: true },
+      }).success,
     ).toBe(true);
   });
 
-  it(`${runtime.name}: grandchild authored tool elicitations project, answer, and complete end-to-end`, async () => {
+  it(`${runtime.name}: a grandchild submission projects one interaction before and after replay`, async () => {
     const dir = mkdtempSync(join(tmpdir(), "grandchild-tool-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const confirmLeaf = defineEffect({
       key: "acceptance/grandchild/confirm/1",
-      context: z.object({ label: z.string() }),
+      context: z.object({ label: z.string() }).transform(({ label }) => label.toUpperCase()),
       response: z.object({ approved: z.boolean() }),
     });
     const leaf = defineTool("leaf_tool")
       .parameters(z.object({ label: z.string() }))
       .elicits({ confirmLeaf })
       .execute(function* (input, ctx) {
-        const answer = yield* ctx.elicit("confirmLeaf", { label: input.label });
+        const answer = yield* ctx.elicit.confirmLeaf(input);
         if (!answer.ok) {
           throw new Error("declined");
         }
@@ -251,28 +262,44 @@ forEachRuntime((runtime) => {
       prompt: "Run deep tool",
       after: null,
     });
-    const questions = [...iterateChatPartQuestions(initial.turns[0]!.messages[0]!.parts)];
-    expect(questions).toHaveLength(1);
-    const question = questions[0]!;
-    expect(question).toMatchObject({
+    const interactions = [...iterateChatInteractions(initial.turns[0]!.messages[0]!.parts)];
+    expect(interactions).toHaveLength(1);
+    const interaction = interactions[0]!;
+    expect(interaction).toMatchObject({
       state: "open",
+      blocking: true,
       program: "leaf_tool",
       effect: confirmLeaf.id,
       input: { label: "deep" },
     });
-    if (question.state !== "open") {
-      throw new Error("Expected open grandchild question");
+    if (interaction.state !== "open") {
+      throw new Error("Expected open grandchild interaction");
     }
     const reopened = await run(null);
     expect(reopened).toEqual(initial);
     const finished = await run({
       type: "answer",
-      root: question.root,
-      execution: question.execution,
-      grant: question.grant,
+      root: interaction.root,
+      execution: interaction.execution,
+      grant: interaction.grant,
       value: { approved: true },
     });
     expect(finished.turns[0]?.status).toBe("completed");
+    const projected = [...iterateChatInteractions(finished.turns[0]!.messages[0]!.parts)];
+    expect(projected).toEqual([
+      {
+        type: "interaction",
+        root: interaction.root,
+        execution: interaction.execution,
+        id: interaction.id,
+        program: interaction.program,
+        effect: confirmLeaf.id,
+        input: { label: "deep" },
+        state: "replied",
+        outcome: { ok: true, value: { approved: true } },
+      },
+    ]);
+    expect(await run(null)).toEqual(finished);
     expect(finished.turns[0]?.messages.at(-1)?.parts).toEqual([
       { type: "text", text: "Grandchild approved!" },
     ]);

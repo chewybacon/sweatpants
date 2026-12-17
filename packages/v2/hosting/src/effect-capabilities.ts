@@ -22,7 +22,7 @@ function assertOutcome(value: unknown): asserts value is Outcome<unknown, unknow
   }
 }
 
-function* parseSchema<S extends StandardSchemaV1, Y>(
+export function* parseSchema<S extends StandardSchemaV1, Y>(
   runtime: Pick<Runtime<Y>, "fromPromise">,
   schema: S,
   input: unknown,
@@ -34,15 +34,17 @@ function* parseSchema<S extends StandardSchemaV1, Y>(
   return result.value;
 }
 
-function* finalizeOutcome<Y>(
+export function* finalizeOutcome<Y>(
   runtime: Pick<Runtime<Y>, "fromPromise">,
-  definition: Pick<EffectDefinition, "context" | "response" | "resolve">,
+  definition: Pick<EffectDefinition, "context" | "response" | "resolve" | "failure">,
   outcome: Outcome<unknown, unknown>,
   getNormalizedContext: () => Operation<unknown, Y>,
 ): Operation<Outcome<unknown, unknown>, Y> {
   assertOutcome(outcome);
   if (!outcome.ok) {
-    return outcome;
+    return definition.failure
+      ? { ok: false, error: yield* parseSchema(runtime, definition.failure, outcome.error) }
+      : outcome;
   }
   const parsed = definition.response
     ? yield* parseSchema(runtime, definition.response, outcome.value)
@@ -97,6 +99,13 @@ export function createEffectCapabilities<Y>(
   const parse = <S extends StandardSchemaV1>(schema: S, input: unknown) =>
     parseSchema(runtime, schema, input);
 
+  const implementations = runtime.composition.createContext<ReadonlySet<string>>(
+    name + ":installed",
+  );
+  function* installed(effect: string) {
+    const active = yield* implementations.get();
+    return active?.has(effect) ?? false;
+  }
   function prepare(definition: EffectDefinition) {
     const existing = definitions.get(definition.id);
     if (existing) {
@@ -137,7 +146,15 @@ export function createEffectCapabilities<Y>(
   ): Api<EffectMethods<C, O, E, Y>, Y> {
     // The host registry erases heterogeneous definitions, not public callable types.
     // Identity checks ensure this API always belongs to this exact declaration.
-    return prepare(definition).api as Api<EffectMethods<C, O, E, Y>, Y>;
+    const bound = prepare(definition).api as Api<EffectMethods<C, O, E, Y>, Y>;
+    return {
+      ...bound,
+      *install(driver) {
+        yield* bound.install(driver);
+        const inherited = yield* implementations.get();
+        yield* implementations.set(new Set(inherited).add(definition.id));
+      },
+    };
   }
 
   /** Install a compatible default or replacement in the current scope, never on the definition. */
@@ -303,5 +320,11 @@ export function createEffectCapabilities<Y>(
       },
     };
   }
-  return { install, provide, api, grant };
+  function* installInbox(definition: EffectDefinition) {
+    prepare(definition);
+    const selected = new Set(yield* implementations.get());
+    selected.delete(definition.id);
+    yield* implementations.set(selected);
+  }
+  return { install, provide, api, grant, installed, installInbox };
 }

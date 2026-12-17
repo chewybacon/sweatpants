@@ -1,11 +1,11 @@
 import {
   chatView,
   chatCommand,
-  iterateChatPartQuestions,
+  iterateChatInteractions,
   decodeNativeChatEvent,
   type ChatView,
   type ChatCommand,
-  type ChatQuestionView,
+  type ChatInteractionPartView,
   type ChatToolChildView,
   type ChatToolPartView,
   type ChatTurnPartView,
@@ -47,26 +47,14 @@ function submittedOutcome(command: QuestionCommand): ToolInteractionView["submit
     : { ok: false, error: command.error };
 }
 
-function acceptedOutcome(question: ChatQuestionView): ToolInteractionView["outcome"] {
-  if (question.state === "answered") {
-    return { ok: true, value: question.value };
-  }
-  if (question.state === "declined") {
-    return { ok: false, error: question.error };
-  }
-  return undefined;
-}
-
-function interactionState(question: ChatQuestionView): ToolInteractionView["state"] {
-  switch (question.state) {
+function interactionState(interaction: ChatInteractionPartView): ToolInteractionView["state"] {
+  switch (interaction.state) {
     case "open":
     case "blocked":
       return "waiting";
-    case "answered":
-    case "declined":
-      return "replied";
+    case "replied":
     case "cancelled":
-      return "cancelled";
+      return interaction.state;
   }
 }
 
@@ -140,31 +128,31 @@ export function createHttpChatClient(
   }
 
   function makeInteractionView(
-    question: ChatQuestionView,
+    interaction: ChatInteractionPartView,
     command: ChatCommand | undefined,
   ): ToolInteractionView {
     const selected =
       isQuestionCommand(command) &&
-      command.root === question.root &&
-      command.execution === question.execution &&
-      saved?.pendingQuestion === question.id
+      command.root === interaction.root &&
+      command.execution === interaction.execution &&
+      saved?.pendingQuestion === interaction.id
         ? command
         : undefined;
     const unconfirmed = selected !== undefined && !sendingAnswer;
     return Object.freeze({
-      id: question.id,
-      execution: question.execution,
-      program: question.program,
-      effect: question.effect,
-      input: question.input,
-      state: interactionState(question),
+      id: interaction.id,
+      execution: interaction.execution,
+      program: interaction.program,
+      effect: interaction.effect,
+      input: interaction.input,
+      state: interactionState(interaction),
       delivery: selected ? (sendingAnswer ? "sending" : "unconfirmed") : "idle",
-      canRespond: connected && question.state === "open" && !busy && !command,
+      canRespond: connected && interaction.state === "open" && !busy && !command,
       submitted: selected ? submittedOutcome(selected) : undefined,
-      outcome: acceptedOutcome(question),
+      outcome: interaction.state === "replied" ? interaction.outcome : undefined,
       error: unconfirmed ? error : undefined,
-      respond: (value) => answer(question, { ok: true, value }),
-      decline: (failure) => answer(question, { ok: false, error: failure }),
+      respond: (value) => respond(interaction, { ok: true, value }),
+      decline: (failure) => respond(interaction, { ok: false, error: failure }),
       retry: unconfirmed && !busy ? retryAction : undefined,
       check: unconfirmed && !busy ? refreshAction : undefined,
     });
@@ -172,17 +160,17 @@ export function createHttpChatClient(
 
   function foldToolPart(
     part: ChatToolPartView,
-    questions: ReadonlyMap<ChatQuestionView, ToolInteractionView>,
+    bindings: ReadonlyMap<ChatInteractionPartView, ToolInteractionView>,
   ): ToolPart {
     const children: ToolChild[] = part.parts.map((child: ChatToolChildView): ToolChild => {
       if (child.type === "interaction") {
-        const bound = questions.get(child.question);
+        const bound = bindings.get(child);
         if (!bound) {
-          throw new Error(`Missing session interaction binding: ${child.question.id}`);
+          throw new Error(`Missing session interaction binding: ${child.id}`);
         }
         return Object.freeze({ type: "interaction" as const, interaction: bound });
       }
-      return foldToolPart(child, questions);
+      return foldToolPart(child, bindings);
     });
     const id =
       part.invocation.kind === "model" ? part.invocation.callId : part.invocation.execution;
@@ -227,12 +215,12 @@ export function createHttpChatClient(
 
   function foldAssistantPart(
     part: ChatTurnPartView,
-    questions: ReadonlyMap<ChatQuestionView, ToolInteractionView>,
+    bindings: ReadonlyMap<ChatInteractionPartView, ToolInteractionView>,
   ): AssistantPart {
     if (part.type === "text") {
       return Object.freeze({ type: "text" as const, text: part.text });
     }
-    return foldToolPart(part, questions);
+    return foldToolPart(part, bindings);
   }
 
   function publish(next: {
@@ -269,16 +257,16 @@ export function createHttpChatClient(
       recordedCache.sendingAnswer !== sendingAnswer ||
       recordedCache.error !== error
     ) {
-      const boundByWire = new Map<ChatQuestionView, ToolInteractionView>();
+      const boundByWire = new Map<ChatInteractionPartView, ToolInteractionView>();
       const allInteractions: ToolInteractionView[] = [];
       let waiting = false;
       for (const turn of turns) {
         for (const message of turn.messages) {
-          for (const question of iterateChatPartQuestions(message.parts)) {
-            const bound = makeInteractionView(question, command);
-            boundByWire.set(question, bound);
+          for (const interaction of iterateChatInteractions(message.parts)) {
+            const bound = makeInteractionView(interaction, command);
+            boundByWire.set(interaction, bound);
             allInteractions.push(bound);
-            if (question.state === "open") {
+            if (interaction.state === "open" && interaction.blocking !== false) {
               waiting = true;
             }
           }
@@ -411,20 +399,20 @@ export function createHttpChatClient(
   async function decodeInteractions(nextView: ChatView) {
     for (const turn of nextView.turns) {
       for (const message of turn.messages) {
-        for (const question of iterateChatPartQuestions(message.parts)) {
-          const tool = config.tools.find((entry) => entry.id === question.program);
+        for (const interaction of iterateChatInteractions(message.parts)) {
+          const tool = config.tools.find((entry) => entry.id === interaction.program);
           const declaration =
-            tool && Object.values(tool.elicits).find((entry) => entry.id === question.effect);
+            tool && Object.values(tool.elicits).find((entry) => entry.id === interaction.effect);
           if (!declaration) {
             // Unregistered or retired contracts keep their raw wire input so the rest of the
             // thread still renders and UI layers can show their own fallback.
             continue;
           }
-          const result = await declaration.context["~standard"].validate(question.input);
+          const result = await declaration.context["~standard"].validate(interaction.input);
           if (result.issues) {
-            throw new Error(`Invalid question input: ${question.id}`);
+            throw new Error(`Invalid interaction input: ${interaction.id}`);
           }
-          (question as { input: unknown }).input = result.value;
+          (interaction as { input: unknown }).input = result.value;
         }
       }
     }
@@ -553,27 +541,33 @@ export function createHttpChatClient(
     return exchange(body);
   }
 
-  async function answer(question: ChatQuestionView, outcome: Outcome<unknown, unknown>) {
+  async function respond(interaction: ChatInteractionPartView, outcome: Outcome<unknown, unknown>) {
     if (
-      question.state !== "open" ||
+      interaction.state !== "open" ||
       !(view?.turns ?? []).some((turn) =>
         turn.messages.some((message) =>
-          [...iterateChatPartQuestions(message.parts)].includes(question),
+          [...iterateChatInteractions(message.parts)].includes(interaction),
         ),
       ) ||
       !interactions.some(
         (entry) =>
-          entry.id === question.id && entry.execution === question.execution && entry.canRespond,
+          entry.id === interaction.id &&
+          entry.execution === interaction.execution &&
+          entry.canRespond,
       )
     ) {
       return;
     }
-    const target = { root: question.root, execution: question.execution, grant: question.grant };
+    const target = {
+      root: interaction.root,
+      execution: interaction.execution,
+      grant: interaction.grant,
+    };
     await issue(
       outcome.ok
         ? { type: "answer", ...target, value: outcome.value }
         : { type: "decline", ...target, error: outcome.error },
-      question.id,
+      interaction.id,
     );
   }
 

@@ -3,11 +3,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EffectDefinition, EffectRejection } from "@sweatpan.ts/core";
 import { isEffectRejection } from "@sweatpan.ts/core/internal";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
-import type {
-  ToolDecisionEffect,
-  ToolDefinition,
-  ToolSampleEffect,
-} from "./contracts/authoring.ts";
+import type { ToolDecisionEffect, ToolProgram, ToolSampleEffect } from "./contracts/authoring.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { toolSample } from "./sampling.ts";
 import { toolDecision } from "./decision.ts";
@@ -15,7 +11,7 @@ import { toolDecision } from "./decision.ts";
 const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
 
 type IsBuiltInOrChildEffect<E> =
-  E extends ToolDefinition<any, any, any, any>
+  E extends ToolProgram<any, any, any, any>
     ? true
     : [E] extends [ToolSampleEffect]
       ? [ToolSampleEffect] extends [E]
@@ -81,7 +77,7 @@ export function implementTool<
   L extends Record<string, EffectDefinition>,
   R,
 >(
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   handlers: SyncToolCapabilityHandlers<D>,
 ): <Y>(context: { readonly effects: EffectCapabilities<Y> }) => Operation<void, Y>;
 export function implementTool<
@@ -92,7 +88,7 @@ export function implementTool<
   Context extends { readonly effects: EffectCapabilities<Y> },
   Y,
 >(
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   handlers: ToolCapabilityHandlers<D, Context, Y>,
 ): (context: Context) => Operation<void, Y>;
 export function implementTool<
@@ -103,7 +99,7 @@ export function implementTool<
   Context extends { readonly effects: EffectCapabilities<Y> },
   Y,
 >(
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   handlers: ToolCapabilityHandlers<D, Context, Y>,
 ): (context: Context) => Operation<void, Y> {
   const entries = Object.entries(tool.capabilities).filter(
