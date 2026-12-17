@@ -1,8 +1,7 @@
 # Tool authoring
 
 Import `createTool` (ordinary native execution) and `createDurableTool` (portable
-journal execution) from `@sweatpants/agent-sdk`. The temporary `/primitive`
-authoring export has been removed.
+journal execution) from `@sweatpants/agent-sdk`.
 
 ```ts
 const tool = createDurableTool("double", { version: "1" })
@@ -58,15 +57,5 @@ it belongs in the installed handlers.
 tools and retained crank programs. Discovery exposes `journalTools` separately;
 it never inserts them into an ordinary worker or crank manifest registry.
 
-## Retained transports
-
-The previous builder is explicitly available from `@sweatpants/agent-sdk/legacy`.
-Existing crank transports and deferred workflow/codemode consumers still use it.
-The new root builder does not yet implement its `.uses()`, `.decisions()`, document
-bindings, richer sampling or artifact-identity options. This is an explicit
-transition boundary, not a claim that the old execution engine has been retired.
-
-yo-chat's six retained tools now adapt their capabilities to the same portable
-bodies used locally. Card and game retain their effect/retry/transport policies;
-their implementation digests were updated for the new bodies. The ordinary
-tic-tac-toe adapter now forwards the shared body's diagnostic progress messages.
+Use `@sweatpants/agent-sdk/legacy` for crank transports, `.uses()`, `.decisions()`,
+document bindings and legacy sampling or artifact-identity options.

@@ -1,10 +1,7 @@
 # Scoped behavior composition
 
-Contexts, scopes and middleware are the primary composition mechanisms for
-framework behavior. A stack chooses the behavior it installs. The primitives make
-that composition predictable; they do not prescribe one mandatory policy stack.
-
-## Signatures and handle decoration
+See [composition](../runtime/COMPOSITION.md) for direct decoration, scoped
+dispatch and handle lifetimes.
 
 `Api<Methods, Y>` describes actual operation-bearing methods. `createApi(name,
 implementation)` can infer them directly; existing explicit value-signature calls
@@ -12,26 +9,8 @@ remain shorthand for `Operations<Signature, Y>`. Lifting is explicit in that
 shorthand, so a Guest method returning `Operation<Turn<...>, Y>` is never lifted
 again. Plain synchronous driver implementations are not supported.
 
-`Around<Args, Returned>` is the shared `(args, next) => Returned` function shape.
-`OperationMiddleware<Methods>` derives it from actual methods; the existing
-`Middleware<Signature, Y>` shorthand derives it from `Operations<Signature, Y>`.
-Both scoped `api.around(layers)` and direct `composeOperation(method, layers)` use
-this shape. The first direct layer is outermost. Composition invokes no method,
-captures no scope and creates no cleanup owner. Bind methods that rely on `this`
-before passing them to direct composition.
-
-Direct wrappers belong to the specific callable they wrap. An acquisition layer
-can decorate its returned Guest without advancing the authored body. Its wrappers
-can read contexts when their operations execute. Resource ownership stays with
-the acquiring scope; changing the exposed close method does not transfer the
-scope's responsibility to release physical resources.
-
 Use portable `Operation<Result, Y>` contracts when middleware must yield host
-operations beyond those inferred from a concrete generator implementation. Direct
-inference preserves that implementation's return type, including narrower native
-or generator types. Automatic argument/result extraction does not preserve
-per-call generic relationships or overloads inside middleware; concrete Guest
-capabilities do not have that limitation. Public method types remain intact.
+operations beyond those inferred from a concrete generator implementation.
 
 ## Calls and ownership
 
@@ -52,29 +31,11 @@ parent lookup. A nested dependency call through a facade gets that API's own
 middleware. Registered cleanup can resolve contexts and call facades in its owning
 scope while shutdown waits for it to complete.
 
-## Intentional variation
+## Policy order
 
-Changing assembly changes behavior. For example:
-
-- Authorization outside a cache can deny a cache hit.
-- A cache outside authorization can serve a hit without consulting authorization.
-- Replacing a driver changes transport while retaining the API's middleware.
-- Replacing a context capability with a wrapped raw implementation bypasses that
-  API's middleware for callers using the replacement. An existing facade still
-  takes its own intercepted path.
-
-These are useful choices, not defects. The public API currently adds inherited
-middleware; it has no remove-layer operation. Select another assembly, shadow a
-context capability, or make a layer's policy depend on scoped configuration when
-those mechanisms express the intended variation. Do not assume a child driver
-replacement removes inherited layers.
-
-A host can require particular configuration or installation before admitting work.
-That is a host assembly contract, not a universal middleware requirement. These
-primitives do not statically certify middleware presence or enforce a security
-sandbox against code that holds raw implementations. Fresh executions must
-establish their own bindings. Persistent recovery and durable acceptance remain
-separate protocols; interception alone does not implement them.
+Put authorization outside a cache if it must run on hits. Child scopes cannot
+remove inherited layers. Replacing a driver keeps interception, but handing
+out the raw implementation bypasses it. Reinstall bindings on fresh executions.
 
 ## Native error recovery
 
@@ -82,17 +43,4 @@ separate protocols; interception alone does not implement them.
 scope boundaries without creating a scope. Plain generator try/catch is insufficient
 for failures of yielded Effect operations. Native interruption bypasses recovery;
 combined native failures may also propagate unchanged. Scope ownership and cleanup
-remain the responsibility of `scoped` and `ensure`. The error-boundary acceptance
-journeys exercise scoped API failures, cleanup-before-recovery and interruption on
-both runtimes.
-
-## Signature-preserving direct decorators
-
-`decorateFunction(method, decorators)` is additive to existing scoped middleware
-and `composeOperation`. It uses `Decorator<F> = (next: F) => F`, preserving generic
-and overloaded signatures. Factories run once when constructing the wrapper,
-innermost first; the first listed wrapper executes outermost. Bind methods that
-need a receiver. No scope lookup, lifetime guard or resource owner is added.
-
-See [Composition guidance](../runtime/COMPOSITION.md) and the
-[SQLite acquisition experiment](../acceptance/examples/scoped-sqlite.ts).
+remain the responsibility of `scoped` and `ensure`.

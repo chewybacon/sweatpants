@@ -1,6 +1,6 @@
 # TypeScript → Lua workflow compiler conformance
 
-The [Lua compiler](../../../packages/flowmode-compiler-lua/README.md) lowers
+The [Lua compiler](../../../packages/flowmode-compiler-lua/src/index.ts) lowers
 the shared workflow representation to Lua. These tests link a caller and
 restore Piccolo checkpoints during approval and cleanup.
 

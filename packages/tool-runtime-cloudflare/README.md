@@ -20,9 +20,6 @@ const mixed = cloudflare({ executors: env.TOOL_EXECUTORS, sessions: env.TOOL_SES
 Register `ToolExecutors` with a `new_sqlite_classes` Wrangler migration and bind
 its namespace. Each activation selects a fresh DO and receives its own RPC target.
 The same executor protocol handles attach, step and shutdown in both placements.
-The DO stores no journal and does not keep a parked generator: park closes the
-attachment, and the next request replays from the host journal. Ordinary tool
-sessions keep their separate live-session semantics.
 
 Choose either `executors` or `worker` for durable placement. DO placement does not
 require a Worker Loader or runtime bundling. It runs statically deployed trusted
@@ -116,17 +113,3 @@ waiting, and explicit disposal or the alarm closes the scope. This is live sessi
 placement, not journal replay: eviction, restart or expiry returns
 `tool_session_lost`. A stored invocation identity prevents re-executing ordinary
 side effects after compute loss. Use durable tools when recovery is required.
-
-Cloudflare journal storage and moving all of yo-chat into workerd are separate work.
-
-Validation:
-
-- Real Miniflare/workerd tests cover native request-scoped RPC, replay without
-  repeating settled effects, cancellation, malformed commands and cleanup.
-- yo-chat's pick-card acceptance scenario destroys the entire workerd process
-  while parked, reconnects, answers the recovered picker and completes the same
-  turn before admitting another message, through both in-process and HTTP ingress.
-- Node-hosted tests use an explicit bridge for Miniflare's missing symbol-method
-  forwarding. Native request tests exercise `Symbol.dispose` directly in workerd.
-
-These are local runtime checks, not a live Cloudflare deployment certification.

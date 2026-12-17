@@ -14,14 +14,7 @@ SWEATPANTS_STORAGE_SPINE_PATH="$PWD/.tmp/storage-spine/spine.sqlite" \
 
 Open <http://localhost:8120>.
 
-Without `SWEATPANTS_STORAGE_SPINE_PATH`, the inspector reads yo-chat's default
-production database at `apps/yo-chat/.data/yo-chat.sqlite`. Set the variable to
-inspect any other SQLite file:
-
-```bash
-SWEATPANTS_STORAGE_SPINE_PATH=/path/to/database.sqlite \
-  pnpm -C apps/storage-inspector dev
-```
-
-The API is intentionally read-only. It does not run migrations and does not expose
-checkpoint cleanup or other maintenance operations.
+Set `SWEATPANTS_STORAGE_SPINE_PATH` to a compatible SQLite spine database.
+The fallback resolves `apps/yo-chat/.data/yo-chat.sqlite` from the working
+directory. Legacy yo-chat writes a different journal ending in `.primitive-v2`.
+The inspector opens storage read-only and runs no migrations.

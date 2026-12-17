@@ -53,33 +53,15 @@ changes, then run the normal acceptance and landing gates. Do not silently updat
 a recorded fixture merely to satisfy its hashes. A supported upstream frontend
 export would let us remove the export patch without changing our public contract.
 
-The extraction commands now use this package's installed adapter, with no path to
-an external source checkout:
-
-```sh
-node --conditions=development --import tsx experiments/workflow-kernel/scriptc-scheme/extract.mjs
-node --conditions=development --import tsx experiments/workflow-kernel/scriptc-scheme/extract-workflow.mjs
-```
-
-Run them from the repository root on Node 24.22+. Normal package imports do not launch tsgo. Explicit compiler calls do, including
-the authorized compiler acceptance exception described below.
+Follow the [extraction and live runner instructions](../../../experiments/workflow-kernel/scriptc-scheme/README.md).
+Explicit compiler calls launch tsgo. Importing the package does not.
 
 ## Live source-graph compilation
 
-The private adapter now also provides `lowerScriptcSources`: a supplied, already
-admitted source graph is written to an owned temporary directory, lowered with
-ScriptC, and returned with relative source IDs. It rejects absolute/traversing
-source IDs, rewrites only location fields (never authored string values), and
-removes scratch files on success or failure. `lowerScriptcModule` closes tsgo.
-This synchronous build-time operation is not interruptible through Runtime while
-it is running; no interactive compilation scheduling policy has been introduced.
-
-`experiments/workflow-kernel/scriptc-scheme/live.mjs` is the first live implementation
-of `TypeScriptWorkflowFrontend`. It shares macro admission and projection with the
-recorded acceptance adapter but reads no recorded IR/provenance. Its manual runner
-compiles original and edited sources, emits Scheme and exercises restore/cleanup
-on both host runtimes. It still supports only the experiment's bounded source and
-helper shape; this is not a promoted general TypeScript frontend.
+`lowerScriptcSources` writes admitted sources to a temporary directory, rejects
+absolute paths and traversal, and normalizes only location fields. Compilation
+is synchronous and cannot be interrupted through Runtime. The adapter closes
+tsgo and removes scratch files on success or failure.
 
 ## Public tool build and artifact cache
 

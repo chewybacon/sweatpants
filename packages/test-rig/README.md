@@ -8,52 +8,10 @@ Read [the scenario API](src/scenario.ts) and [a message ordering example](../pla
 Run the same scenario against in-process and HTTP bindings where possible.
 Explain boundary-specific exceptions.
 
-## Mental model
-
-A scenario controls both external actors around the framework under test:
-
-```text
-scenario user  -> real chat client/session -> real handler/runtime -> simulated model API
-scenario user  <- elicitations/transcript  <- real handler/runtime <- scenario model responses
-```
-
-The script performs a cause and then consumes its consequence:
-
-```ts
-const turn = yield * conversation.send("hello");
-const request = yield * s.model.request();
-yield * request.respond.text("hi");
-const transcript = yield * turn.settled();
-```
-
-This is race-free because scenario mode buffers model requests and elicitations until the script consumes them.
-
-## Vocabulary
-
-- `s.conversation(options)` creates or reuses a durable conversation.
-- `yield* conversation.send(message)` returns a first-class turn.
-- `yield* s.model.request(expectation?)` consumes the next provider request.
-- `yield* request.respond.*` controls the provider response.
-- `yield* turn.elicit(key)` consumes a named elicitation.
-- `yield* turn.textDelta(expectation)` observes streamed text.
-- `yield* turn.settled()` requires successful completion.
-- `yield* turn.failure(expectation?)` requires failure and optionally validates it.
-- `yield* turn.cancel()` waits for server-side cancellation.
-- `yield* conversation.supersede(message)` replaces an active turn.
-- `yield* conversation.reopen()` creates a fresh client session with the same durable ID.
-- `s.streams` exposes causal response-stream open/event/checkpoint/reconnect operations.
-
-## Two authoring levels
-
-### Scenario API (default)
-
-`withTestScenario` is the normal acceptance-test surface. It always enables buffered provider arrivals and runs the generator script in an Effection scope.
-
-### Promise barriers (advanced escape hatch)
-
-`withTestRig`, `rig.model.expectRequest`, and raw chat/transport handles remain available for unusual interactions. Low-level `withTestRig` retains fail-fast unmatched-request poisoning by default. Set `unmatchedRequests: "buffer"` only when intentionally mixing the low-level API with causal consumption.
-
-Framework acceptance use of the escape hatch requires a `scenario-escape-hatch:` rationale.
+Use `withTestScenario` for buffered provider requests. With `withTestRig`,
+unmatched requests poison the rig unless you set `unmatchedRequests: "buffer"`.
+Explain each use of `withTestRig` in framework acceptance with a
+`scenario-escape-hatch:` rationale.
 
 ## Invariants
 

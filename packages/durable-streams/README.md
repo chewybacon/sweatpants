@@ -1,26 +1,8 @@
 # @sweatpants/durable-streams
 
-Internal durable stream protocol primitives extracted from `@sweatpants/agent-host`.
-
-This package contains protocol and storage core pieces used by the framework durable handler:
-
-- protocol header parsing/formatting
-- read transport and mutation transport helpers
-- SSE formatter
-- core durable-stream types
-- generic in-memory buffer and registry stores
-
-## API Surface
-
-Primary exports come from `@sweatpants/durable-streams`:
-
-- `parseSessionIdFromPath`, `parseOffsetParam`, `parseLiveMode`, `parseTimeoutMs`
-- `createHeadMetadataResponse`, `createProtocolReadResponse`
-- `createProtocolMutationResponse`
-- `createSSEEventStream`
-- `createInMemoryBufferStore`, `createInMemoryRegistryStore`
-- `createPullStream`, `writeFromStreamToBuffer`
-- `RetentionPolicy`, `DEFAULT_RETENTION_POLICY`
+For retention and session setup, see [yo-workflow](../../apps/yo-workflow/src/server/application.ts).
+[`setupDurableStreams`](../durable-chat-runtime/src/response-streams/setup.ts)
+requires a host or turn owner, supplied explicitly or through the current scope.
 
 `TokenBuffer.read(afterLSN, limit?)` returns at most `limit` tokens when supplied;
 `lsn` remains the stream's tail, not the end of that batch. Advance a reader by
@@ -32,45 +14,3 @@ The Redis adapter stores token LSNs as Redis stream IDs so bounded reads seek
 directly to the reconnect offset. Its `lsn-v1` response-buffer format rejects
 older buffers with an explicit key-reset diagnostic. This concerns transient
 response delivery, not the execution journal.
-
-Subpath exports are available for focused imports:
-
-- `@sweatpants/durable-streams/types`
-- `@sweatpants/durable-streams/in-memory-store`
-- `@sweatpants/durable-streams/protocol-headers`
-- `@sweatpants/durable-streams/read-transport`
-- `@sweatpants/durable-streams/mutation-transport`
-- `@sweatpants/durable-streams/sse-formatter`
-
-## Retention Configuration
-
-Retention is configured by framework setup/session-registry wiring using `RetentionPolicy`:
-
-- `auto_delete_on_close` (default): delete successful completed streams when refCount reaches zero
-- `retain_forever`: keep stream metadata and buffer after completion
-- `retain_until_ttl`: keep state until TTL expires, then delete
-
-Example:
-
-```ts
-yield *
-  setupDurableStreams({
-    bufferStore,
-    registryStore,
-    retentionPolicy: { mode: "retain_until_ttl", ttlMs: 60_000 },
-  });
-```
-
-## Integration Pattern (Framework Consumer)
-
-```ts
-import {
-  createProtocolReadResponse,
-  createProtocolMutationResponse,
-  parseOffsetParam,
-  parseLiveMode,
-  parseTimeoutMs,
-} from "@sweatpants/durable-streams";
-```
-
-The framework durable handler owns chat/provider orchestration and passes protocol-level context/stores to these helpers.

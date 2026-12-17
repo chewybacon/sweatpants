@@ -83,9 +83,12 @@ HTTP/jsdom acceptance checks, not browser-presentation or live-provider certific
 
 ## Host crash boundary
 
-[`__tests__/host-crash/`](./__tests__/host-crash/README.md) is the explicit home
-for application-process crash tests and their child-host fixtures. They
-kill a real host with `SIGKILL` and recover over retained SQLite storage.
-Graceful host replacement and tool-worker loss have separate ownership.
-The implemented crash test runs through `pnpm --filter @sweatpants/acceptance test` with every other
-case. It observes actual effect executions across both process generations.
+[Host crash tests](__tests__/host-crash/durable-recovery.acceptance.test.tsx)
+kill a child with `SIGKILL`, reopen SQLite and count effect executions across both
+processes. Always reap the child. Graceful replacement and worker loss have
+separate suites.
+
+[Journal fixtures](fixtures/journal-primitives/) use child processes for loss
+before acceptance or after recovery permission. Local stops after acceptance
+test reopening only. Before copying a crashed SQLite database, reopen and close
+it to flush committed WAL entries. Give each policy case its own copy.

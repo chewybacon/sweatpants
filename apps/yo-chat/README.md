@@ -55,4 +55,15 @@ pnpm --filter @sweatpants/acceptance test yo-chat
 pnpm --filter yo-chat test:acceptance
 ```
 
-See [browser tests](e2e/README.md) for optional smoke and live-provider checks.
+For Playwright smoke tests run `pnpm --filter yo-chat test:e2e`. Use
+`pnpm --filter yo-chat test:e2e:manual:ui` for interactive debugging.
+
+Optional live-provider tests use the selected credential.
+
+```bash
+pnpm --filter @sweatpants/model-provider-pi-ai dev:auth:login --provider openai-codex
+pnpm --filter yo-chat test:e2e:provider
+
+# One-off provider/model override without changing the saved selection
+pnpm --filter yo-chat test:e2e:provider -- --provider opencode --model gpt-5.5
+```

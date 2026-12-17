@@ -66,10 +66,5 @@ and [hosting](../hosting/README.md) for attempt grants and participant answers.
 
 ## Activation intent
 
-`store.activations` exposes root-tree `read`, `request`, and compare-token
-`acknowledge` commands. Journal writes publish a fresh coalesced token with the
-staged records; failed transactions publish neither. Child changes target the same
-root intent. Recovery-only refresh of an existing pending revision/checkpoint
-preserves the token. Reads and acknowledgement do not create new intent.
-Intent remains process-local and independent of any live Host or output reader.
-See [deployment reconciliation](../deployment/README.md) for ownership and scheduling.
+The in-memory store publishes [root intent](../deployment/README.md#storage-and-ingress)
+with the staged journal records. Both disappear on process loss.

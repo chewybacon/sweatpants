@@ -1,8 +1,3 @@
 # Contributing
 
-## TypeScript Guidelines
-
-- Packages must include `development` exports pointing to `src/`
-- Tsc-buildable workspaces must set `"composite": true`
-- Bundler-based apps must keep `"noEmit": true`
-- New workspace dependencies must add matching `tsconfig.json` references
+Follow the [TypeScript workspace policy](policies/typescript-monorepo.md) and [verification instructions](AGENTS.md#how-we-iterate).

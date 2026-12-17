@@ -1,106 +1,17 @@
 # @sweatpan.tsx/chat
 
-React bindings for durable chat tools. The whole runtime surface is three values:
+React 19 bindings for durable tools. Follow the [card tool](../../../apps/yo-chat-v2/src/tools/pick-card.ts)
+through its [UI declaration](../../../apps/yo-chat-v2/src/cards/card-ui.tsx)
+and [chat page](../../../apps/yo-chat-v2/src/chat/ChatDemoPage.tsx).
+The [workflow playground](../../../apps/yo-workflow-v2/src/Playground.tsx) uses
+`usePlayground` with the same tool UI contract.
 
-- `useChat(config, environment?)` — own one HTTP chat session.
-- `defineToolUI(tool, config)` — declare a tool's browser UI once, at module level.
-- `<ToolView part tools />` — render one tool part with its nested interactions and result.
+## Declare a tool UI
 
-No providers, outlets or runners. React 19 is the supported peer.
-
-## 1. `tool.ts` — single-file tool definition
-
-Define each tool once with `defineTool(...)`. Add `sweatpants()` from `@sweatpan.ts/vite`
-to `vite.config.ts` so browser builds strip `.capabilities(...)`, `.samples()`, `.execute(...)`,
-and server-only imports automatically while SSR and server builds keep the full body.
-
-```ts
-// share/tool.ts
-import { z } from "zod";
-import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
-
-export const confirm = defineEffect({
-  key: "app/share/confirm/1",
-  context: z.object({ topic: z.string() }),
-  response: z.object({ approved: z.literal(true) }),
-});
-
-// ctx.elicit returns an Outcome so the body can branch on a decline (use unwrap to throw on rejection).
-export const shareTopic = defineTool("app/share/1")
-  .named("share_topic")
-  .description("Ask the user before sharing a topic.")
-  .parameters(z.object({ topic: z.string() }))
-  .elicits({ confirm })
-  .execute(function* (input, ctx) {
-    const reply = yield* ctx.elicit.confirm({ topic: input.topic });
-    return reply.ok ? { shared: true, reason: null } : { shared: false, reason: "declined" };
-  });
-```
-
-Without Vite, you can declare a contract-only module with `defineToolContract` from
-`@sweatpan.ts/tools/contract` and pass it to `defineToolUI`.
-
-## 2. `ui.tsx` — tool UI
-
-`defineToolUI(tool, config)` is a pure declaration with no runtime, client or reply
-authority. Import the tool directly; `@sweatpan.ts/vite` turns it into a browser-safe
-contract in client bundles.
-
-```tsx
-// share/ui.tsx
-import { defineToolUI } from "@sweatpan.tsx/chat";
-import { shareTopic } from "./tool.ts";
-
-function ConfirmShare({
-  topic,
-  onRespond,
-  onDecline,
-  isDisabled,
-}: {
-  readonly topic: string;
-  readonly onRespond: (value: { approved: true }) => void;
-  readonly onDecline?: (reason?: unknown) => void;
-  readonly isDisabled?: boolean;
-}) {
-  return (
-    <>
-      <Button
-        label={`Share ${topic}`}
-        isDisabled={isDisabled}
-        onClick={() => onRespond({ approved: true })}
-      />
-      <Button
-        label="Not now"
-        isDisabled={isDisabled}
-        onClick={() => onDecline?.({ reason: "not now" })}
-      />
-    </>
-  );
-}
-
-export const shareUI = defineToolUI(shareTopic, {
-  copy: { label: "Share", working: "Asking…", completed: "Done" },
-  interactions: {
-    // Single-step: a component receiving the effect context plus onRespond / onDecline / isDisabled.
-    confirm: ConfirmShare,
-    // …or multi-step: a generator that renders as many steps as it needs.
-    // *confirm(input, ctx) {
-    //   yield* ctx.ensure(() => analytics.close());
-    //   const choice = yield* ctx.render(YesNo, { question: `Share ${input.topic}?` });
-    //   return choice === "yes" ? { approved: true } : ctx.decline({ reason: "not now" });
-    // },
-  },
-  summary: {
-    confirm: (props) => (
-      <Text>
-        {props.input.topic}: {props.phase}
-      </Text>
-    ),
-  },
-  result: ({ value }) => <Text>{value.shared ? "Shared" : "Not shared"}</Text>,
-});
-```
+Call `defineToolUI(tool, config)` at module scope. Use `sweatpants()` from
+`@sweatpan.ts/vite` to strip execution bodies, capabilities, sampling opt-ins
+and server-only imports from browser builds. Without Vite, pass a contract
+from `defineToolContract` in `@sweatpan.ts/tools/contract`.
 
 | Option         | Renders                                                                                        |
 | -------------- | ---------------------------------------------------------------------------------------------- |
@@ -113,127 +24,35 @@ export const shareUI = defineToolUI(shareTopic, {
 Input, reply, summary and result types are inferred from the contract. Unknown option keys,
 unknown elicit aliases and duplicate effect identities throw at definition time.
 
-### Single-step components vs generators
+A component receives the effect input plus `onRespond`, `onDecline` and
+`isDisabled`. For multiple steps, see the [dice interaction](../../../apps/yo-chat-v2/src/dice/dice-ui.tsx).
+Its generator yields `ctx.render` for each step and returns one reply.
 
-- **Components** render directly during render (SSR-safe, no first-frame flash) with
-  `{ ...input, onRespond, onDecline, isDisabled }`. Inline arrow components need annotated props;
-  named components are inferred.
-- **Generators** (`function*`) run in a local hook owned by the mounted interaction.
-  `ctx.render(Component, props)` shows a step (injecting reactive `isDisabled` automatically) and
-  resumes with its `onRespond(value)`; `ctx.ensure(cleanup)` registers local cleanup; return a
-  reply value or `ctx.decline(error)`.
+While `canRespond` is false, components ignore clicks. Generators can advance
+local steps but hold terminal submission. Their `ctx.ensure` cleanup runs when
+the interaction stops waiting with idle delivery or unmounts. Rejected replies,
+unsupported declines and generator errors reach `onError` and the error fallback.
 
-While an interaction is waiting with idle delivery its controls stay mounted, even when
-`canRespond` dips because of unrelated activity: single-step components receive
-`isDisabled: true` and clicks are ignored; generator steps receive reactive `isDisabled: true`,
-can still advance purely local intermediate steps (such as a roll animation), and hold any
-terminal submission until `canRespond` returns. Generators run their `ctx.ensure` cleanups as
-soon as the interaction leaves that state or the view unmounts (including StrictMode remounts).
+See [summary phases](src/contracts.ts) for reply and decline fields. Only
+`replied` and `declined` confirm server acceptance. The `value` in `sending`
+and `unconfirmed` has already passed through response validation and resolution.
 
-A decline on a source without `decline`, a throwing generator, or a rejected reply is reported
-through `<ToolView onError>` (default `console.error`) and the interaction renders the `error`
-fallback.
-
-### Summary phases
-
-`summary` components receive `{ input, phase, … }`. Only `replied` and `declined` reflect what the
-server accepted. For `sending` and `unconfirmed`, the local reply has already passed through
-`effect.response` and `effect.resolve`, so `value` is always the domain value `R`.
-
-| `phase`               | Meaning                                      | Extra fields                           |
-| --------------------- | -------------------------------------------- | -------------------------------------- |
-| `sending`             | Local reply in flight                        | `value`                                |
-| `unconfirmed`         | Local reply delivery uncertain               | `value`, `error?`, `retry?`, `check?`  |
-| `replied`             | Server accepted a reply (schema-transformed) | `value`                                |
-| `declining`           | Local decline in flight                      | `reason`                               |
-| `decline-unconfirmed` | Local decline delivery uncertain             | `reason`, `error?`, `retry?`, `check?` |
-| `declined`            | Server accepted a domain decline             | `reason`                               |
-| `cancelled`           | The interaction was cancelled                | —                                      |
-| `failed`              | The source reports delivery failure          | `error?`                               |
-
-## 4. Run a chat session and render tools
-
-Define `renderTool` as a stable module-level component (never an inline arrow function), because
-`<ToolView>` renders it as a React component (`createElement(renderTool, props)`); an inline
-function would remount nested interactions and reset running generators on every parent render.
-
-```tsx
-// share/ShareChat.tsx
-import { ToolView, useChat, type ToolUIRenderProps } from "@sweatpan.tsx/chat";
-import { shareUI } from "./ui.tsx";
-
-const tools = [shareUI];
-
-function ToolCard({ part, copy, children, result }: ToolUIRenderProps) {
-  return (
-    <Card title={copy?.label === false ? undefined : (copy?.label ?? part.name)}>
-      {part.phase === "starting" && <Text>{copy?.working ?? "Working…"}</Text>}
-      {children}
-      {result}
-    </Card>
-  );
-}
-
-export function ShareChat() {
-  const chat = useChat({ endpoint: "/api/chat", tools });
-  const { phase } = chat;
-  return (
-    <>
-      {chat.messages.map((message) => (
-        <Bubble key={message.id} from={message.role}>
-          {message.parts.map((part, index) =>
-            part.type === "tool" ? (
-              <ToolView key={part.id} part={part} tools={tools} renderTool={ToolCard} />
-            ) : (
-              <Markdown key={index}>{part.text}</Markdown>
-            ),
-          )}
-        </Bubble>
-      ))}
-      {chat.error && <Text role="alert">{chat.error}</Text>}
-      {phase.kind === "sending" && <Text role="status">Sending…</Text>}
-      {phase.kind === "unconfirmed" && (
-        <>
-          <Button label="Retry same command" onClick={() => void phase.retry()} />
-          <Button label="Check status" onClick={() => void phase.check()} />
-        </>
-      )}
-      {phase.kind === "unavailable" && (
-        <Button label="Retry connection" onClick={() => void phase.retry()} />
-      )}
-      {phase.kind === "paused" && <Button label="Continue" onClick={() => void phase.resume()} />}
-      <Composer disabled={phase.kind !== "idle"} onSubmit={chat.send} />
-    </>
-  );
-}
-```
+## Chat sessions
 
 `useChat({ endpoint, tools?, decodeEvent? }, environment?)` derives interaction contracts from
 `tools`, connects on mount and disconnects on unmount. Config and `environment`
 (`{ fetch, storage }`) are captured on first render; remount to change them. StrictMode
-reconnects only read state. It returns:
-
-```ts
-interface ChatSession {
-  phase: ChatPhase; // loading | idle | sending | running | waiting | unavailable | unconfirmed | paused
-  messages: Messages;
-  error?: string;
-  send(prompt: string): Promise<void>;
-  refresh(): Promise<void>;
-  threads: {
-    current?: string;
-    list: readonly { id: string; title: string }[];
-    create(): Promise<void>;
-    select(id: string): Promise<void>;
-  };
-}
-```
+reconnects only read state. See [ChatSession](src/contracts.ts).
 
 A healthy in-flight command is `sending`; `unconfirmed` (with `retry` and `check`) appears only
 when a retained command is not being delivered, after a lost confirmation or a page reload.
 Retained commands are never retried automatically.
 
 ### `<ToolView>`
+
+Define `renderTool` as a stable module-level component (never an inline arrow function), because
+`<ToolView>` renders it as a React component (`createElement(renderTool, props)`); an inline
+function would remount nested interactions and reset running generators on every parent render.
 
 `<ToolView part tools nested? renderTool? fallback? onError? />` renders one `ToolPart` anywhere —
 inside a transcript or a standalone widget — with no provider. It indexes `tools` by durable
@@ -253,15 +72,6 @@ its tool's `copy`. Nested child tools and interactions render recursively in ord
 Any `ToolInteractionView` source works: convert a standalone snapshot into a `ToolPart` and
 render `<ToolView part={part} tools={tools} />`.
 
-## Internal subpath (`@sweatpan.tsx/chat/internal`)
-
-Low-level participant bindings, kept off the documented surface:
-
-- `createChatContext<V, Command, Receipt>()` returns a `{ ChatProvider, useChat }` pair bound to
-  an externally owned `ChatClient` from `@sweatpan.ts/chat-client/view`. This `useChat` is a
-  zero-argument observer, unrelated to the root `useChat` HTTP session hook.
-- `createReactElicitHost(runtime)` and `<ElicitViews host execution? />` render runtime-hosted
-  elicitation handlers (`ctx.render(Component, props)`) into a session-local presentation store.
-
-These are used by acceptance consumers that own their own clients and runtimes. Threaded HTTP
-chat should use the root surface above.
+For acceptance consumers with externally owned clients or runtimes, see
+[the internal bindings](src/internal.ts). The internal context's zero-argument
+`useChat` observes an existing client. The root hook owns its HTTP session.

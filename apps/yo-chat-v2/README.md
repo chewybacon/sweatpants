@@ -49,41 +49,17 @@ run `pnpm theme:build` in this app. Keep the Vite `?url` stylesheet link for SSR
 
 ## Standalone picker: durable RPC
 
-`/examples/tool-rpc` demonstrates start, pick a card, and view the result without a model.
-`src/cards/CardPicker.tsx` uses Astryx buttons, the local `useStandaloneTool` hook and the shared `cardUI`
-tool UI. `@sweatpan.ts/vite` strips server execution bodies,
-capabilities, sampling opt-ins, and server-only imports in client builds while keeping SSR intact.
+Open `/examples/tool-rpc` to [pick a card](src/cards/CardPicker.tsx) without a model.
+The [client](src/standalone/client.ts) retains the execution ID and pending
+answer in tab session storage before sending. Reload checks status without
+resubmitting. Closing the tab loses the local pointer and leaves the server
+execution intact.
 
-This tab retains its execution ID in sessionStorage before starting. A choice retains
-the exact card and resolution grant before sending an answer. Until its outcome is
-confirmed, all choices remain visible but disabled and “Retry same answer” resends that command.
-“Check status” only reads. An uncertain start retries the same execution ID. Reloading
-reads the server's state, restores a pending choice, or shows the completed result;
-it never automatically submits an answer. “Pick another card” creates a new execution
-only after the current one is terminal. Closing the tab discards this local resume
-pointer; it does not cancel or delete the server's execution.
+The [server](src/standalone/server.ts) exposes `/api/cards/<execution>` for
+a caller-generated UUID. POST `{ "input": {} }` to start or resume. GET reads
+without advancing. PUT the waiting grant and outcome with an offered card.
+Include the wait's target for a child.
 
-## Standalone tool backend
-
-`src/tools/pick-card.ts` authors the tool with `defineTool`, `defineEffect` and `ctx.elicit`.
-`src/server/card-handlers.ts` is the composition site: one `createToolHost` with
-`sqliteToolStorage` and `installCardDeck`, the same effect installer the card chat uses.
-`src/standalone/server.ts` binds that host's commands to Start and defines this example's JSON view. The shared tools assembly owns admission, acquisition, recovery,
-participant routing and validated answer ingress. Its scoped command API is also
-available directly, without HTTP. Start routes only validate the HTTP envelope and
-own the native request task.
-
-Use one caller-generated UUID for an invocation at `/api/cards/<execution>`:
-
-- `POST`: submit `{ "input": {} }` to admit and advance to the card question. Reusing the ID resumes the same invocation.
-- `GET`: read the retained view without advancing. An unadmitted ID returns 404.
-- `PUT`: submit `{ "grant": { "requestId": "…", "resolutionId": "…" }, "outcome": { "ok": true, "value": { "rank": "Q", "suit": "hearts", "display": "Q♥" } } }` using a `grant` from the waiting view's `waiting` list and an offered card object. Add that wait's `target` to answer an owned child wait. It returns an acceptance receipt, duplicate flag and completed view.
-
-Identical answer retries recover the receipt. Wrong grants and conflicting answers reject;
-they do not select a new card. Malformed command envelopes return 400 and foreign-origin writes return 403.
-Invocation failures return `{ error, message, target }` with a status chosen from `InvocationError.kind`:
-404 not found, 409 conflicting, unknown or revoked grants, 422 invalid input or answers and 403 targets
-outside the invocation tree. Other journal/runtime failures propagate through Start’s error boundary. A failed or lost
-response does not prove that nothing was committed: reread or retry the identical command.
-Acceptance and advancement are separate durable steps; POST or an identical PUT can finish
-advancement after interruption. GET never does that work automatically.
+Acceptance can commit before advancement or a response. Retry the identical
+POST or PUT to finish interrupted work. Duplicate answers recover the receipt.
+Conflicting answers, invalid grants and foreign-origin writes are rejected.
