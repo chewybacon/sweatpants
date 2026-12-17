@@ -1,4 +1,4 @@
-# Flowmode in the current framework
+# Legacy Flowmode architecture
 
 Flowmode runs compiled workflows in Lua and Scheme kernels. It supplies portable
 kernel checkpoints and explicit execution boundaries. The JavaScript iterator

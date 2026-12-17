@@ -41,54 +41,6 @@ Three tests pin it:
 That last one is the reconnect rule. Reference counts govern readers, not the
 execution.
 
-## The design question: what can a scope observe?
-
-Both styles run the same three-request flow. The only difference is whether
-`turn`/`respond`/`cancel` are port members or handle methods.
-
-**Style H (handle)** mirrors production. `HandleHost` hands out an
-`InvocationHandle`; lifecycle calls go through the port, but the interaction
-does not. Scope middleware observes:
-
-```
-start:booking
-attach:booking
-attach:booking
-release:booking
-```
-
-Every turn, every sample, every elicit response is invisible. Middleware can
-count acquisitions and nothing else.
-
-**Style F (facade)** makes every operation a port member keyed by invocation
-id. The same flow yields:
-
-```
-start:booking
-turn:booking:parked
-respond:booking:booking:req:1
-turn:booking:parked
-respond:booking:booking:req:2
-turn:booking:completed
-release:booking
-```
-
-That is the difference in one artifact. Policy that needs to see a tool asking
-for input — audit, elicit authorization, sampling budgets, cancellation
-propagation, tracing a park/resume across requests — is expressible in F and
-not in H.
-
-## Cost of style F
-
-Not free, and the experiment does not pretend otherwise:
-
-- every operation takes an id, so the caller carries a string instead of an
-  object handle;
-- the host must resolve the id on each call and raise `InvocationNotFound`
-  itself, rather than letting a captured reference stay valid;
-- a handle is a natural place to hang typed per-invocation state; a keyed
-  facade is not.
-
 ## Scope shadowing
 
 The final test installs a second host in a child scope using the same

@@ -8,7 +8,7 @@ Acceptance authors should normally read:
 
 1. [`../platform-acceptance/AUTHORING.md`](../platform-acceptance/AUTHORING.md)
 2. [`src/scenario.ts`](./src/scenario.ts)
-3. A causal example such as [`../platform-acceptance/src/history.acceptance.test.ts`](../platform-acceptance/src/history.acceptance.test.ts)
+3. A causal example such as [`../platform-acceptance/src/__tests__/message-order.acceptance.test.ts`](../platform-acceptance/src/__tests__/message-order.acceptance.test.ts)
 
 Use `withTestScenario`; do not begin with the low-level promise barriers.
 

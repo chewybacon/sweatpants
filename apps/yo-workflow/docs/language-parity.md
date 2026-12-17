@@ -47,31 +47,6 @@ Run `pnpm -C apps/yo-workflow test`, `pnpm -C apps/yo-workflow check`, and `pnpm
 for a broad change. Compiler/kernel changes additionally require their local
 conformance suites. Record failures and not-run gates separately.
 
-## Browser evidence, 2026-10-20
-
-Local Cloudflare/workerd, OpenCode `claude-haiku-5-5`, medium reasoning. Literal
-message: `lets play paper rock scissors`. No authored source was supplied by the
-operator. The model generated the game.
-
-- Scheme baseline thread: `5d9d374d-6375-4220-b36c-0d92e784a649`. Two rounds,
-  win then tie; pending state survived reload; quit produced the correct score.
-- Selector thread: `049b9b94-9485-4ee4-a9e6-981adfed56b4`. Lua selected in the
-  task composer, model validation then execution, rock lost to paper, reload
-  preserved the result and pending next throw, quit completed. The same message
-  was then submitted with Scheme selected in the same thread: paper tied paper,
-  pending state survived reload, and quit completed with the correct one-tie score.
-
-This is targeted real-provider coverage, not a claim that `pnpm land:live` passed.
-
-Validation for this change: app test suite 90/90, final focused suite 24/24,
-Astro/TypeScript check passed, app lint passed with warnings. Full landing stopped
-at stage 2 (repository lint) on seven pre-existing scoped-handoffs lint errors;
-stages 3–22 did not run. Summary:
-`.artifacts/landing/2026-10-20T07-48-30-028Z-deterministic/summary.json`.
-The summary's `PROVIDER_AUTH_FAILED` classification is incorrect: the actual
-errors are missing braces and a conditional-spread comment in the experiment.
-Browser snapshot: `.artifacts/workflow-language-selector/browser-evidence.json`.
-
 ## Execution inspector parity
 
 The Execution page preserves its confirmation demo: a model-authored caller invokes
@@ -113,54 +88,6 @@ fresh and restored executions. Its fixture compiles the real SDK developer tool
 through the public compiler packages; it supplies deterministic caller source,
 not a model-authoring or browser-validation claim.
 
-### Execution browser evidence, 2026-10-20
-
-Local Cloudflare/workerd with the `ExecutionLab` Durable Object and D1, real OpenCode
-`claude-haiku-5-5` (medium). Both used the unchanged message:
-`Review the launch announcement, and if I approve it, send it to Sam.`
-
-- Scheme run `a38aa319-7e8c-4a32-9e4c-c0905f8a6d11`.
-- Lua run `7053f06e-a59d-4467-9b30-43938fea27ba`.
-
-Both completed approval → fresh restore → approve → cleanup → fresh restore →
-release. Each recorded two verified restores, one kernel start, and exactly one
-announcement receipt. Reload retained completed state. Captured API views are in
-`.artifacts/execution-language-parity/{scheme,lua}.json`.
-
-Execution/compiler suites and 90 app tests passed; scoped lint passed with warnings.
-Full landing stopped at repository lint on the same seven pre-existing
-scoped-handoffs errors; stages 3–22 did not run. Summary:
-`.artifacts/landing/2026-10-20T08-16-59-807Z-deterministic/summary.json`.
-The provider-auth classification in that summary is incorrect; this is lint.
-
-## Second-pass review and validation
-
-The authoring policy now takes the selected language explicitly, and request
-construction replaces an existing language header instead of appending another
-value. The selector regression test covers that case. Scoped experiment lint and
-formatting issues were corrected without changing assertions or semantics.
-
-Validation on 2026-10-20:
-
-- App suite: 90/90; execution/compiler suite: passed; scoped suite: 26/26;
-  native shared-checkpoint suite: 2/2; app and scoped types passed.
-- Full gate first exposed a PostgreSQL test-harness output mismatch: setup reset
-  the selected isolated database, but the consumer did not recognize its printed
-  URL and tests fell back to another server. The harness now emits the expected
-  URL and fails closed when no URL is returned. PostgreSQL passed 17/17 both
-  independently and in the corrected full run; conformance assertions unchanged.
-- Corrected `pnpm land:full` passed stages 1–10, including repository lint,
-  package/test/app types, tooling, hygiene, clean build and formatting. Stage 11
-  reached its existing 900-second whole-stage limit with package concurrency 2.
-  Normal platform acceptance passed 109/109; SQLite cases were still passing
-  immediately before termination. Stages 12–24, including live validation, did
-  not run. Durable-streams retained its 19 existing skips; this is not Redis
-  certification. No timeout was increased in this review.
-
-Full summary: `.artifacts/landing/2026-10-20T08-41-08-344Z-full/summary.json`.
-Narrow logs: `.artifacts/workflow-second-pass/`. The earlier real-provider browser
-runs above remain targeted evidence, not a passing full live gate.
-
 ## Automatic compiler integration
 
 The shared frontend and Scheme/Lua targets now live in `packages/flowmode-compiler*`.
@@ -188,56 +115,3 @@ app loaders no longer depend on experiment build output directories.
 The shared backend still uses `createWorkflowProgramDriver`. Playground recovery
 remains durable-tool replay; Execution remains the continuation-checkpoint consumer.
 No scheduler, timer, or additional Lua inspection capabilities are introduced.
-
-## Runtime promotion validation, 2026-10-21
-
-Real-provider T3 collaborative-browser checks used local Cloudflare/workerd,
-OpenCode `claude-haiku-5-5`, medium reasoning, with the promoted package assets.
-
-- Execution Scheme `66ce907f-e19a-4cf1-b9ec-f7378caae41d` and Lua
-  `5e217be9-b52a-41e2-8bef-6b98dc19428b` used the unchanged natural-language
-  announcement prompt. Each passed approval → restore → approve → cleanup →
-  restore → release, retained completion after reload, and recorded one kernel
-  start, two verified restores and exactly one announcement receipt. Outboxes
-  stayed empty while cleanup was pending. Lua reports cleanup inspection as
-  unavailable and exposes raw VM state.
-- Playground used the built-in Bulls and Cows natural-language example in both
-  languages. Scheme thread `02c352c6-cd73-4c66-a9ae-eeb6f0ed1798` and Lua thread
-  `92daa8e1-a4e7-4edd-bff7-d01cc1adb50a` preserved pending questions on reload,
-  advanced 1023 → 1204 after one bull and two cows, and settled cancellation back
-  to Ready across another reload. Scheme's first authored program tried to read
-  `schema` from a string input; the recorded `E_EXPECTED_OBJECT` diagnostic let
-  the model repair it. The repaired program passed the flow. Lua required four
-  normal computation approvals, two before each guess; fuel policy was unchanged.
-
-Evidence: `.artifacts/runtime-promotion/{scheme,lua}-execution.json`,
-`{scheme,lua}-playground.json`, and `summary.md`. Both Wasm builds and package
-checks passed; rebuilt Scheme Playground assets matched the tested bytes and
-Lua rebuild verification passed. App tests passed 99/99 with one worker,
-including workerd recovery; app types, runtime/compiler conformance and Vite
-checks passed. Earlier concurrent heavy runs hit unchanged Scheme test deadlines;
-isolated runs passed without weakening assertions or extending timeouts.
-
-Fresh PR validation repeated real-provider computer-use checks after committing:
-
-- Execution Scheme `614e1cf4-27e3-4c1a-8d25-d9910335ab88` and Lua
-  `7b5983b7-49bc-476f-8e16-ec2bf6798d00` each completed the approval, two verified
-  restores, cleanup and release flow with one receipt; completion survived reload.
-- Playground Scheme `f62b4255-2d36-4987-9d28-b23819a6a3fa` and Lua
-  `599df8ea-fba2-494e-b14a-de636336d5c3` advanced 1023 → 1204 after feedback,
-  preserved both pending guesses across reload, and returned to Ready after
-  cancellation and another reload. A browser transport disconnect during Lua's
-  wait recovered on reconnect; the expected next guess was present.
-
-Fresh evidence: `.artifacts/runtime-promotion/pr-{scheme,lua}-execution.json`
-and `pr-{scheme,lua}-playground.json`; the Execution flows were also recorded.
-
-All 23 `pnpm land` stages passed in 38m35s, including 99/99 yo-workflow tests.
-Summary: `.artifacts/landing/2026-10-21T20-24-51-251Z-deterministic/summary.json`.
-The run used disposable PostgreSQL and Redis instances. Earlier attempts stopped
-at the occupied default PostgreSQL port and then at Redis coverage (19 skipped
-versus a baseline of 17 while Redis was unavailable). Providing isolated services
-resolved both issues without changing expectations, skip baselines or timeouts;
-all 20 Redis tests ran and passed. The existing PostgreSQL service was untouched.
-Owned app and test services were stopped after validation. Broad `land:live` was
-not run; the live evidence above is targeted real-provider computer use.

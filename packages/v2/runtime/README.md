@@ -31,13 +31,6 @@ from JavaScript finally during native interruption is not a portable guarantee.
 Native shutdown handles physical resources; durable workflow cancellation and
 its logical cleanup require a separate execution protocol.
 
-The hosted lifecycle acceptance journeys exercise pending acquisition cancellation,
-release registration before use, and failure reporting while another finalizer
-awaits a peer's close reply. Composition journeys cover scoped driver lookup,
-middleware ordering, short-circuiting and typed argument/result rewriting under
-both adapters. Acquisition-to-use context visibility and null/undefined context
-semantics remain unresolved portability boundaries.
-
 The Effect runtime supplies composition and Scope requirements internally. Other
 native service requirements must be provided by the stack's operations before
 entering this runtime; the HKT retains those requirements and does not erase them.
@@ -235,11 +228,6 @@ journal nor a persistent response store, and has no cross-process writer fencing
 Cursor offsets are local to this buffer instance. A live Signal remains appropriate
 when only currently subscribed readers should receive events.
 
-Acceptance covers detached readers, production with no subscribers, independent
-cursors, reconnect after completion/failure, and physical reader cancellation on
-both runtimes. Notifications use coalesced live signals; retained state determines
-what a reader observes.
-
 A buffered reader can compact adjacent compatible values at pull time:
 
 ```ts
@@ -319,11 +307,3 @@ host boundary. Bind dependencies explicitly or install required capabilities ins
 the producer. Factory selection happens at acquisition; no scoped dispatch API or
 middleware registry is introduced. Admission, validation, conflicting-send policy,
 batching and continuation remain application responsibilities.
-
-Yo-chat acquires a session inside HTTP response consumption, with a factory creating
-its AG-UI attempt and forwarding the request signal. Unread responses start no work;
-request disposal closes the owner scope and joins its attempt. There is no background
-service, cross-request session registry or durable stream cursor. Acceptance exercises
-acquisition vs send scope ownership, production without readers, independent readers
-and result waiters, typed results, offset replay, concurrent shutdown barriers and
-execution/cleanup errors on both runtimes, plus the real HTTP chat journeys.

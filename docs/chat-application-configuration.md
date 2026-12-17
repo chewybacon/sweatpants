@@ -1,4 +1,4 @@
-# Current chat application configuration
+# Legacy yo-chat configuration
 
 The active yo-chat entry uses `createPrimitiveChatApp` from
 `@sweatpants/agent-host/primitive`, wrapped by `createLocalYoChatApplication`.

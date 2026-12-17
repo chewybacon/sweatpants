@@ -70,14 +70,6 @@ can assess a count of the resulting request. A future compactor can supply an ex
 summary plus retained history while preserving the original journal. No mutable
 conversation store, automatic routing policy or additional runtime primitive is added.
 
-Acceptance extends the existing streaming chat-to-parked-tool journey on both native
-runtimes. Model A is recorded in the first accepted sampling result. After SQLite reopen and a
-validated tool answer, model B receives the completed history with foreign reasoning
-omitted. A is made unavailable before recovery: accepted inference still replays
-without dispatch. Terminal recovery repeats neither model. Separate public provider
-journeys check compatibility policy, same-model signatures and pre-dispatch rejection.
-These use scripted SDK/providers and in-process serialized Guests, not live models.
-
 ## Explicit compaction
 
 `prepareChatCompaction(history, through)` selects a detached prefix `[0, through)`.
@@ -114,17 +106,6 @@ This is O(prefix size) storage/comparison and may duplicate journal data. It red
 model input, not journal size or replay cost. Summary quality and actual token savings
 are policy concerns: count the resulting inference request before dispatch. An
 execution checkpoint remains a separate mechanism.
-
-Acceptance records a normalized summary, parks the conversation, disables summary
-generation and reopens SQLite. Recovery reuses the accepted summary; the next request
-contains preserved instructions, that summary and the retained suffix. The original
-accepted compaction input/result remain unchanged. Blank summaries and delivery
-failures never become accepted history. Additional journeys cover unsafe cuts,
-changed prefixes, appended suffixes and repeated compaction through the public API.
-
-API acceptance exercises scoped window policy/context lookup, nested middleware,
-replacement drivers, invalid window rejection and default restoration on both runtimes.
-The SDK-boundary context journey also prepares through this API before dispatch.
 
 ## Guest chat loop
 
@@ -179,62 +160,6 @@ and Guest consumption order must remain reproducible across journal replay. This
 helper adds no persistence, automatic compaction, parallel tools or session supervisor.
 Without sampling middleware there is no built-in round budget.
 
-The streaming chat application now consumes this loop with Host-side preparation
-and providers. Additional acceptance journeys exercise multiple calls and rounds,
-authored failures, malformed batches, budgets, occupied delivery failures and SQLite
-reopen without redispatching accepted work, on both native runtimes. These are
-in-process recovery journeys, not process-loss or live-provider tests.
-
-## Assembling authored tools into the catalog
-
-The `chat-provider` acceptance journey now derives model discovery from an authored
-`defineTool` through `projectToolContract`. Its small Zod adapter remains local to
-the application experiment. No additional scoped API or registry is required:
-
-```ts
-const wireInput = z.object({ question: z.string().min(1) });
-const confirm = defineTool("confirm")
-  .parameters(wireInput.transform(({ question }) => question.trim()).pipe(z.string().min(1)))
-  .elicits({ approval })
-  .execute(function* (question, ctx) {
-    const answer = yield* ctx.elicit.approval(question);
-    if (!answer.ok) {
-      throw new Error("Approval failed");
-    }
-    return answer.value;
-  });
-const contract = projectToolContract(confirm);
-const definition = {
-  name: contract.id,
-  description: "Ask for approval",
-  parameters: z.toJSONSchema(contract.context, { io: "input", target: "draft-7" }),
-};
-```
-
-Build the definition before provider dispatch. The model sees an object containing
-`question`; the tool body receives a normalized string. Project the schema's **input**,
-not its output. The example rejects unsupported JSON representations such as `Date`
-instead of substituting an unconstrained schema. Standard Schema validation alone
-supplies no JSON Schema conversion. Even a successful input projection cannot express
-all post-transform checks or arbitrary refinements: Host validation remains authoritative.
-Provider-specific schema dialect restrictions still belong to the provider adapter.
-
-The catalog entry decodes `call.input` with the same `wireInput` declaration, invokes
-`root.capabilities.confirm(decodedInput)`, and explicitly formats the inferred boolean
-result as model content. Wire decoding does not run the authored transformation. The
-Host grants and routes the original `confirm` object, then validates and persists the
-normalized child input before acquisition. The projected contract is discovery data;
-do not register it as a second declaration with the same identity. Description and
-result formatting remain application choices.
-
-The journey preserves reader-independent execution, participant answers, and SQLite
-reopen. It checks that normalization runs once for the accepted child, the completed
-result reaches the next model request, and accepted sampling is not redispatched.
-Empty wire input and whitespace rejected after normalization never acquire the tool.
-Invalid model arguments currently fail this application; automatic corrective model
-turns are a separate policy. This evidence uses a scripted provider on both runtimes,
-not live model schema conformance, browser imports or process-crash recovery.
-
 ## Host model and sampling policy
 
 `createChatModel(composition, name, driver)` exposes `select(request)` through scoped
@@ -284,11 +209,6 @@ in admitted input or a separate recorded exchange. Never treat this API as permi
 to retry uncertain provider delivery. Mutable model aliases also require explicit
 configuration/version policy.
 
-Acceptance covers sibling model/limit overrides, restoration, driver replacement,
-pre-dispatch rejection, terminal-round success, cancellation during selection,
-accepted denial replay under changed limits and streaming-provider reopen under
-changed model/preparation policy. These are in-process journeys on both runtimes.
-
 ## Recoverable progress
 
 The stream returns detached `ChatLoopEvent` values; the optional runner callback receives
@@ -320,40 +240,6 @@ Its failures propagate and prevent subsequent orchestration. Tool start records 
 before calling the tool, not proof of external delivery. Completion follows the tool's
 returned authored result; thrown delivery errors emit no completion. Malformed model call sets
 emit no progress; a budget-denied sample produces no normal progress or tool starts. Live provider deltas remain separate provisional output.
-
-Acceptance reopens SQLite while the second tool is waiting, reads the same accepted
-progress and receipts without acquiring a Guest, and then resumes without repeating
-progress handling. It checks correlated authored failure events and the absence of a
-completion event after an occupied delivery failure.
-
-The stream-first ownership registration changes the logical replay contract relative
-to older callback-only programs. Pin a new program revision when migrating persisted
-executions; do not silently reopen old journals with changed scope boundaries or sampling request/result shapes.
-
-## Authored tool batches and interaction frontiers
-
-The chat-provider acceptance application now connects a two-tool model batch to owned
-children: one authored tool requests ordinary approval, while another enters cleanup
-and requests repair after an accepted release denial. Tool discovery and interaction
-projection use `projectToolContract`; answer validation uses the original declared
-elicits through `installEffectAnswers`. Reading the frontier uses `openChild` and
-journal presentation, without acquiring tool Guests or installing result bindings.
-
-Batch dispatch is now explicit through `executeTools(calls)`. The application yields
-one recorded owned-batch request, binds child hosts and drives them independently.
-Chat validates the returned call identities and appends results in model-call order
-before the next model round. The first-callback workaround and its local sample/result
-cache have been removed. `tool-batch-started` records dispatch intent; per-tool completion
-events follow only after the joined batch returns. They are not a live execution timeline.
-The model-call batch, not UI demand, owns advancement; observation can discover all
-already-registered child waits while the batch remains unsettled.
-
-Four additional journeys cover either answer order under both runtimes with SQLite
-connection reopen. They verify body/cleanup schema projection, malformed and misrouted
-answer rejection, duplicate answers, unchanged sibling grants, delayed next model round,
-and no redispatch of accepted model/inspection/release effects. Terminal reopening
-acquires no tools. The protocol peer simulates model and resource services; this is not
-a production authorization layer, deployed provider test or OS-crash guarantee.
 
 ## Explicit tool-batch execution
 
@@ -392,37 +278,3 @@ invoke the executor, not proof that work started physically. Completion means th
 executor returned that result, not its real-time settlement order. While a batch is
 parked, use the independently observed execution tree for individual waits and cleanup
 state. If the executor throws or returns invalid correlation, no completions are emitted.
-
-The implementation remains inside `streamChat`; `runChat` drains that same stream.
-Record progress through domain effects when it must survive replay. Executor mode and
-callback/event ordering are part of the pinned program contract: the migrated fixture
-uses `chat-frontier-batch-v2` rather than silently changing an existing journal program.
-Switching modes is not a transparent migration of persisted workflows.
-
-Focused evidence includes correlated reordered results, authored errors, malformed
-result IDs, empty batches, unknown model tools, occupied delivery after reopen, accepted
-progress replay, and ordinary/cleanup interactions in concurrent authored tools. Existing
-sequential event-order journeys are unchanged. These are simulated protocol and SQLite
-reopen journeys, not a scheduler or an automatic safe retry policy.
-
-### Chat edge composition
-
-The authored-tool/chat journey also composes acceptance, driving and observation in one
-owned edge invocation. It accepts multiple exact-grant answers with per-entry receipts,
-drives the explicit tool batch and subsequent model turn, then reads the next frontier
-through `createJournalTreeStream`. Invalid entries do not erase successful siblings.
-Acceptance and drive results remain separate; an exception is conservatively unconfirmed,
-not evidence of rollback. This envelope is still application-local.
-
-The command path resolves active or historical batch ownership using retained parent
-requests/accepted receipts, so a lost terminal edge response can be retried after reopen.
-Original elicitation declarations still validate responses; conflicting repair evidence
-rejects while valid duplicate siblings acknowledge their original receipts. The journey
-checks unchanged terminal history, revision and activation intent, no Guest acquisition,
-and no repeated resource/model effects or progress publication.
-
-The same simulated application covers either answer order, both answers together, and
-partial acceptance followed by correction. Its cooperative iteration budget is per host,
-not a time bound or a global scheduler limit. Historical lookup scans retained application
-history; authentication, public error projection, archival retention and HTTP delivery
-remain product work. No additional framework abstraction was needed for this composition.

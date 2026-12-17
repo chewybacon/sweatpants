@@ -74,32 +74,3 @@ import {
 ```
 
 The framework durable handler owns chat/provider orchestration and passes protocol-level context/stores to these helpers.
-
-## Migration Notes
-
-Moved modules:
-
-- `packages/durable-chat-runtime/src/durable-handler/protocol-headers.ts`
-- `packages/durable-chat-runtime/src/durable-handler/read-transport.ts`
-- `packages/durable-chat-runtime/src/durable-handler/mutation-transport.ts`
-- `packages/durable-chat-runtime/src/durable-handler/sse-formatter.ts`
-- `packages/durable-streams/src/types.ts` (core type source)
-- `packages/durable-streams/src/in-memory-store.ts` (core in-memory source)
-
-New locations:
-
-- `packages/durable-streams/src/protocol-headers.ts`
-- `packages/durable-streams/src/read-transport.ts`
-- `packages/durable-streams/src/mutation-transport.ts`
-- `packages/durable-streams/src/sse-formatter.ts`
-- `packages/durable-streams/src/types.ts`
-- `packages/durable-streams/src/in-memory-store.ts`
-
-## Deferred Follow-up
-
-Backend hardening for Redis/Postgres adapters remains intentionally deferred to `sweatpants-ftr`:
-
-- retry/timeout strategy hardening
-- LISTEN/NOTIFY and pub/sub robustness
-- TTL policy enforcement at backend level
-- CI service-backed integration coverage

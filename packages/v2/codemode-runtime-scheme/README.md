@@ -34,30 +34,7 @@ Decoder/loader/trap failures remain errors, not fabricated terminal results. Cat
 an error does not establish that cleanup completed. Native Wasm calls are synchronous;
 fuel is not a wall-clock cancellation guarantee.
 
-## Consumer evidence
-
-`scheme-workflow.acceptance.test.ts` compiles the actual yo-workflow
-`review-draft.workflow.ts` through the existing TypeScript frontend and Scheme target.
-A transitional JavaScript fixture isolates those legacy build dependencies from v2's
-production declaration compilation. It uses the v2 Node loader and calls the compiled
-definition directly. The loader projects the pinned evaluator's `cleaning?` rule
-from live validated state for this root-scope journey. The fixture no longer imports
-the v1 Scheme runtime, and does not run a legacy host.
-
-On Effect and Effection, the journey parks for approval, accepts a typed reply,
-reopens SQLite, restores a checkpoint at cleanup, answers cleanup and completes.
-Further checks cover cancellation in body/cleanup, repeated cancellation, physical
-close, detached restore, source mismatch, rejected approval draining cleanup, and
-cancellation while the real machine loads. Observation of a completed journal does
-not acquire or restore another Guest. Node >=24.22 is required: Node 22's V8 can
-crash while compiling this Hoot artifact's tail calls.
-
-This slice does not promote the compiler/linker contracts, change the `use workflow`
-syntax, integrate Vite, expose inspection APIs, or add Scheme to the live chat app.
-The v1 runtime and compiler are unchanged. V2 now owns its Execution evaluator,
-Hoot toolchain configuration, metering pass, reflection assets, datum codecs and Node
-loader. Only the compiler/declaration fixture remains a v1 dependency. Broader
-nested-scope and critical-region semantics require their own consumer evidence.
+Use Node 24.22 or newer. Node 22 can crash compiling the Hoot artifact's tail calls.
 
 ## Node loader and owned build
 

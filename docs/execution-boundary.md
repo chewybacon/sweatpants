@@ -1,4 +1,4 @@
-# Authored tools become acquired computations
+# Legacy tool execution
 
 The current boundary is definition → preparation → GuestWork → Guest → Turn.
 The execution/journal loop receives computation capabilities, not an authoring

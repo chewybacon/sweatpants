@@ -99,52 +99,9 @@ needed for the portable entry or `@sweatpan.ts/codemode/playground`.
   checks the requested mode against its framework. A browser request
   cannot select the mode.
 
-## Package boundaries
+## Compiled workflows
 
-- **execution** owns Kernel, PreparedProgram, Guest, acquisition, checkpoints and program resolution.
-- **codemode-runtime** owns source/diagnostic/validation contracts and re-exports
-  the execution types useful to evaluator consumers.
-- **codemode-runtime-lua** implements the current evaluator and compile-only
-  validation with the pinned VM. **codemode-runtime-scheme** adapts a trusted Scheme Execution machine loader to
-  Guest/Kernel/checkpoints; its compiled-tool journey reuses the existing Hoot evaluator.
-- **codemode-compiler** owns the shared workflow Scheme S-expression module and
-  frontend/target contracts. **codemode-compiler-frontend-typescript** declares the
-  source/declaration input boundary; its implementation remains experimental.
-  **codemode-compiler-scheme** wires this IR for the Scheme kernel;
-  **codemode-compiler-lua** remains a reserved target adapter.
-- **codemode** owns authoring guidance and higher-level consumer composition.
-  The Node subpath selects the Lua adapter. The portable environment owns
-  discovery, command identity, policy and the body and cleanup allowances.
-- **tools/hosting/durable** retain tool declaration, grants, ownership and accepted
-  history. Code mode must compose these rather than create a second replay engine.
-
-## Proposed compiler/linker shape (not exports)
-
-Adapt v1's CompileRequest/CompileResult, CompiledWorkflow, WorkflowCompiler,
-WorkflowLinker and binding/export declarations with their actual consumer. Keep
-host-capability, owned-child and linked compiled-function bindings distinct.
-Artifacts must identify their format and imports; resolution verifies the pinned
-program before acquisition. Compiler dependencies belong on build-time paths.
-The TypeScript frontend has its own package contract. The initial portable IR
-profile is workflow Scheme S-expressions; general linking remains unimplemented.
-Do not copy legacy interfaces that leak Effection into portable contracts.
-
-Inspection is optional and language-specific. The generic Kernel now prepares existing acquisition/checkpoint recipes; it does
-not duplicate Guest methods. Do not imply all languages support checkpoints,
-critical regions or lexical inspection. Re-export existing contracts directly.
-
-## Evidence and remaining assembly
-
-`codemode-authoring.acceptance.test.ts` exercises both native runtimes: scoped
-guidance, a scripted author's invalid/corrected source, compile-only validation,
-real Lua execution through grants and SQLite hosting, accepted replay, scoped
-validation policy and infrastructure failures. Source and emitted declarations are
-checked by the landing gate. No live model or browser is involved.
-
-The portable authoring test uses a fixed program identity. The Node environment
-instead binds each submission to its owner, source, input, and deployment. It
-records accepted exchanges in SQLite. It checks the run and accepted history
-prefix before using a Lua checkpoint. A missing or foreign checkpoint falls
-back to replay. The programmable environment acceptance tests cover browser
-reconnection, simulation, shared tools, and failure during issuance. They use
-the packaged Lua VM and no live model.
+The [TypeScript frontend](../codemode-compiler-frontend-typescript/README.md)
+produces a [shared module](../codemode-compiler/README.md). See the
+[Lua](../codemode-compiler-lua/README.md) and [Scheme](../codemode-compiler-scheme/README.md)
+targets for emission and linking. The Node environment selects Lua.

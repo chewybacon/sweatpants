@@ -66,12 +66,6 @@ Node runtime, not across a Node/V8 upgrade matrix.
 
 ## Evidence and limits
 
-Hosted acceptance uses real temporary database files under both runtimes. It covers
-separate-connection cancellation during serializer resolution, replaced grants,
-retained occupancy, duplicate acknowledgement, unsupported format rejection,
-parent/child projection and encoding rollback, queued pre-boundary cancellation,
-protected cleanup/critical scopes, and reopened Lua replay/restore/fallback.
-
 Authority transactions currently use BEGIN IMMEDIATE, including head reads. History
 range reads do not acquire that write lock. The Node driver is synchronous, while
 JournalBackend permits adapters to suspend on native async database operations.
@@ -100,16 +94,7 @@ retry. Bind a fresh store after closing a connection. The platform retains root 
 and arranges discovery/reconciliation; no global scan or background process is
 started by this adapter. See [deployment reconciliation](../deployment/README.md).
 
-Acceptance: `hosting/durable-object-journal.acceptance.test.ts` runs a parked
-approval in a Miniflare Durable Object under both runtimes, restarts workerd with
-persisted storage, answers, and completes without redelivering the executed effect.
-
 ## Read-only database inspection
-
-ONI's call inspector needs all episodes and completed child calls in SQLite insertion
-order so it can associate calls with preceding model samples. A known-root
-`JournalReader` cannot supply database discovery or that cross-execution ordering;
-opening the normal store also performs schema setup and uses write transactions.
 
 `createSqliteHistoryReader({ connection, serializer })` is a synchronous adapter
 capability for this consumer. It is exported from the package root and the
@@ -134,13 +119,6 @@ timeline. This API reads accepted outcomes only: pending attempts, execution hea
 model/tool decoding, filtering, redaction and reporting remain separate concerns.
 It supports the current schema and rejects mismatched serialization formats; it
 provides no migration or heuristic decoding of older layouts.
-
-`applications/sqlite-history-inspection.acceptance.test.ts` exercises read-only WAL
-snapshot isolation while another connection commits, cross-tree ordering, bounded
-pages, reopen and format rejection under both runtimes. ONI's actual inspector
-acceptance additionally checks completed children, occupied pending attempts,
-round attribution, filtering, redaction and page boundaries. This is in-process
-SQLite evidence, not process-crash durability or a live game test.
 
 ## Conversation catalog
 

@@ -180,9 +180,8 @@ Earlier validation on Node 24.14.0 required `--experimental-wasm-exnref`.
 
 Node 22 compatibility remains open: the expanded binary crashes Node 22.21.1
 arm64's baseline Wasm compiler with an `is_int9(x)` assertion in
-`PrepareTailCall`; `--no-liftoff` is only a diagnostic workaround. Retesting and
-investigation are tracked in the
-[Scheme runtime package TODO](../../packages/flowmode-runtime-scheme/docs/playground.md#node-compatibility-follow-up).
+`PrepareTailCall`; `--no-liftoff` is only a diagnostic workaround. See the
+[Scheme runtime build requirements](../../packages/flowmode-runtime-scheme/docs/playground.md#build).
 The binary MUST NOT be promoted into the application on this evidence alone.
 Native cancellation parity, concurrent children, runtime-trap unwinding, and
 whole-program tail-call behavior remain outside the proven subset.

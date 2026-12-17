@@ -76,33 +76,6 @@ sandbox against code that holds raw implementations. Fresh executions must
 establish their own bindings. Persistent recovery and durable acceptance remain
 separate protocols; interception alone does not implement them.
 
-## Acceptance evidence
-
-The same portable applications run under Effect and Effection:
-
-- `composition.acceptance.test.ts`: exact ordering, installation order, deferred
-  lookup, child driver routing, argument/result transformation and short circuit.
-- `assembly-policy.acceptance.test.ts`: deliberately different cache/authorization
-  order, wrapped raw capability replacement, captured facade behavior, parent
-  restoration, fresh-root isolation, nested interception and finalizer lookup.
-- `lifecycle.acceptance.test.ts`: cancellation and failing asynchronous cleanup.
-
-`../acceptance/__tests__/execution/composition.acceptance.test.ts` covers lazy
-acquisition, two independently decorated Guests, scoped resume policy, completion
-and parked disposal, plus inferred API results. Its type fixtures reject incorrect
-resume outcomes, incorrect middleware results and incompatible runtime protocols.
-
-These journeys live in `../acceptance/__tests__/runtime/` and use scripted
-in-process protocol peers. Nullable context semantics, acquisition/use context
-visibility, and live mutation of ancestors with already-running children are not
-established as portable guarantees by this evidence.
-
-## Retained internal prototype
-
-Schema descriptors and the `defineOperation`/`defineApi` helpers are retained
-internally for future authoring work. They are not public exports or a validation
-boundary. The public scoped composition API remains `Composition.createApi`.
-
 ## Native error recovery
 
 `Composition.catchError(work, recover)` catches thrown errors across native API and
@@ -122,4 +95,4 @@ innermost first; the first listed wrapper executes outermost. Bind methods that
 need a receiver. No scope lookup, lifetime guard or resource owner is added.
 
 See [Composition guidance](../runtime/COMPOSITION.md) and the
-[SQLite acquisition experiment](../acceptance/examples/scoped-sqlite.md).
+[SQLite acquisition experiment](../acceptance/examples/scoped-sqlite.ts).

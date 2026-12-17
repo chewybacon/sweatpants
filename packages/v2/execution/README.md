@@ -28,13 +28,6 @@ typed author declarations and domain validation must establish reply correlation
 This layer does not validate arbitrary wire bytes, accept outcomes durably, or
 implement durable acceptance, replay or checkpoint capture.
 
-Acceptance journeys in `acceptance/__tests__/execution/disposal.acceptance.test.ts`
-run the same body under Effect and Effection. Scripted peers acknowledge physical
-open/close and reservation requests. They verify lazy acquisition, parked disposal,
-native cancellation after suspension, invalidated handles, pre-start disposal and
-normal yielding finally completion with an inferred result. These are in-process
-ownership checks, not crash-recovery or durable cancellation evidence.
-
 ## Logical root cancellation
 
 `Guest.cancel` is optional evaluator support; it returns the same `Turn` union as
@@ -163,47 +156,6 @@ The evaluator owns snapshot decoding, source/runtime compatibility and partial
 restore cleanup. The durable host owns accepted history, checkpoint anchoring,
 replay policy and the returned Guest's lifetime. There is no second execution
 interface or mandatory capture method on Guest.
-
-## Internal continuation mechanics
-
-The scoped evaluator composes three internal mechanisms; none adds a public API:
-
-- `continuation.ts` steps an iterator with a reply or failure and returns a yield or
-  an exit Outcome. It knows nothing about logical scopes or durable authority.
-- `scope-frame.ts` constructs lazy frames and owns per-frame exit operations:
-  provisional body results, LIFO cleanup selection and ordered failure aggregation.
-  A frame settles only after its registered cleanup has drained.
-- `scope-stack.ts` owns the live frame array, evaluator-local instruction tokens,
-  replay-stable child numbering and boundary identities, and the cleanup/critical
-  protection counts. Continuing exit either selects cleanup or settles into the
-  parent. Discarding the stack never runs logical cleanup.
-
-`scoped-guest.ts` owns the incarnation lifecycle, root cancellation reason and last
-returned boundary. Its advancement loop composes stepping and scope exit until a
-request or terminal result is available. An instruction-handling failure exits the
-current frame just like an iterator failure, so remaining cleanup is still attempted.
-
-These live ownership frames are not a capability graph or durable history. Scoped
-APIs and middleware compose access to capabilities; sharing a capability does not
-make it an owned child. The journal independently decides whether a reply may be
-accepted. A live continuation, frame identity or reconstructed stack grants no
-permission to commit an external result. Replay reconstructs these frames rather
-than serializing their JavaScript iterators or cleanup closures.
-
-Existing hosted logical-scope, critical-region and owned-child journeys exercise
-these mechanisms through both native runtimes, including replay, cleanup failure,
-logical cancellation and physical disposal. The extraction introduces no new
-checkpoint format, continuation-capture API, scheduler or dispatch framework.
-
-## Migrating raw iterator programs
-
-TypeScript programs use createScopedGuest, including programs that ignore its scope
-argument. The former createIteratorGuest evaluator is retired. Move cancellation-sensitive
-finally obligations into scope.ensure; there is no compatibility mode for cancellation
-through iterator.return(). Scoped suspensions also carry frame identity evidence, so
-old raw-iterator histories are not replay-compatible with the new evaluator. Pin a
-new program version when migrating persisted executions; this reconstruction does
-not provide a stored-history migration.
 
 ## Serialized command boundary
 
@@ -353,14 +305,6 @@ An adapter requiring a shared worker/connection must acquire that resource expli
 in an outer scope and bind it to the driver. No implicit global evaluator lifetime.
 Validation, compilation, model guidance and optional inspection remain separate
 capabilities, not mandatory kernel methods. TypeScript execution is not a sandbox.
-
-`applications/kernel.acceptance.test.ts` uses the same resolver/recovery/hosting
-consumer for Lua and TypeScript on both native runtimes. It reopens SQLite after
-acceptance but before delivery to the Guest, completes without redelivering accepted
-work, and checks method interception and scoped preparation policy. Lua additionally
-proves lazy loading, independent acquisitions, detached restore, changed-source
-rejection and checkpoint capture before/after restoration with execution middleware.
-This is local protocol/reopen evidence, not remote or process-crash validation.
 
 ## Capability replies and authored control flow
 

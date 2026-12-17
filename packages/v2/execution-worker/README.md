@@ -53,13 +53,6 @@ to reach terminate(). Already-aborted signals prevent sending another command. T
 adapter does not invent a timeout. The server scope must also be stopped by its
 worker owner on transport loss. messageerror is treated as transport failure.
 
-Acceptance uses real in-process MessageChannels and Node V8 byte encoding. It drops
-a response after resume, interrupts the host, then reopens SQLite with a fresh proxy.
-Accepted effects are not redelivered. It also covers correlated replies, cancellation
-and protected cleanup across reopen, disposal acknowledgement and joined remote
-scope cleanup. This establishes serialized protocol behavior, not OS-process crash
-survival, remote authentication, or worker deployment integration.
-
 Both endpoints use @sweatpan.ts/connection for transport listeners, stream ingress,
 request/reply correlation, decoding of connection frames and pending-reply failure.
 The server admits at most one unanswered incoming request, including queued requests;
@@ -181,10 +174,3 @@ Lost or invalid initialization acknowledgements poison and terminate the incarna
 No initialization is retried on the same connection. Assembly's independent failure
 signal must fire when it abandons an acknowledgement, exactly as for advancement and
 close. Resolution errors subsequently use the ordinary Guest failure path.
-
-The Lua acquisition journeys now send worker invocation data through this production
-protocol rather than cloning a descriptor outside it. They cover replay and checkpoint
-restoration across placement changes. Worker fault journeys cover malformed startup,
-missing initialization, retarget attempts and lost/invalid acknowledgements. Tests use
-in-process MessageChannel peers; OS worker launch, artifact distribution and remote
-identity/authentication remain deployment responsibilities.

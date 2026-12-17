@@ -82,7 +82,7 @@ sql.transaction(() => sql.run(statement));
 ```
 
 `decorateSqlite` is an application-local helper in the
-[SQLite experiment](../acceptance/examples/scoped-sqlite.md), not a framework API.
+[SQLite experiment](../acceptance/examples/scoped-sqlite.ts), not a framework API.
 Acquisition middleware unwinds around the returned result: an outer acquisition
 layer receives and may wrap the inner layer's result. That is distinct from the
 execution order of the resulting SQL method wrappers.
@@ -97,9 +97,8 @@ publication, decorate `send`. Preserve producer and reader ownership.
 
 ## Synchronous boundaries and ownership
 
-A SQLite transaction cannot yield even a scope-lookup instruction. Acquire its
-connection before entering the transaction, then use ordinary synchronous calls.
-This needs assembly, not another synchronous dispatcher in each runtime adapter.
+Synchronous SQLite runners reject yielded operations, including scope lookup.
+Acquire the connection first and use synchronous calls inside the transaction.
 The SQL driver owns transaction commit and rollback. Statement policy throwing
 inside a transaction can roll back; policy throwing after commit cannot undo it.
 
@@ -119,9 +118,3 @@ Consider composition when adding configurable policy, a replacement driver,
 interception hooks or repeated wrappers. Identify the concrete consumer, selection
 time, owner and type relationships. Core correctness belongs in its implementation,
 not an optional policy installer. Do not make every helper a scoped API.
-
-The same SQLite acceptance journey runs under Effect and Effection with real
-in-memory SQLite. It covers policy snapshots, stateful wrappers, generic transactions,
-child driver selection, parent retention, fresh-root isolation and rollback of
-statement-policy failure. This is local composition evidence, not process-crash or
-deployment proof.

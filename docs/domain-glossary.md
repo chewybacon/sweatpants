@@ -1,4 +1,4 @@
-# Domain glossary
+# Legacy tool and chat glossary
 
 Use [execution vocabulary](execution-vocabulary.md) for computation and lifecycle
 terms. This glossary names the application concepts surrounding them.

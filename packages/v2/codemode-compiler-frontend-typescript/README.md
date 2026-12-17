@@ -134,10 +134,3 @@ registry or runtime authority. Digest checks detect corruption, not a malicious 
 writer. Concurrent misses may compile twice; publication remains atomic. Builds are
 synchronous and own no persistent process. Linked program identity is a separate
 step binding the artifact's IR to caller source and evaluator identity.
-
-`workflow-contract.acceptance.test.ts` now compiles its public authored tool through
-this entry on an empty cache, then executes both fresh and cached artifacts in Scheme
-and Lua alongside the native tool. It covers domain outcomes, detached VM restoration,
-source/graph/contract invalidation, failed compilation recovery and corrupt cache
-rejection. This is the explicit ScriptC subprocess exception to the usual simulated
-acceptance rule; no installs, providers or real email are used by the tests.

@@ -1,4 +1,4 @@
-# Execution vocabulary
+# Legacy execution vocabulary
 
 These names describe the current source during the framework rewrite. They do not
 imply that every retained adapter implements the same capabilities.

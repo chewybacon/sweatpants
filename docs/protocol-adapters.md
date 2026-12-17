@@ -1,4 +1,4 @@
-# Protocol adapters and their boundaries
+# Legacy protocol adapters
 
 An adapter translates a boundary and owns its transport lifetime. It does not gain
 journal authority simply because it carries a request or retains a live session.

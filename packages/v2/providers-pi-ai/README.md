@@ -97,18 +97,6 @@ cacheWrite. They are preserved without adding them to total again. Reported reas
 effort is retained separately from the request, with null for unreported fields.
 Current validation is structural, not v1's complete payload-size/modality policy.
 
-Acceptance uses a scripted SDK peer through the public adapter. It verifies request
-translation, event/result conversion, continuation with tool results, scoped disposal,
-read interruption, malformed events/results and pre-dispatch rejection on both
-runtimes. It does not make live calls, validate a vendor HTTP protocol, or establish
-OS-process durability. Chat journal/reconnect evidence remains in the separate
-canonical-provider tracer.
-
-Media acceptance additionally exercises image input, generation, cancellation and
-failed results, model projections, reasoning budgets and per-request context budgets
-on both runtimes. These are scripted SDK-boundary tests, not live model capability
-or media-decoding tests.
-
 ## Local context admission through pi
 
 The adapter uses pi-ai 1.5.1. Hosts can call its existing
@@ -154,9 +142,3 @@ A host requiring a fixed output reservation sets the final output cap there beca
 `streamSimple` can clamp it. The adapter now calls `normalizeContext`, so both
 low-level transports and registry
 `Models.streamSimple` receive the same prepared transcript.
-
-The real Responses HTTP/SSE acceptance journey under both runtimes verifies usage
-persistence, trailing estimates, native-phase invalidation, media/schema encoding,
-local overflow refusal and absence of counting requests. ONI additionally exercises cancellation,
-retained reasoning and exact retry bodies. These local peers do not establish live
-provider accuracy or process-crash recovery.
