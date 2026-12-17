@@ -26,7 +26,7 @@ export const confirm = defineEffect({
   response: z.object({ approved: z.literal(true) }),
 });
 
-// ctx.elicit returns an Outcome so the body can branch on a decline (ctx.ask.<key> throws instead).
+// ctx.elicit returns an Outcome so the body can branch on a decline (use unwrap to throw on rejection).
 export const shareTopic = defineTool("app/share/1")
   .named("share_topic")
   .description("Ask the user before sharing a topic.")

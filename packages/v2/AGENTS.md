@@ -1,5 +1,16 @@
 # V2 Conventions
 
+## Architectural work
+
+Read [the architecture guide](README.md#architectural-direction) first. When
+working from a shared context workspace, also read its `PRINCIPLES.md` and
+`ARCHITECTURE.md` if available. This checkout is usable on its own.
+
+V2 is pre-release. Within the requested scope, replace APIs, package boundaries
+or storage mechanisms when a simpler composition preserves the required
+behavior. Surface conflicts with a concrete caller and the guarantee at risk.
+Keep proposed APIs distinct from the shipped surface.
+
 ## How we iterate
 
 - Start from a concrete consumer in an acceptance journey; keep app policy local.
@@ -14,9 +25,16 @@
 - Stream-first for operations that emit progress before a result; layer drain/collect helpers on top. Keep single-result ops plain. Never yield native host ops from guest streams.
 - Keep external reader lifetimes independent of execution ownership.
 
+## Architectural review
+
+- Show the caller, the framework code supplying it and how another framework could use the same operations. Identify any step that still requires privileged engine access.
+- Explain what became simpler, what was removed and why any parallel path remains. Distinguish tests of observable guarantees from tests tied to an old implementation.
+- For tool or host work, check direct invocation, chat, MCP and programmable consumers where applicable. Identify unsupported cases explicitly.
+- Cite recovery and failure evidence. Include what happens after losing an acknowledgement, after cancellation and on reopening when those behaviors are affected.
+
 ## Testing
 
-- In-process, deterministic acceptance tests under `acceptance/__tests__/*.acceptance.test.ts`; put shared simulators and fixtures in `@sweatpan.ts/testing`.
+- Write deterministic, in-process [acceptance journeys](acceptance/__tests__/README.md). Put shared simulators and fixtures in `@sweatpan.ts/testing`.
 - No unit tests, no mocked clients, no live providers, no subprocess rigs (exception: ScriptC/tsgo compiler tests in test-owned temp dirs).
 - Production packages must not depend on `acceptance` or `testing`.
 - Verify with unfiltered `pnpm land` (`pnpm v2:land`).

@@ -1,12 +1,14 @@
 # Sweatpants
 
-Production chat sessions that survive **reconnect**, **tool pause/resume**, and **human-in-the-loop** — correctly.
+Sweatpants is a TypeScript framework for durable agent and chat applications.
 
-Sweatpants is a TypeScript agent/chat framework with a thin, versioned **product facade** over a durable session substrate. Start here; advanced substrate packages live under [Advanced / internal](#advanced--internal).
+**Working on v2?** Start with the [v2 guide](packages/v2/README.md), the
+[chat app](apps/yo-chat-v2/README.md) or the [Lua travel playground](apps/yo-workflow-v2/README.md).
+V2 is under active development. Its packages use `@sweatpan.ts/*`,
+`@sweatpan.tsx/*` and `@standard-durability/*`. Run `pnpm land` from the
+repository root to verify v2.
 
-**Product surface (lanes + facade):** [`docs/product-surface.md`](./docs/product-surface.md)  
-**Changelog:** [`docs/product-changelog.md`](./docs/product-changelog.md)  
-**Demos:** [`docs/demos/`](./docs/demos/) · yo-chat Durability Lab `/lab/durability`
+The installation and quick start below cover the legacy `@sweatpants/*` packages.
 
 ## Install targets (normal users)
 
@@ -134,23 +136,10 @@ export const bookFlightPlugin = makePlugin(bookFlight)
   .build();
 ```
 
-## Differentiator demos
+## Legacy demos
 
-| Demo                 | Path                   | Docs                                                                       |
-| -------------------- | ---------------------- | -------------------------------------------------------------------------- |
-| Reconnect mid-stream | yo-chat `/chat/basic`  | [docs/demos/reconnect-mid-stream.md](./docs/demos/reconnect-mid-stream.md) |
-| Elicit pause/resume  | yo-chat `/chat/flight` | [docs/demos/elicit-pause-resume.md](./docs/demos/elicit-pause-resume.md)   |
-| MCP → browser HITL   | yo-chat `/chat/cards`  | [docs/demos/mcp-browser-elicit.md](./docs/demos/mcp-browser-elicit.md)     |
-
-Lab index: `/lab/durability` in yo-chat.
-
-## Reference app
-
-| App            | Role                                         |
-| -------------- | -------------------------------------------- |
-| `apps/yo-chat` | Reference + production-candidate cutover app |
-
-Ops: [`apps/yo-chat/docs/ops.md`](./apps/yo-chat/docs/ops.md)
+In `apps/yo-chat`, try `/chat/basic` for reconnect, `/chat/flight` for elicitation
+and `/chat/cards` for MCP interactions. See the [operations guide](apps/yo-chat/docs/ops.md).
 
 ## Development
 
@@ -164,16 +153,17 @@ pnpm install
 pnpm build                           # all workspace builds
 pnpm build:check                     # export and product-surface validation
 pnpm check                           # production + test types, including apps
-pnpm --filter @sweatpants/acceptance test
+pnpm --filter @sweatpants/acceptance test  # legacy acceptance
+pnpm v2:test                               # v2 acceptance
 pnpm --filter yo-chat dev:local
-pnpm land                            # lint, format check, types, public acceptance
+pnpm land                            # v2 lint, format, build, types and acceptance
 ```
 
 `pnpm format` writes formatting; `pnpm format:check` checks it. `pnpm test` runs
 all workspace suites, including repository tooling, apps and public acceptance.
 `pnpm dev` starts all workspace dev tasks in parallel; use a filter for a single
 app. Subtasks keep the same namespace: `pnpm build:clean` fans out to workspace
-`build:clean` tasks. See [docs/verification.md](./docs/verification.md).
+`build:clean` tasks.
 
 ## Advanced / internal
 
@@ -190,8 +180,6 @@ Canonical substrate packages (not the default shopping list):
 | `@sweatpants/tool-session/elicit-context` | Elicit context encode/decode               |
 | `@sweatpants/vite-plugin`                 | App Vite plugin                            |
 | `@sweatpants/cli`                         | MCP/codegen CLI tooling                    |
-
-See [`docs/product-surface.md`](./docs/product-surface.md) for lane classification. Historical and superseded docs are deleted, not archived; recover them with `git log --follow --diff-filter=D -- docs/`.
 
 ## License
 

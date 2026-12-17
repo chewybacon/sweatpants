@@ -1,10 +1,35 @@
-# Framework reconstruction
+# Sweatpants v2
 
-This directory groups the new packages while existing `@sweatpants/*` packages
-remain available as references. `v2` is not part of a public package name.
-Packages start private. Portable computation and composition, both native adapters,
-effect declarations, execution, replay/checkpoint recovery, hosting, memory/Node SQLite journals and the Lua evaluator
-are implemented with acceptance journeys; other packages remain scaffolds.
+Start with [tool authoring](tools/README.md), [agent and chat assembly](agent/README.md)
+or [programmable environments](codemode/README.md). The [chat app](../../apps/yo-chat-v2/README.md)
+and [travel playground](../../apps/yo-workflow-v2/README.md) are runnable consumers.
+Use the Node version in [mise.toml](../../mise.toml) and run `pnpm land` from the repository root.
+
+## Architectural direction
+
+Sweatpants should let developers build agents and other frameworks with the same
+durable operations. Use existing packages to see how the system works today.
+Their boundaries can change as simpler implementations prove the same guarantees.
+
+| Question                  | Current evidence                                                                                                                                                                      | Design direction                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How is behavior selected? | [Scoped APIs](standard-durability/README.md#calls-and-ownership) resolve when invoked. [Hosting](hosting/src/program.ts) builds programs with grouped effects.                        | Select an implementation before following its requirements. A baked function should retain the selected behavior across later installations. Each invocation gets fresh execution state and current authorization checks. |
+| What does a call own?     | [Tool routing](tools/src/routing.ts) runs nested authored tools as owned children.                                                                                                    | Ordinary delegation can share history. Apply independent ownership when required, preserving child recovery and cleanup.                                                                                                  |
+| What do consumers see?    | [One booking](acceptance/examples/programs/tools.ts) runs through [direct, chat, MCP and Lua consumers](acceptance/__tests__/applications/programmable-consumers.acceptance.test.ts). | A tool exposes a computation. Discovery keeps private dependencies private. Check permission for each action.                                                                                                             |
+| What does an agent own?   | [Agent assembly](agent/src/define-agent.ts) builds a catalog. [Chat](agent/src/chat-conversation.ts) serializes turns.                                                                | Make the agent a callable durable function. Let conversation policy choose concurrency and lifetime independently.                                                                                                        |
+
+The design column describes goals. There is no general public `environment.bake`
+API here. For current tool code, `ctx.call.name(input)` and `ctx.elicit.name(input)`
+return outcomes. Use `unwrap` to throw on rejection. A child forwarding its own
+domain outcome declares `{ result: "outcome" }`. A plain object with an `ok`
+property remains data.
+
+Use the [durable programming model journey](acceptance/__tests__/applications/durable-programming-model.acceptance.test.ts)
+to trace submission, independent resolution and later observation. Preserve
+accepted progress, logical ownership, cancellation protection, cleanup and
+honest uncertainty about external actions. Replaying a recorded grant cannot
+authorize a second purchase. See [failure boundaries](FOOTGUNS.md) and
+[review guidance](AGENTS.md).
 
 ## Package conventions
 
@@ -60,8 +85,8 @@ Codemode owns code authoring/orchestration. Execution owns generic Guest and
 checkpoint contracts; codemode-runtime exposes source/diagnostic validation contracts
 and re-exports the existing execution types. Codemode supplies scoped authoring
 guidance and a portable facade; codemode-runtime-lua supplies the Lua evaluator and
-compile-only validation. Compiler/linker packages remain scaffolds. See the
-[codemode package plan](./codemode/README.md).
+compile-only validation. See [Codemode](./codemode/README.md) for language support and the distinction
+between implemented entry points and proposed compiler interfaces.
 
 `@standard-durability/*` owns portable authoring and scoped composition.
 `@sweatpan.ts/*` owns framework capabilities and adapters.
@@ -86,17 +111,16 @@ Guest, with `runChat` as a callback-compatible wrapper over `streamChat`.
 The root pnpm workspace discovers `packages/v2/*`. Every package has build, check,
 lint and formatting-check scripts; root recursive commands include them.
 Development exports resolve source; production exports resolve built ESM and
-TypeScript declarations. Only the root entry point is exported initially.
+TypeScript declarations. Check each package manifest for available subpaths.
 The shared TypeScript configuration reuses repository build infrastructure.
 
-Run `pnpm v2:build` to build the scaffolds.
-No runtime dependency edges are declared until their implementations are ported.
+Run `pnpm v2:build` to build the packages and both reference apps.
 Any dependency on an existing `@sweatpants/*` implementation must be deliberate and
 documented. Browser, server and build-time dependencies must remain separate.
 Storage adapters implement specific capabilities; backend names do not promise
 interchangeable persistence guarantees.
 
-These placeholders record intended ownership, not completed capabilities.
+Some packages remain placeholders. Check the relevant implementation and journeys.
 Port acceptance evidence alongside behavior, preserving both iterator replay and
 checkpointable codemode recovery. Existing deployment implementations remain
 reference material in Git history.
@@ -105,10 +129,10 @@ reference material in Git history.
 
 - `pnpm v2:land`: v2 lint, formatting, builds, type checks and acceptance tests.
 - `pnpm land`: alias for `v2:land` during reconstruction.
-- `pnpm v2:lint`: lint only packages/v2.
-- `pnpm v2:format` / `pnpm v2:format:check`: format or check packages/v2.
-- `pnpm v2:check`: type-check v2 packages.
-- `pnpm v2:build`: build v2 packages.
+- `pnpm v2:lint`: lint v2 packages and both reference apps.
+- `pnpm v2:format` / `pnpm v2:format:check`: format or check v2 packages and both reference apps.
+- `pnpm v2:check`: type-check v2 packages and both reference apps.
+- `pnpm v2:build`: build v2 packages and both reference apps.
 - `pnpm v2:test` / `pnpm v2:test:watch`: run or watch v2 acceptance journeys.
 
 The focused gate does not run legacy package checks or live deployment tests.
@@ -151,6 +175,7 @@ Keep the documented end-user surface small:
 | `execution-cloudflare`                  | `@sweatpan.ts/execution-cloudflare`                  |
 | `execution-agentcore`                   | `@sweatpan.ts/execution-agentcore`                   |
 | `durable`                               | `@sweatpan.ts/durable`                               |
+| `tool-build`                            | `@sweatpan.ts/tool-build`                            |
 | `tools`                                 | `@sweatpan.ts/tools`                                 |
 | `agent`                                 | `@sweatpan.ts/agent`                                 |
 | `chat`                                  | `@sweatpan.ts/chat`                                  |
