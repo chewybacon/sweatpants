@@ -22,12 +22,6 @@ closes the Guest and releases its worker, transport or evaluator resources.
 The iterator body must not acquire physical resources whose only release path is
 its authored finally: disposal deliberately does not execute that code.
 
-The live Guest/GuestWork contracts are generic in result, request and native yield.
-The TypeScript evaluator needs no native yield protocol. Its reply values start unknown;
-typed author declarations and domain validation must establish reply correlation.
-This layer does not validate arbitrary wire bytes, accept outcomes durably, or
-implement durable acceptance, replay or checkpoint capture.
-
 ## Logical root cancellation
 
 `Guest.cancel` is optional evaluator support; it returns the same `Turn` union as
@@ -36,18 +30,12 @@ runs registered `scope.ensure` cleanup in reverse order. Cleanup requests become
 suspended turns; resume supplies their outcomes. Repeated cancellation preserves
 cleanup already in progress, and completion remains cancelled after it drains.
 Cleanup failures are retained as diagnostic data while remaining cleanup is attempted.
-
-Ordinary catch does not receive a synthetic domain error on cancellation. Arbitrary
-JavaScript finally blocks in abandoned body iterators do not run. Register logical
-obligations with ensure; normal JavaScript finally behavior during ordinary return
-or exception propagation remains supported. Physical close discards without unwinding.
+Abandoned iterators receive no exception and skip JavaScript `finally` blocks.
 
 ## Scoped execution drivers
 
-`createExecution(composition, name)` exposes the existing Guest methods through
-`operations`, `around` and `install`. There is no second driver contract: install a
-Guest directly. The facade derives its method signatures from Guest and resolves
-the driver in the executing scope. Calling it with no driver fails explicitly.
+`createExecution(composition, name)` exposes `operations`, `around` and `install`.
+Operations resolve the Guest in the executing scope and fail if none is installed.
 The cancellation method is available to middleware even when an installed evaluator
 cannot cancel; the unsupported driver rejects only when cancellation is invoked.
 
@@ -65,49 +53,11 @@ to `operations.close()` remain interceptable. Guest close must remain idempotent
 
 ## Registered logical scopes
 
-`createScopedGuest(scope => operation)` is an evaluator driver implementing the
-shared Guest protocol used by other evaluators, including Lua. The returned Result and domain
-Request types are inferred; its private scope instructions are consumed internally.
-Native Effect/Effection types do not enter author signatures.
-
-```ts
-const guest = createScopedGuest(function* (scope) {
-  const hold = yield* reserve();
-  yield* scope.ensure(function* () {
-    yield* release(hold);
-  });
-  return yield* scope.scoped(function* (child) {
-    yield* child.ensure(function* () {
-      yield* audit();
-    });
-    return { hold, approval: yield* elicit() };
-  });
-});
-```
-
-Scopes are a stack of live frames, with a LIFO cleanup stack on each frame. Body
-results remain provisional while cleanup drains. Nested scopes join before their
-caller resumes. Cleanup can itself run a nested scope. Each suspension reports a
-replay-stable scope/frame identity and whether it is within cleanup. The durable
-layer records and validates that evidence with accepted outcomes and cancellation.
-
-Root cancellation discards suspended body frames and runs registered cleanup. It
-preserves a cleanup iterator already running, including nested work owned by that
-cleanup. Repeated cancellation cannot reset that cursor. Cleanup errors drain the
-remaining frames; cancellation retains diagnostic failures. Without cancellation,
-uncaught failure is thrown after drainage;
-a persisted failed terminal journal result is not added here.
-
-Physical `close` drops live frames without invoking logical cleanup. This is not
-native `Composition.ensure`, which must run on host shutdown. Replay reconstructs
-registrations and captured values from the pinned program and accepted outcomes.
-Native resources must be reacquired; callbacks/iterators are never serialized.
-The internal control handles are valid only within their owning evaluator/scope.
-
-Use registered cleanup for this guarantee. Cancellation does not run arbitrary
-JavaScript finally in discarded body iterators. No compiler translation, lexical
-context API, independently cancellable lexical scope, fork group or checkpoint
-format is introduced. Host-level scoped middleware still wraps ordinary execution.
+[Scoped Guests](src/scoped-guest.ts) join nested scopes before resuming the
+caller. Each frame drains registered cleanup in reverse order before returning
+a result or propagating failure. Cancellation preserves any cleanup already
+running, including nested work. Replay reconstructs registrations from the
+pinned program and accepted outcomes. Reacquire physical resources on restart.
 
 ## Critical body regions
 
@@ -154,16 +104,9 @@ current Turn. Ordinary acquisition remains GuestWork and does not advance code.
 
 The evaluator owns snapshot decoding, source/runtime compatibility and partial
 restore cleanup. The durable host owns accepted history, checkpoint anchoring,
-replay policy and the returned Guest's lifetime. There is no second execution
-interface or mandatory capture method on Guest.
-
-## Serialized command boundary
-
-The execution-worker adapter implements Guest across a byte channel. Hosting/recovery
-consume the same Guest interface for local and remote execution; wire commands and
-responses are private to the adapter. Uncertain advancement discards an incarnation;
-the journal's accepted history reconstructs a fresh one. Program selection and input
-admission happen before acquisition; execution-worker also transports optional checkpoints.
+replay policy and the returned Guest's lifetime. After uncertain advancement,
+[execution-worker](../execution-worker/README.md) discards the incarnation and
+recovery reconstructs a fresh Guest from accepted history.
 
 ## Pinned program acquisition
 
@@ -229,82 +172,30 @@ middleware's saved-format selection, never to an uncertain restore operation.
 
 The caller's scope owns Guest disposal and evaluator resources. The invocation wrapper
 is frozen when bound; its already-normalized input remains caller-owned and must stay
-immutable. Registry/placement customization uses ordinary scoped APIs. The Lua journeys
-exercise replay and checkpoint restoration across local/MessageChannel placement; they
-do not implement deployed bootstrap or a public artifact registry. Artifact identity
-still requires complete dependency accounting before a hash can be described as covering
-the full implementation.
-
-## Scoped program resolution
-
-`createProgramResolver(composition, name, driver)` supplies the ordinary Api
-`resolve` operation. Pass `resolver.operations.resolve` to `createProgramExecution`
-for scoped artifact selection and placement middleware. Resolution does not acquire
-a Guest. Pin verification and format checks remain in program execution; capture
-uses the adapter belonging to the exact Guest. A supported restore failure must
-propagate rather than silently acquire a fresh Guest.
+immutable. Use `createProgramResolver(composition, name, driver)` for scoped
+artifact selection and placement middleware. Pass `resolver.operations.resolve`
+to [program execution](src/program.ts).
 
 ## Generic evaluator kernels
 
-A `Kernel<Program, Input, Prepared, Y>` prepares an evaluator recipe without
-creating a live Guest or advancing authored code. `PreparedProgram` contains
-`acquire` and optional `checkpoints`. `ResolvedProgram` extends that same contract
-with the verified program reference; there is no second acquisition protocol.
-This is a shared preparation capability built from existing acquisition and
-checkpoint contracts, not a new execution primitive. Binding directly inside an
-artifact resolver remains appropriate when a separate preparation API adds no value.
-The concrete Prepared type preserves an adapter's required checkpoint capability
-or its absence, along with native yields and result/request types.
+`Kernel.prepare` binds a program and input without starting authored code.
+It returns `acquire` and optional `checkpoints`. Each acquisition creates an
+independent Guest. Keep the program and input immutable.
 
 ```ts
 const kernel = createKernel(runtime.composition, "evaluator", driver);
 const prepared = yield * kernel.operations.prepare(program, input);
-// A trusted artifact resolver supplies the verified identity alongside prepared.
-// Existing createProgramExecution, recovery and hosting own the remaining flow.
 ```
 
-Checkpoint adapters may recognize their Guests by object identity. Prefer execution
-middleware when intercepting Guest methods. If acquisition decoration replaces the
-Guest object, it must also adapt checkpoint capture to unwrap it and restoration to
-rewrap restored Guests. Keeping the original adapter alongside a replacement Guest
-can silently disable capture; preparation decoration alone does not preserve that
-capability. With recovery, use its existing execution facade:
+Use `recovery.execution.around` to intercept Guest methods while preserving
+object identity. Replacing the Guest can silently disable checkpoint capture.
+A wrapper must unwrap on capture and rewrap on restore.
 
-```ts
-yield *
-  recovery.execution.around({
-    *resume(args, next) {
-      trace("resume");
-      return yield* next(...args);
-    },
-  });
-```
-
-The adapter continues to capture the original Guest; restored Guests installed in
-this execution scope receive the same method middleware.
-
-Kernel preparation is a useful scoped boundary for evaluator selection and for
-wrapping acquisition. `around`/`install` are ordinary Runtime composition. Policies
-must preserve input and program identity; they cannot grant permission or replace
-journal validation. Prepared values are recipes, not exclusive leases or authority.
-
-`createScopedKernel<I, R, Q>()` evaluates TypeScript `ScopedProgram` callables via
-`createScopedGuest`. It advertises no checkpoints. Lua's `createLuaKernel` binds
-source and input to the existing checkpoint-capable Lua evaluator. Neither
-preparation nor acquisition starts an authored body. Repeated acquisition produces
-independent Guests; the supplied input and program must remain immutable.
-
-The kernel owns evaluator semantics and compatibility checks. The resolver owns
-artifact verification and pinned program identity; the host owns grants and
-advancement, and the journal owns acceptance. Checkpoint bytes do not establish
-journal provenance. A kernel does not implement another recovery loop.
-
-These factories own no persistent native resource requiring kernel.close. Acquisition
-owns physical resources in its surrounding scope; Guest.close disposes an incarnation.
-An adapter requiring a shared worker/connection must acquire that resource explicitly
-in an outer scope and bind it to the driver. No implicit global evaluator lifetime.
-Validation, compilation, model guidance and optional inspection remain separate
-capabilities, not mandatory kernel methods. TypeScript execution is not a sandbox.
+The [TypeScript kernel](src/scoped-kernel.ts) is replay-only and runs trusted
+code without sandboxing. Lua supports checkpoints. The kernel checks evaluator
+compatibility, the resolver verifies the pinned artifact and the journal
+establishes acceptance. Checkpoint bytes alone cannot prove journal provenance.
+Acquire shared workers or connections in an outer scope.
 
 ## Capability replies and authored control flow
 

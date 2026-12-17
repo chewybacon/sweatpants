@@ -1,21 +1,34 @@
-# yo-chat
+# Legacy yo-chat
 
-Reference chat app using the local SQLite journal host and worker placement.
+This demo uses [the primitive SQLite host](src/server/local-chat-application.ts)
+and local tool workers. For v2, see [yo-chat-v2](../yo-chat-v2/README.md).
 
 ## Run
 
-From the repository root:
-
 ```sh
+pnpm --filter @sweatpants/model-provider-pi-ai dev:auth:login
 pnpm --filter yo-chat dev
-pnpm --filter yo-chat check
-pnpm --filter yo-chat build
 ```
 
-The development server listens on http://localhost:8000. Configure model credentials
-with `pnpm --filter @sweatpants/model-provider-pi-ai dev:auth:login` and select a
-model with `DEFAULT_CHAT_MODEL_PROVIDER` and `DEFAULT_CHAT_MODEL_ID`.
-See [operations](docs/ops.md) for storage and production startup.
+Open http://localhost:8000. For a production build, run `pnpm --filter yo-chat build`
+then `pnpm --filter yo-chat server` with the same configuration. Keep
+`.sweatpants/auth.json` and environment credentials private.
+
+| Setting                           | Purpose                                                 |
+| --------------------------------- | ------------------------------------------------------- |
+| `DEFAULT_CHAT_MODEL_PROVIDER`     | Provider in the installed Pi model catalog              |
+| `DEFAULT_CHAT_MODEL_ID`           | Model id for that provider                              |
+| `ALLOWED_CHAT_MODELS_JSON`        | Optional array of allowed `{ provider, id }` selections |
+| `UNSAFE_ALLOW_ANY_CHAT_MODEL=yes` | Development override for the allow-list                 |
+| `MCP_TOOL_RUNTIME`                | Only `local` is supported                               |
+| `AWS_REGION`                      | Region when using a Bedrock model                       |
+
+The app resolves storage through `chatStorageFromEnv` and requires a persistent
+SQLite path. The default authority file is
+`apps/yo-chat/.data/yo-chat.sqlite.primitive-v2`, with metadata in its `.metadata`
+sidecar. Back up both files consistently while the app is stopped. Old
+ProgramDriver databases are not migrated into this journal format. Memory and
+Postgres authority configurations are rejected by this app entry.
 
 ## Tools
 
@@ -34,25 +47,12 @@ accepted outcomes. Tests can use the same definitions with in-process placement.
 Card draw declares an unsafe retry policy: accepted cards replay unchanged. A
 started draw without an accepted outcome stops recovery with `outcome_unknown`.
 
-## Retired deployments
-
-The old yo-chat AgentCore and Cloudflare chat/tool deployment wiring, legacy
-program factories, compatibility tool definitions and deployment launchers have
-been removed. `MCP_TOOL_RUNTIME` only accepts `local`. Framework runtime packages
-and their independent acceptance coverage remain available. Standalone metadata
-and task workers are separate from this retired chat deployment.
-
-The journal host uses a separate `.primitive-v2` database; it does not reinterpret
-old ProgramDriver history. The old ProgramDriver inspector is unavailable on this
-host.
-
-## Acceptance coverage
-
-Central acceptance journeys exercise the same tools in-process and in workers,
-including elicitation, nested sampling, completion, cancellation and replay:
+## Verification
 
 ```sh
+pnpm --filter yo-chat check
 pnpm --filter @sweatpants/acceptance test yo-chat
 pnpm --filter yo-chat test:acceptance
-pnpm land
 ```
+
+See [browser tests](e2e/README.md) for optional smoke and live-provider checks.

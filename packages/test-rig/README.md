@@ -4,13 +4,9 @@ Private deterministic test infrastructure for Sweatpants framework acceptance.
 
 ## Start here
 
-Acceptance authors should normally read:
-
-1. [`../platform-acceptance/AUTHORING.md`](../platform-acceptance/AUTHORING.md)
-2. [`src/scenario.ts`](./src/scenario.ts)
-3. A causal example such as [`../platform-acceptance/src/__tests__/message-order.acceptance.test.ts`](../platform-acceptance/src/__tests__/message-order.acceptance.test.ts)
-
-Use `withTestScenario`; do not begin with the low-level promise barriers.
+Read [the scenario API](src/scenario.ts) and [a message ordering example](../platform-acceptance/src/__tests__/message-order.acceptance.test.ts).
+Run the same scenario against in-process and HTTP bindings where possible.
+Explain boundary-specific exceptions.
 
 ## Mental model
 
@@ -32,14 +28,20 @@ const transcript = yield * turn.settled();
 
 This is race-free because scenario mode buffers model requests and elicitations until the script consumes them.
 
-## Package map
+## Vocabulary
 
-- `src/scenario.ts` — primary authoring API. Adapts low-level promises into causal Effection operations.
-- `src/index.ts` — owns complete rig lifecycle: simulator, application, binding, conversation runtime, poisoning, verification, timeouts, and cleanup.
-- `src/model.ts` — Simulacrum/OpenAI Responses boundary. Captures real HTTP provider requests and emits parser-compatible SSE responses. Scenario requests use a strict FIFO arrival buffer.
-- `src/chat.ts` — low-level conversation, turn, delta, authoritative snapshot, elicitation, cancellation, refresh, and transcript barriers over the real chat client.
-- `src/transport.ts` — low-level response-stream open/checkpoint/disconnect/reconnect handle.
-- `src/history.ts` — canonical normalization of OpenAI Responses input for assertions.
+- `s.conversation(options)` creates or reuses a durable conversation.
+- `yield* conversation.send(message)` returns a first-class turn.
+- `yield* s.model.request(expectation?)` consumes the next provider request.
+- `yield* request.respond.*` controls the provider response.
+- `yield* turn.elicit(key)` consumes a named elicitation.
+- `yield* turn.textDelta(expectation)` observes streamed text.
+- `yield* turn.settled()` requires successful completion.
+- `yield* turn.failure(expectation?)` requires failure and optionally validates it.
+- `yield* turn.cancel()` waits for server-side cancellation.
+- `yield* conversation.supersede(message)` replaces an active turn.
+- `yield* conversation.reopen()` creates a fresh client session with the same durable ID.
+- `s.streams` exposes causal response-stream open/event/checkpoint/reconnect operations.
 
 ## Two authoring levels
 
@@ -51,7 +53,7 @@ This is race-free because scenario mode buffers model requests and elicitations 
 
 `withTestRig`, `rig.model.expectRequest`, and raw chat/transport handles remain available for unusual interactions. Low-level `withTestRig` retains fail-fast unmatched-request poisoning by default. Set `unmatchedRequests: "buffer"` only when intentionally mixing the low-level API with causal consumption.
 
-Framework acceptance use of the escape hatch requires a `scenario-escape-hatch:` rationale as documented in `AUTHORING.md`.
+Framework acceptance use of the escape hatch requires a `scenario-escape-hatch:` rationale.
 
 ## Invariants
 

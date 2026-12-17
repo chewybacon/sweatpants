@@ -13,11 +13,7 @@ by its tests. Use the live runners to try edits without replacing it.
 
 ## Reproduce the frontend extraction
 
-The installed dependency is now `@scriptc/compiler@0.3.6`, owned exclusively by
-`packages/v2/codemode-compiler-frontend-typescript`. Its pnpm patch exposes the two
-internal frontend modules; the package-owned adapter closes tsgo in `finally` and
-checks that the requested root survives lowering. The lockfile pins the release
-and patch. Optional LLVM/native runtime payloads are excluded.
+See the [ScriptC dependency policy](../../../packages/v2/codemode-compiler-frontend-typescript/README.md#dependency-and-upgrade-policy) before upgrading.
 
 From this repository, with Node 24.22.0 and workspace dependencies installed:
 
@@ -37,27 +33,9 @@ pnpm --filter @sweatpan.ts/acceptance test __tests__/applications/scriptc-scheme
 The recorded path checks source and IR hashes. Only absolute source paths
 are normalized. Passing fixture tests alone cannot verify fresh compilation.
 
-## Boundary and limitations
-
-`project.mjs` is an experiment for this recorded module, **not a compiler for
-arbitrary ScriptC modules**. It selects the named export and its lifted closure;
-it does not execute the generated module initializer or entrypoint. That is valid
-for this source, which has no top-level effects or imports. Supporting modules
-requires an explicit initialization and effect-admission design.
-
-The supported path is string locals, explicit capture cells, closure calls,
-string concatenation, ordinary generator yields, assignment, return, and
-try/finally. Other encountered expression/statement kinds reject. A synchronous
-closure must have one return statement. ScriptC's unreachable runtime fence is
-preserved as a workflow failure rather than erased. Binding object identity is
-shared between the parent and capture; the existing Scheme IR verifier checks it.
-
-This projection intentionally interprets yield as a workflow exchange. It does
-not implement JavaScript generator objects, `.next`/`.return`, delegated yield,
-Promise/async semantics, or the ScriptC runtime ABI. Cancellation remains the
-Scheme kernel's explicit protocol and preserves cleanup on repeated requests.
-The strings are an elicitation probe, not a demonstrated typed `ctx.elicit` SDK
-adapter. TypeScript source spans supply yield-site debug metadata.
+The [projector](project.mjs) handles the recorded generator and lifted closure.
+It skips module initialization and interprets yields as workflow exchanges.
+Do not rely on import side effects or general JavaScript generator semantics.
 
 ## Live frontend path
 

@@ -124,9 +124,7 @@ while (true) {
 }
 ```
 
-There is no queue, broadcast, acknowledgement protocol or background task. Processing
-before the next pull provides sequencing, not durable acknowledgement. Record through
-an appropriate domain capability when acceptance must survive recovery.
+Pull order gives sequencing. Record durable acknowledgements through a domain capability.
 
 Acquire and consume inside an owned scope. Exit that scope on early return or consumer
 failure; merely breaking a loop while retaining its owner does not invalidate the
@@ -147,8 +145,7 @@ Recovery reconstructs the stream and its consumption order from the pinned progr
 `createStreamApi` can decorate this source when its composition understands the same
 instructions. Native composition is not a translator for Guest domain instructions.
 See [streamChat](../chat/README.md#guest-chat-loop) for a direct Guest stream and callback
-runner. Public acceptance covers pull ordering, terminal retention, scoped API wrapping,
-duplicate/concurrent access rejection and cancellation invalidation on both runtimes.
+runner.
 
 ## API-backed streams
 

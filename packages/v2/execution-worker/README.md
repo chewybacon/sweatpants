@@ -35,8 +35,8 @@ Any failed/interrupted exchange, error response or mismatched correlation fences
 proxy. No command is retried on that incarnation. Its owner closes it, forcibly joins
 remote physical shutdown via terminate(), then reacquires for journal replay. A lost
 resume response may mean the remote computation advanced; it does not authorize
-another effect delivery. This adapter does not add automatic host retries or a second
-command log. Checkpoint capture/restore uses the same connection when the evaluator supplies it.
+another effect delivery. The adapter never retries automatically. Optional
+checkpoint capture and restore use the same connection.
 
 Normal close requests disposal and waits for acknowledgement, then invokes terminate
 as the final physical resource barrier. A poisoned proxy skips the uncertain channel
@@ -59,7 +59,6 @@ The server admits at most one unanswered incoming request, including queued requ
 the proxy rejects incoming calls. Guest incarnation/sequence checks remain local to
 this adapter. A successful advancement replies with Turn directly; successful close
 replies with undefined. Delivery exceptions use the connection's diagnostic reply.
-There is no second GuestResponse envelope or correlation layer in the reply.
 
 The public surface includes the proxy/server and local/worker assembly factories with their options. Assembly
 imports Transport and WireCodec from connection. Callers consume Guest and Turn from

@@ -24,7 +24,7 @@ The description function and selected catalog above are application-owned. Bindi
 contract text may contain schema projections, but is never a validator or grant.
 Authoring describes capabilities; it does not sample a model. Validation does not
 admit or run a program. Scoped `around` and `install` select trusted behavior per
-operation, using the existing Runtime API. No new dispatcher or ownership loop.
+operation through the Runtime API.
 
 ## Local Node environment
 

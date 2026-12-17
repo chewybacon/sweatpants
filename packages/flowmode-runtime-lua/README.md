@@ -39,6 +39,9 @@ intrinsics. Lexical environment and unwind inspection are unavailable; consumers
 may display raw VM frames and checkpoint state. The scoped-handoffs scheduler and
 durable timers are not supported by this runtime.
 
+Restore snapshots only from trusted storage. Fuel accounting survives
+restoration. Repeated cancellation must preserve suspended cleanup.
+
 ## Build and verification
 
 `pnpm wasm:build` downloads Piccolo at a pinned revision, verifies its archive

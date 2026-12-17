@@ -5,8 +5,7 @@ The common IR is a bounded **Scheme S-expression dialect**, carried as text in
 it; it is not the interchange representation. No ScriptC nodes cross this boundary.
 
 `WorkflowFrontend<Input, Y>.lower` produces that module in an ordinary Operation.
-`WorkflowTarget<Artifact>.emit` consumes it. These are contracts, not a new scoped
-service or middleware registry. Assemblies select implementations explicitly and
+`WorkflowTarget<Artifact>.emit` consumes it. Assemblies select implementations and
 own compiler resource lifetimes. Compilation does not acquire a Guest or grant
 permission to invoke a capability.
 
@@ -48,13 +47,8 @@ Those distinctions live in authoring declarations and the host's bindings. The
 TypeScript frontend receives selected effect declarations; syntax such as
 `ctx.elicit` resolves to one of them before lowering.
 
-The current experiment lowers that call to `yield-at` with an effect request and
-decodes it into the existing `CapabilityRequest { effect, input }`. No new kernel
-opcode, effect registry or delivery mechanism was introduced. The message/string
-payload encoding remains bounded to this fixture; general payload lowering and
-sampling authoring still need their own consumers. In particular, streaming model
-sampling must retain its existing stream contract rather than being flattened
-into a new compiler-specific sampling primitive.
+The fixture lowers that call to `yield-at` and decodes the effect request as
+`CapabilityRequest { effect, input }`. It supports message/string payloads only.
 
 ## Linking a compiled entry
 
@@ -67,8 +61,7 @@ metadata into that identity. This type alone does not verify untrusted artifacts
 
 The module's existing effect map describes required imports; linking neither grants
 those effects nor installs handlers. The host still selects grants, validates
-requests/replies and prepares the matching kernel. No additional import registry,
-child execution mechanism or runtime lifetime is introduced.
+requests/replies and prepares the matching kernel.
 
 The Scheme and Lua packages implement this contract for their documented bounded
 profiles. Both receive capability Outcomes as data; unwrapping

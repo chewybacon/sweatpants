@@ -17,7 +17,7 @@ Caller owns connection disposal and must not wrap these operations in another
 transaction on the same connection.
 
 `serialization` is an existing scoped API facade with
-`resolve(): Operation<Serializer, Y>`. There is no new serializer helper framework.
+`resolve(): Operation<Serializer, Y>`.
 Resolution runs before the transaction begins; it may suspend. Current authority and
 ownership are read after the lock is acquired, so cancellation or replacement that
 wins during resolution fences the later settlement. Encoding and the decision do

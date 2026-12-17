@@ -3,7 +3,6 @@
 `createResponseSubscriptions` selects an output source through an ordinary Api;
 `createElicitationHandler` supplies a typed client handler without importing an
 executable tool definition. Both support `.operations`, `.around`, and `.install`.
-These are generic capability contracts, not a complete client session or wire protocol.
 
 Subscriptions retain their acquisition source and scope. Middleware can wrap `next`
 for frame observation. Cursor format and source identity belong to the application;
@@ -40,12 +39,9 @@ server execution, and already-submitted answers may still complete. Commands do 
 optimistically change history or retry; a rejected promise may represent lost receipt
 acknowledgement. Applications own validation, authorization and receipt recovery.
 
-This external-store subscription reports invalidation of finite observation state.
-It is not a producer stream or durable event log. Existing `ResponseSubscriptions`
-remain the capability for consuming application-defined streamed response frames.
-Listeners must not throw. Only the snapshot wrapper is frozen; transports supply
-readonly view data. No polling, pagination, streaming delta protocol or transport
-implementation is selected by the client.
+External-store subscriptions report invalidation. Use `ResponseSubscriptions`
+for streamed frames. Listeners must not throw. Only the snapshot wrapper is
+frozen. Transports supply readonly view data.
 
 ## Correlated questions and rendering trees
 
@@ -92,8 +88,7 @@ methods, browser storage, retry or connection ownership.
 
 The [standalone example](../../../apps/yo-chat-v2/README.md#standalone-picker-durable-rpc)
 composes `createChatClient` with its own HTTP adapter and retained-command policy.
-The conversation example uses its own conversation projection. Neither requires a
-public tool-specific protocol or a second framework client implementation.
+The conversation example supplies its own projection.
 
 Interaction views separate durable observation (`state`: `waiting`, `replied`, `cancelled`,
 `failed`), local reply delivery (`delivery`: `idle`, `sending`, `unconfirmed`) and current

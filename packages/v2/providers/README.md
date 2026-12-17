@@ -27,9 +27,7 @@ for display and planning. `measureContextBudget(info, { tokens, kind }, reserved
 computes remaining context from a count of the exact next request, including tools
 and media. `kind` preserves measured versus estimated counts. Unknown limits produce
 unknown fit; exceeding a known limit produces false. Output reservations also respect
-the model output cap. No tokenizer, automatic truncation, summarization, cumulative
-billing store or enforcement middleware is installed by this helper. A previous
-response's total usage is not a count of the next prompt.
+the model output cap. Count the next prompt separately from previous response usage.
 
 Usage preserves reasoning and cache-write breakdowns without double counting, and
 unreported values remain unknown. Costs are reported adapter/SDK costs rather than
@@ -52,5 +50,4 @@ frames. Never return a subscription from an already-exited scope or retry infere
 by calling `next` twice.
 
 Context counting requires a driver for the exact prepared request, including tools
-and media. Preserve `measured` versus `estimated` provenance. No tokenizer or
-universal token estimate is provided. Budget arithmetic remains pure.
+and media. Distinguish measured counts from estimates.

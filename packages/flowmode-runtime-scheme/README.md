@@ -7,7 +7,7 @@ but have different language and recovery contracts.
 The root, `/node`, `/worker`, `/language`, and `/manifest` exports preserve the
 Playground evaluator previously packaged as `scheme-runtime`. Its scoped
 `SchemeEvaluationPort` owns bounded evaluator sessions. Durable-tool replay
-reconstructs a session after host loss. See [Playground](docs/playground.md).
+reconstructs a session after host loss.
 
 The `/execution/*` exports contain the portable evaluator, authoring/linking,
 inspection and kernel assembly used by Execution. They preserve lexical frames,
@@ -27,7 +27,15 @@ semantic differences; convergence is a separate design change. TypeScript
 compilation remains in `flowmode-compiler-scheme`. The scoped scheduler and durable
 timers are not supported here.
 
+`checkSchemeProgram` checks syntax, expansion, bindings and known lexical
+arities without running effects. Runtime values and termination remain unchecked.
+
 ## Build and verification
+
+Docker uses [the pinned linux/arm64 toolchain](toolchain.json). Other hosts
+need emulation. The custom metering pass bounds Wasm control flow only.
+Native memory and wall time need separate limits. See [licenses](licenses/).
+Run `pnpm wasm:verify` to rebuild Playground and compare the checked-in assets.
 
 `pnpm wasm:build` builds Playground's assets with the pinned Docker toolchain.
 `pnpm execution:build` builds the checkpoint evaluator with that same toolchain

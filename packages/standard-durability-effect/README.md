@@ -15,6 +15,6 @@ import { effect, effectProgram } from "@sweatpants/standard-durability-effect";
 
 This is the extracted experiment, preserving its documented limits: explicit scoped
 composition for isolated bindings, native error channels, and no general inference
-of additional Effect services. See experiments/standard-durability/effect-adapter.md.
+of additional Effect services.
 It complements the existing runtime-effect execution adapter; it does not wrap
 Effection or implement another scheduler.

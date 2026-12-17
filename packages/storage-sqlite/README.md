@@ -75,6 +75,3 @@ name; kernel validation ignores them. A foreign `sp_*` object fails the open
 closed with `sqlite_namespace_collision` and is never deleted or modified.
 Write co-tenant rows through your own connection; the kernel binding is
 kernel-exclusive for writes.
-
-See `docs/chat-application-configuration.md` in the repository root for the
-author-facing guide.

@@ -5,7 +5,7 @@ bounded response alone is not a bounded query. This adapter's cost tests run SQL
 in local workerd, capture `meta.rows_read` / `meta.rows_written`, and inspect
 `EXPLAIN QUERY PLAN` for the executed reads.
 
-Run `pnpm -C packages/storage-d1 test`. The cost suite is also part of `pnpm land`.
+Run `pnpm -C packages/storage-d1 test`.
 
 ## Measured baseline
 

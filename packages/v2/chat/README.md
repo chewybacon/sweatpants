@@ -19,9 +19,7 @@ const inference = yield * context.operations.prepare({ model, history, tools });
 Here `selectCompletedWindow` is application policy. A strategy can read scoped
 contexts, select a window, or apply a summary using the compaction helpers below.
 Delegating to `next` retains the default compatibility and complete-tool-group checks;
-a replacement driver or short circuit owns its own validation. Middleware and driver
-installations follow normal caller-scope inheritance and cleanup. The API introduces
-no journal or persistence behavior. Pure helpers remain available for direct use.
+a replacement driver or short circuit owns its own validation.
 
 `prepareChatInference` prepares a detached model-facing context from accepted history
 and an explicit selected model. It returns `{ model: { provider, api, id }, request }`.
@@ -42,15 +40,9 @@ if (result.ok) {
 }
 ```
 
-Every assistant history entry carries its originating selection. Model identity
-compares provider, API and ID; host resolution must pin the underlying configuration.
-An alias whose configuration changes is not an immutable model version. The request
-selection should be reproducible from accepted conversation inputs. Reading a mutable
-"current model" preference inside replay is unsafe: record that decision/input first.
-For explicitly selected requests, never silently substitute the latest model in the
-delivery handler. The Host-policy pattern below instead selects inside the recorded
-sampling exchange and retains that decision in its accepted result. Previously
-accepted inference replays without resolving the original provider again.
+Each assistant entry records its provider, API and model ID. Pin the underlying
+configuration too. For explicit selection, record the choice before inference
+and honor it on delivery. For dynamic selection, see [host policy](#host-model-and-sampling-policy).
 
 Switches happen at inference boundaries after all outstanding tool calls have matching
 results. Assembly rejects duplicate call IDs, unmatched results and unresolved tool
@@ -65,10 +57,7 @@ history. It does not assert that all provider transcript formats are interchange
 adapters still validate their own format, tool and media restrictions.
 
 Model input modalities, requested reasoning levels and output limits are checked before
-dispatch. This is not token counting or compaction. `measureContextBudget` in providers
-can assess a count of the resulting request. A future compactor can supply an explicit
-summary plus retained history while preserving the original journal. No mutable
-conversation store, automatic routing policy or additional runtime primitive is added.
+dispatch. Use `measureContextBudget` with a count of the prepared request.
 
 ## Explicit compaction
 
@@ -77,11 +66,8 @@ The current view must be complete, and the cut cannot leave any tool call withou
 its result. Empty, instruction-only and out-of-range prefixes reject. Boundary
 selection is explicit policy; this helper does not choose what facts may be lost.
 
-Journal that request and its generated summary using an installed effect. Summary
-generation can itself consume a provider stream in the effect handler; it needs no
-special journal mechanism. Validate the response as a nonblank string before
-acceptance. If model selection/prompt policy for summarization is dynamic, include
-those in the effect input too, following the same pinning rule as normal inference.
+Journal the request and summary through an effect. Include dynamic model and
+prompt choices in its input. Validate the summary as a nonblank string before acceptance.
 
 ```ts
 const request = prepareChatCompaction(history, through);
@@ -132,7 +118,7 @@ return (
 ```
 
 `runChat(scope, options)` drains that same stream in a child logical scope and
-awaits the optional `event` callback between pulls. It adds no second chat loop.
+awaits the optional `event` callback between pulls.
 Omitting the callback drains progress without recording. Consumer failure or early
 exit must exit the owning scope; failure outside `next` does not itself poison a
 subscription. Duplicate subscriptions and overlapping pulls reject. The terminal
@@ -156,9 +142,7 @@ exceptions propagate without conversion or retry.
 
 Returned history contains the complete logical conversation, correlated tool results
 and accepted model provenance. Caller history and progress data are detached. Catalog
-and Guest consumption order must remain reproducible across journal replay. This
-helper adds no persistence, automatic compaction, parallel tools or session supervisor.
-Without sampling middleware there is no built-in round budget.
+and Guest consumption order must remain reproducible across journal replay.
 
 ## Host model and sampling policy
 
@@ -184,7 +168,10 @@ yield * sampling.around(limitChatRounds(4));
 yield * effects.install(sampleEffect, (req) => drainSample(sampling.operations.stream(req)));
 ```
 
-`inferStream` yields provisional text deltas and completes with `{ model: { provider, api, id }, response }` (and may retain additional accepted metadata such as prepared input and token counts). Use `drainSample(sampling.operations.stream(request), onDelta?)` when draining to the terminal `Outcome`. The default sampling driver checks returned provenance against the selected model. Replacement drivers and short-circuit middleware are trusted assembly and own those obligations themselves. No second provider stream implementation is introduced.
+`inferStream` yields provisional text deltas and returns `{ model: { provider, api, id }, response }`
+plus optional metadata. Use `drainSample(sampling.operations.stream(request), onDelta?)`
+for the terminal `Outcome`. The default driver checks provenance against the selected
+model. Replacement drivers and short-circuit middleware must perform that check.
 
 `limitChatRounds(maxRounds)` is optional ordinary sampling middleware. Configuration
 must be a positive safe integer. It rejects exhausted/invalid rounds before selection
@@ -198,16 +185,14 @@ Expected denials use `{ ok: false, error: { code, message, sample? } }`. Record 
 Outcome through the effect boundary. A denial is not a thrown delivery failure: once
 accepted, reopening with a larger limit does not re-run inference or turn it into an
 allowed tool batch. The Guest surfaces the recorded denial as failure. Delivery
-exceptions still escape unsettled. Unlike the earlier loop-local guard, a denied
-sample is retained in the error rather than emitted as normal assistant progress.
+exceptions escape unsettled. A denied sample stays in the error.
 
 An accepted success records the selected model and response. Recovery replays it
 without invoking model policy, preparation or providers again; the next unaccepted
 inference can see a new scoped policy. Selection is not independently pinned before
 sample acceptance. If a decision must survive failed/unaccepted attempts too, pin it
 in admitted input or a separate recorded exchange. Never treat this API as permission
-to retry uncertain provider delivery. Mutable model aliases also require explicit
-configuration/version policy.
+to retry uncertain provider delivery.
 
 ## Recoverable progress
 

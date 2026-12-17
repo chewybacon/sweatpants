@@ -2,6 +2,7 @@
 
 Language-neutral workflow kernel contracts, lifecycle helpers, composition, and inspection.
 
-See [architecture and contracts](./ARCHITECTURE.md) for the existing implementation
-and [the Flowmode plan](../../docs/workspace/FLOWMODE.md) for remaining promotion
-work. The package move preserves current interfaces and behavior.
+The [kernel contracts](src/index.ts) identify the program and snapshot format.
+Verify the program digest before loading code. Restore only compatible snapshots
+from trusted storage. Physical disposal releases compute. Logical cancellation
+can suspend while the evaluator runs cleanup.
