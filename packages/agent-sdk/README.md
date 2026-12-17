@@ -43,6 +43,8 @@ middleware checks that output while the journal accepts the raw outcome; the gue
 applies its output transform after resumption. Use the resulting handler map with
 the journal-capable host's `effects` option.
 
+Derive the invocation ID from durable state so replay preserves provider-visible identity.
+
 `tool.invoke(rawInput, callId)` yields serializable journal requests.
 `tool.invokeWith(rawInput, callId, dispatch)` runs the same inferred body through
 caller-owned native capabilities, with the dispatcher's yielded protocol. The

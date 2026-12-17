@@ -100,6 +100,10 @@ records an attempt before dispatch. If recovery finds no accepted outcome,
 calling the handler again. Accepted outcomes replay without dispatch under either
 policy. This detects uncertainty, not whether the effect actually happened.
 
+A Stop receipt confirms admission. A retry still targets the original turn.
+An unresolved unsafe attempt blocks settlement. If another turn has begun,
+the [host](app.ts) reports `INTERRUPT_ALREADY_SETTLED` without cancelling it.
+
 Concrete placement preserves the authored result without requiring `.output(...)`:
 
 ```ts

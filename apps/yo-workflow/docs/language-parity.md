@@ -88,30 +88,6 @@ fresh and restored executions. Its fixture compiles the real SDK developer tool
 through the public compiler packages; it supplies deterministic caller source,
 not a model-authoring or browser-validation claim.
 
-## Automatic compiler integration
-
-The shared frontend and Scheme/Lua targets now live in `packages/flowmode-compiler*`.
-Execution's Cloudflare worker imports the ordinary SDK tool; `workflowPlugin()` in
-Astro's Vite configuration attaches both artifacts, and the selected language
-chooses its compiled definition. The Node conformance adapter retains standalone
-artifact imports to verify compiler-free artifact consumption.
-
-The Vite tests exercise edits, invalid source, recovery, type dependency changes,
-inline execute generators and production builds. Persisted Execution runs pin the
-program digest and explicitly reject loading changed code (`workflow_source_changed`).
-This adds no hot migration of continuations and promotes no experimental evaluator,
-structured scheduler or timer capability.
-
-## Runtime package ownership
-
-`flowmode-runtime-lua` owns the Piccolo VM, evaluation port, portable state codec,
-kernel and replay loop. The app retains capability schemas, sampling/decision
-policy, authoring prompts and UI events. `flowmode-runtime-scheme` owns both the
-existing Playground session evaluator and the separate Execution checkpoint
-kernel. This package move does not replace either Scheme language implementation.
-Both runtime packages own reproducible Wasm build inputs and generated assets;
-app loaders no longer depend on experiment build output directories.
-
-The shared backend still uses `createWorkflowProgramDriver`. Playground recovery
-remains durable-tool replay; Execution remains the continuation-checkpoint consumer.
-No scheduler, timer, or additional Lua inspection capabilities are introduced.
+Execution pins the program digest and rejects changed code with
+`workflow_source_changed`. Both languages use `createWorkflowProgramDriver`.
+Playground uses tool replay. Execution restores continuation checkpoints.

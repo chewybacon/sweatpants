@@ -11,31 +11,10 @@ This package provides:
 - mocked unit-test runtime support
 - opt-in live AgentCore e2e tests for runtime lifecycle and sampling assumptions
 
-## Memory and lifecycle findings
-
-See:
-
-```txt
-docs/memory-and-session-lifecycle.md
-```
-
-That document captures the live investigation findings around:
-
-- measured Node/cgroup memory for AgentCore runtime sessions
-- Cost Explorer GB-hour interpretation
-- why terminal tool sessions previously continued billing
-- explicit `StopRuntimeSession` behavior
-- paused vs terminal lifecycle semantics
-- per-run cost estimates for `book_flight`
-- live e2e validation coverage
-
-Key conclusion:
-
-```txt
-Actual measured host memory is small (~60–80 MiB cgroup, ~100–120 MiB RSS).
-The main cost lever is AgentCore runtime-session duration.
-Terminal tool sessions must explicitly call StopRuntimeSession.
-```
+Session duration drove the measured cost more than memory usage
+(roughly 60–80 MiB per cgroup in the original probe). Stop terminal
+sessions explicitly and keep paused sessions resumable. See the
+[lifecycle contract](#runtime-session-lifecycle-contract).
 
 ## Tests
 

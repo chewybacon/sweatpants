@@ -212,7 +212,7 @@ const checks: readonly RegisteredCheck[] = [
     };
   }),
   // The former REQ-010 deployment-shell retention check was superseded by
-  // removal of inactive apps during the framework rewrite (see apps/README.md).
+  // removal of inactive apps during the framework rewrite.
   check("E9", ["REQ-002", "REQ-013"], () => {
     const srcTrees = [
       ...listFiles(join(repoRoot, "packages")),

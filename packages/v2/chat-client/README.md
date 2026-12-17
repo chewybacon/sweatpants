@@ -83,12 +83,6 @@ Unknown/malformed payloads require application schema validation; materializatio
 validates placement. Generic activity/media, archive anchors and partial-tree updates
 are not covered by this small model.
 
-File and flight acceptance journeys use these package exports through React and
-non-React consumers. They cover typed command/history rejection at compile time,
-answered and cancelled history after SQLite reopen, independent subscriber lifetimes,
-lost acknowledgements and overlapping/nested tools. The application decoders and
-renderers remain examples; no framework-specific render objects enter the shared view.
-
 ## Tool interaction sources
 
 `ToolInteractionSource` is a transport-independent subscription boundary over

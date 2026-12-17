@@ -71,8 +71,7 @@ requests/replies and prepares the matching kernel. No additional import registry
 child execution mechanism or runtime lifetime is introduced.
 
 The Scheme and Lua packages implement this contract for their documented bounded
-profiles. The public-tool acceptance journey and older journal/reopen experiments
-consume those implementations. Both receive capability Outcomes as data; unwrapping
+profiles. Both receive capability Outcomes as data; unwrapping
 is visible in compiled IR. Neither promises arbitrary module graphs, equal caller
 language coverage or portable inspection. The legacy program identity prefixes are
 retained as opaque compatibility tags.

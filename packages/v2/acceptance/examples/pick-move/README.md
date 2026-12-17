@@ -21,17 +21,6 @@ A hosted player is independently addressable: `await sol.invoke("practice-1", tu
 
 Set `X: null` to leave that seat's questions with the caller. The host does not need to know whether the caller is a person, a UI or another program. `run` then yields control back to the application with a typed question and `respond(move)`; run again after answering. Both model seats run headlessly to completion. The local host currently supports one routed elicit per program, in-process sampled responders and a trusted human caller; it does not implement remote agents or HTTP.
 
-## Lower-level reference rig (not required to play)
-
-[`game.ts`](game.ts) contains the referee and the players. The referee asks `yield* ctx.elicit.pickMove(turn)` for both X and O. The sampled player declares `.samples()` and calls `yield* ctx.sample({ prompt, schema: move })`. The human receives the same turn and a callback bound to this offer. Neither author opens a journal.
-
-```ts
-const match = openMatch(runtime, db, matchId, players, { X: "opus/1", O: "sol/1" });
-yield * match.play();
-```
-
-`players` maps versioned configuration references to implementations: for example, `{ kind: 'sampled', sample: request => sampleJson(provider, request) }` for each model or `{ kind: 'human', present(turn, respond) { ... } }` for a seat-authorized picker. Changing a seat affects only future dispatches. The host, not the browser, owns the match object and credentials. Send a human only their turn and bound answer capability. Submitting `respond({ position: 4 })` records their choice; the owner explicitly calls `play()` to continue. No HTTP endpoint or authentication service is supplied here.
-
-[`match.ts`](match.ts) separates recording a player's result, settling the exact referee offer, and driving the board. After reconnect, supply the current lineup, the same match ID and database, and the responders needed for outstanding work. The lineup is not stored; each dispatched request retains its own addressee. Version the reference when changing a configuration's meaning. An occupied model attempt with unknown outcome is not a license to sample again. Keep one command owner per match; this example is not a distributed worker scheduler.
-
-See [the public acceptance journeys](../../__tests__/applications/pick-move-lineup.acceptance.test.ts) for four lineups, persisted choices, wrong targets, contention, malformed and occupied moves, and scripted model traffic through the real SDK. No live provider is required.
+Keep one command owner per [match](match.ts). Version player references when
+their configuration changes. Reconcile an occupied model attempt before
+sampling again. See the [dispatch tests](../../__tests__/applications/pick-move-lineup.acceptance.test.ts).
