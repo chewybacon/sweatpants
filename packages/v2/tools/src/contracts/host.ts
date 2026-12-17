@@ -1,3 +1,4 @@
+import type { ReplyAcceptance } from "@sweatpan.ts/durable/program";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Api, Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
@@ -5,12 +6,10 @@ import type { DecisionProvider } from "@sweatpan.ts/providers";
 import type { z } from "zod";
 import type { GuestPlacement } from "@sweatpan.ts/execution";
 import type {
-  Acceptance,
   RootAdmissionRequest,
   RootAdmissionCode,
   RootAdmissionResult,
   JournalSnapshot,
-  InteractionRegistration,
   OwnedJournal,
   ResolutionGrant,
 } from "@sweatpan.ts/durable";
@@ -32,10 +31,10 @@ export type ToolInteractionRecord = {
 );
 
 /** Detached observation: no connection-bound history readers escape a command.
- * `interaction` carries the exact grant for the current wait; `interactionHistory` lists
+ * `interactionHistory` lists
  * the tool's declared elicitations in journal order. */
 export type ToolHostSnapshot<R> = JournalSnapshot<R, CapabilityRequest, unknown> & {
-  readonly interaction?: InteractionRegistration;
+  readonly occupied?: true;
   readonly interactionHistory: readonly ToolInteractionRecord[];
 };
 
@@ -52,8 +51,10 @@ export interface InvocationReply {
 }
 
 export interface InvocationInteraction {
+  readonly context: unknown;
+  readonly blocking: boolean;
   readonly target: InvocationTarget;
-  /** Authored elicit alias on `target.program` (the `ctx.ask.<key>` name). */
+  /** Authored elicit alias on `target.program` (the `ctx.elicit.<key>` name). */
   readonly key: string;
   readonly grant: ResolutionGrant;
   readonly request: CapabilityRequest;
@@ -91,7 +92,7 @@ export type InvocationStep<R> =
     };
 
 export interface InvocationDriverMethods<R, Y> {
-  /** Accept one exact reply (if supplied), then advance. A failed step may
+  /** A duplicate only projects current state. Use bare next() to continue. A failed step may
    * already have committed acceptance. Bare steps neither wait for input nor take over attempts. */
   next(reply?: InvocationReply): Operation<InvocationStep<R>, Y>;
 }
@@ -116,7 +117,7 @@ export type ToolInput<T extends InvocationProgram> = StandardSchemaV1.InferInput
 
 /** Terminal return type inferred from an executable tool's body. */
 export type ToolResult<T extends InvocationProgram> = T extends {
-  readonly call: (...args: never[]) => Operation<Outcome<infer R, never>, CapabilityRequest>;
+  readonly body: (...args: never[]) => Operation<infer R, unknown>;
 }
   ? R
   : unknown;
@@ -167,7 +168,7 @@ export type ToolHostMethods<Y> = {
     tool: InvocationProgram,
     execution: string,
     reply: InvocationReply,
-  ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
+  ): Operation<ReplyAcceptance, Y>;
   /** Observe registered waits across the owned tree without advancing; reads are not simultaneous. */
   interactions(
     tool: InvocationProgram,

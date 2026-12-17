@@ -73,8 +73,10 @@ export function createStandaloneHandlers<T extends InvocationProgram, Y>(
           }
           if (method === "PUT") {
             const result = yield* tools.respond(tool, execution, answer!);
-            accepted = { receipt: result.entry.receipt, duplicate: result.duplicate };
-            step = yield* tools.run(tool, execution);
+            accepted = { receipt: result.receipt, duplicate: result.duplicate };
+            if (!result.duplicate) {
+              step = yield* tools.run(tool, execution);
+            }
           }
           const snapshot = yield* tools.read(tool, execution);
           if (!snapshot) {

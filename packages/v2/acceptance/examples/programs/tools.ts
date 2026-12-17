@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 
 export const issue = defineEffect({
   key: "tickets/issue",
@@ -18,9 +18,12 @@ const flight = z.object({ route: z.string() });
 export const reserveSeat = defineTool("reserve-seat/1")
   .parameters(flight)
   .elicits({ chooseSeat: approve })
-  .execute(function* ({ route }, ctx) {
-    return yield* ctx.ask.chooseSeat(route);
-  });
+  .execute(
+    function* ({ route }, ctx) {
+      return yield* ctx.elicit.chooseSeat(route);
+    },
+    { result: "outcome" },
+  );
 
 export const bookFlight = defineTool("book-flight/1")
   .named("book")
@@ -28,8 +31,11 @@ export const bookFlight = defineTool("book-flight/1")
   .capabilities({ reserveSeat, issue })
   .execute(function* (input, ctx) {
     const seat = yield* ctx.call.reserveSeat(input);
-    const ticket = yield* ctx.call.issue(input.route + ":" + seat);
-    return { seat, ticket };
+    if (!seat.ok) {
+      return { declined: true as const };
+    }
+    const ticket = yield* unwrap(ctx.call.issue(input.route + ":" + seat.value));
+    return { seat: seat.value, ticket };
   });
 
 export const selectRoute = defineTool("route/1")
@@ -37,7 +43,7 @@ export const selectRoute = defineTool("route/1")
   .parameters(z.string())
   .elicits({ approve })
   .execute(function* (route, ctx) {
-    return yield* ctx.ask.approve(route);
+    return yield* unwrap(ctx.elicit.approve(route));
   });
 
 export const counts = { transforms: 0, outputs: 0, samples: 0 };
@@ -65,7 +71,7 @@ export const advise = defineTool("advise")
         criteria: { true: "Helpful", false: "Irrelevant" },
       },
     });
-    const code = yield* ctx.ask.approve(tip.text);
+    const code = yield* unwrap(ctx.elicit.approve(tip.text));
     return {
       code,
       text: tip.text,
@@ -95,8 +101,8 @@ export const issueTicket = defineTool("issue/1")
     }),
   )
   .execute(function* ({ route, bad }, ctx) {
-    const code = yield* ctx.ask.approve(route);
-    const id = yield* ctx.call.issue(route + code);
+    const code = yield* unwrap(ctx.elicit.approve(route));
+    const id = yield* unwrap(ctx.call.issue(route + code));
     if (route === "wrong!") {
       return { id: 42 } as unknown as { id: string };
     }
@@ -107,7 +113,7 @@ export const arrange = defineTool("arrange")
   .parameters(z.string())
   .capabilities({ issueTicket })
   .execute(function* (route, ctx) {
-    return yield* ctx.call.issueTicket({ route });
+    return yield* unwrap(ctx.call.issueTicket({ route }));
   });
 
 export const echo = defineTool("echo")
@@ -128,7 +134,7 @@ export const nested = defineTool("nested")
   .parameters(z.object({ name: z.string() }))
   .elicits({ nestedForm })
   .execute(function* ({ name }, ctx) {
-    return yield* ctx.ask.nestedForm(name);
+    return yield* unwrap(ctx.elicit.nestedForm(name));
   });
 
 type Tree = { children: Tree[] };

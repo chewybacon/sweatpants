@@ -47,6 +47,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     expect(a).toEqual({
       target: { execution: "a", program: playTtt.id },
       key: "pickMove",
+      blocking: true,
+      context: { board: empty, seat: "X" },
       grant: a.grant,
       request: { effect: pickMove.id, input: { board: empty, seat: "X" } },
     });
@@ -60,7 +62,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       command(() => games.respond(playTtt, "a", { grant: forged, outcome: move(4) })),
     ).rejects.toMatchObject({ code: "GRANT_UNKNOWN" });
     const untouched = await command(() => games.read(playTtt, "a"));
-    expect(untouched?.interaction).toMatchObject({ state: "waiting", grant: a.grant });
+    expect(untouched?.interactionHistory).toMatchObject([{ state: "waiting" }]);
+    expect(await command(() => games.interactions(playTtt, "a"))).toEqual([a]);
 
     // The command owner stops after acceptance and before the Guest sees the move.
     const accepted = await command(() =>
@@ -75,10 +78,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     games = configure();
     const parked = await command(() => games.read(playTtt, "a"));
     expect(parked?.status).toBe("running");
-    expect(parked?.interaction).toBeUndefined();
+    expect(await command(() => games.interactions(playTtt, "a"))).toEqual([]);
     expect(parked?.interactionHistory).toEqual([
       {
-        sequence: 0,
+        sequence: 1,
         effect: pickMove.id,
         input: { board: empty, seat: "X" },
         state: "replied",
@@ -92,20 +95,20 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const retried = await command(() =>
       games.respond(playTtt, "a", { grant: a.grant, outcome: move(4) }),
     );
-    expect(retried).toMatchObject({ duplicate: true, entry: { receipt: accepted.entry.receipt } });
+    expect(retried).toMatchObject({ duplicate: true, receipt: accepted.receipt });
     await expect(
       command(() => games.respond(playTtt, "a", { grant: a.grant, outcome: move(0) })),
     ).rejects.toMatchObject({ code: "REPLY_CONFLICT" });
     const successor = await command(() => games.read(playTtt, "a"));
-    expect(successor?.interaction).toMatchObject({ state: "waiting", grant: resumed.grant });
+    expect(await command(() => games.interactions(playTtt, "a"))).toEqual([resumed]);
     expect(successor?.interactionHistory.map((item) => item.state)).toEqual(["replied", "waiting"]);
     expect(successor?.interactionHistory[1]).toMatchObject({ input: { board: centre, seat: "O" } });
 
     // B never moved.
     const other = await command(() => games.read(playTtt, "b"));
-    expect(other?.interaction).toMatchObject({ state: "waiting", grant: b.grant });
+    expect(await command(() => games.interactions(playTtt, "b"))).toEqual([b]);
     expect(other?.interactionHistory).toEqual([
-      { sequence: 0, effect: pickMove.id, input: { board: empty, seat: "X" }, state: "waiting" },
+      { sequence: 1, effect: pickMove.id, input: { board: empty, seat: "X" }, state: "waiting" },
     ]);
 
     // Uninterrupted advancement reaches the same board.

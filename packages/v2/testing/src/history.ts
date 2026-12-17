@@ -1,8 +1,26 @@
+import type { Publication } from "@sweatpan.ts/durable/program";
 import type { Operation } from "@standard-durability/core";
-import type { Accepted, AcceptedHistory, Journal, JournalPosition } from "@sweatpan.ts/durable";
+import type {
+  Accepted,
+  AcceptedHistory,
+  Journal,
+  JournalPosition,
+  JournalSnapshot,
+  InteractionRegistration,
+} from "@sweatpan.ts/durable";
 
 /** Collect a small journal fixture for assertions; production recovery reads bounded pages. */
-export function* readJournal<R, Q, V, E, S, Y>(journal: Journal<R, Q, V, E, S, Y>) {
+export function* readJournal<R, Q, V, E, S, Y>(
+  journal: Journal<R, Q, V, E, S, Y>,
+): Operation<
+  JournalSnapshot<R, Q, S> & {
+    history: Accepted<Q, V, E>[];
+    interaction?: InteractionRegistration;
+    occupied?: true;
+    publications?: readonly Publication[];
+  },
+  Y
+> {
   const snapshot = yield* journal.read();
   const history: Accepted<Q, V, E>[] = [];
   while (history.length < snapshot.history.end.position) {

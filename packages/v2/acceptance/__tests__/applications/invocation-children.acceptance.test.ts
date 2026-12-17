@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { it, expect, onTestFinished } from "vitest";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { defineTool, createToolHost } from "@sweatpan.ts/tools";
+import { defineTool, unwrap, createToolHost } from "@sweatpan.ts/tools";
 import { sqliteToolStorage } from "@sweatpan.ts/storage-sqlite/node";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -19,20 +19,20 @@ const middle = defineTool("iteration/middle")
   .parameters(z.object({ value: z.number() }))
   .capabilities({ leaf })
   .execute(function* (input, ctx) {
-    return yield* ctx.call.leaf(input);
+    return yield* unwrap(ctx.call.leaf(input));
   });
 const root = defineTool("iteration/root")
   .parameters(z.object({ value: z.number() }))
   .capabilities({ middle })
   .execute(function* (input, ctx) {
-    return yield* ctx.call.middle(input);
+    return yield* unwrap(ctx.call.middle(input));
   });
 
 const gameParent = defineTool("iteration/game-parent")
   .parameters(z.object({}))
   .capabilities({ playTtt })
   .execute(function* (_, ctx) {
-    return yield* ctx.call.playTtt({});
+    return yield* unwrap(ctx.call.playTtt({}));
   });
 
 forEachRuntime(<Y>(runtime: Runtime<Y>) => {

@@ -240,14 +240,13 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
           },
           recovery,
           matches: isDeepStrictEqual,
-          *configure({ host, effects }) {
+          *configure({ effects }) {
             for (const tool of collidingTools) {
               const request = { effect: chooseFlight.elicits.pickFlight.id, input: [] };
-              const before = yield* host.operations.deliveryMode(request);
+              const before = yield* effects.installed(request.effect);
               const rejected = yield* runtime.composition.catchError(
                 () =>
                   installSelectedElicitHandlers(
-                    host,
                     effects,
                     tool,
                     {
@@ -265,7 +264,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
                 },
               );
               expect(rejected).toContain("Duplicate elicit effect ID");
-              expect(yield* host.operations.deliveryMode(request)).toBe(before);
+              expect(yield* effects.installed(request.effect)).toBe(before);
             }
             // Rejection must leave no server implementation installed. Installing
             // one now succeeds; the retained client route below must still park.
@@ -274,7 +273,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
             });
             const failure = yield* runtime.composition.catchError(
               () =>
-                installSelectedElicitHandlers(host, effects, chooseFlight, {
+                installSelectedElicitHandlers(effects, chooseFlight, {
                   ...plan,
                   routes: { ...plan.routes, pickFlight: "server" },
                 }),
@@ -283,7 +282,7 @@ forEachRuntime(<Y,>(runtime: Runtime<Y>) => {
               },
             );
             expect(failure).toContain("Missing selected server handler: pickFlight");
-            yield* installSelectedElicitHandlers(host, effects, chooseFlight, plan, {
+            yield* installSelectedElicitHandlers(effects, chooseFlight, plan, {
               *pickFlight() {
                 throw new Error("Client route executed an unselected server handler");
               },

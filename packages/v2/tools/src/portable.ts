@@ -6,7 +6,7 @@ import type { OwnedJournal, PendingRequest } from "@sweatpan.ts/durable";
 import type { ToolEffects } from "./contracts/internal.ts";
 import { childHostingResult, type ChildHostingResult } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolProgram } from "./contracts/authoring.ts";
 import type { InvocationProgram, InvocationReply, ToolHostOptions } from "./contracts/host.ts";
 import { isAuthoredTool } from "./define-tool.ts";
 import { createToolRunner, routingPolicy } from "./routing.ts";
@@ -42,7 +42,7 @@ type Refusal = (code: string) => unknown;
  * not strand a child that has already issued a ticket. Handler exceptions never
  * enter this generator: they leave an occupied delivery in the child journal. */
 function checked({ tool, accepts }: Binding, refusal: Refusal) {
-  const definition = tool as ToolDefinition<
+  const definition = tool as ToolProgram<
     InvocationProgram["context"],
     InvocationProgram["capabilities"],
     InvocationProgram["elicits"],
@@ -176,26 +176,13 @@ export function createPortableHost<Y>(
     if (!declaration || child.link.program !== target.program) {
       return false;
     }
-    const { interactions } = child.journal;
     return yield* runtime.composition.catchError(
       function* () {
-        yield* respondToInteraction(
-          runtime,
-          {
-            request: interactions.request,
-            respond(key, value) {
-              const recorded = { ...value, reply };
-              return interactions.respond(key, recorded);
-            },
-          },
-          declaration,
-          reply,
-        );
-        return true;
+        return yield* respondToInteraction(runtime, declaration, reply, child.journal.responses);
       },
       function* (error) {
         if (error instanceof InteractionReplyInvalid) {
-          return false;
+          return false as const;
         }
         throw error;
       },

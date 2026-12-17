@@ -5,11 +5,11 @@ import ts from "typescript-api";
 
 import { contractText, type Shape, type Contracts } from "@sweatpan.ts/tools/portable";
 
-// Follow the same path as ToolResult<T>: call -> Operation -> successful Outcome.
+// Like ToolResult<T>, expose the body result, not the parent call's domain success.
 // Do not couple extraction to the type parameter order of ToolDefinition.
 function terminalResult(checker: ts.TypeChecker, definition: ts.Type) {
-  const call = definition.getProperty("call");
-  const operation = call && checker.getTypeOfSymbol(call).getCallSignatures()[0]?.getReturnType();
+  const body = definition.getProperty("body");
+  const operation = body && checker.getTypeOfSymbol(body).getCallSignatures()[0]?.getReturnType();
   if (operation?.symbol?.name !== "Operation") {
     return undefined;
   }
@@ -18,16 +18,7 @@ function terminalResult(checker: ts.TypeChecker, definition: ts.Type) {
   if (resultIndex < 0) {
     return undefined;
   }
-  const outcome = checker.getTypeArguments(operation as ts.TypeReference)[resultIndex];
-  if (!outcome?.isUnion()) {
-    return undefined;
-  }
-  const success = outcome.types.find((branch) => {
-    const ok = branch.getProperty("ok");
-    return ok && checker.getTypeOfSymbol(ok) === checker.getTrueType();
-  });
-  const value = success?.getProperty("value");
-  return value && checker.getTypeOfSymbol(value);
+  return checker.getTypeArguments(operation as ts.TypeReference)[resultIndex];
 }
 
 function projectResult(checker: ts.TypeChecker, result: ts.Type): Shape {
@@ -92,10 +83,16 @@ function projectResult(checker: ts.TypeChecker, result: ts.Type): Shape {
           throw new Error(path + "." + key + ": nonportable key");
         }
         const isOptional = Boolean(prop.flags & ts.SymbolFlags.Optional);
+        const field = checker.getTypeOfSymbol(prop);
+        // Inferred object unions add optional, undefined-only fields for keys
+        // from the other branches. Only absence is portable for those fields.
+        if (isOptional && field.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Never)) {
+          continue;
+        }
         if (!isOptional) {
           required.push(key);
         }
-        entries.push([key, visit(checker.getTypeOfSymbol(prop), path + "." + key, isOptional)]);
+        entries.push([key, visit(field, path + "." + key, isOptional)]);
       }
       return {
         type: "object",

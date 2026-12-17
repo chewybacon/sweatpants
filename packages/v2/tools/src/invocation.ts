@@ -13,6 +13,55 @@ import type {
 } from "./contracts/host.ts";
 import { InvocationError } from "./invocation-error.ts";
 
+/** Project the result of a retry without acquiring a Guest. The caller can
+ * explicitly continue with next() if the original drive never happened. */
+export function* inspectInvocation<Y, T extends InvocationProgram>(
+  host: ToolHostMethods<Y>,
+  tool: T,
+  execution: string,
+): Operation<InvocationStep<ToolResult<T>>, Y> {
+  const snapshot = yield* host.read(tool, execution);
+  if (!snapshot) {
+    throw new InvocationError("MISSING", { target: { execution, program: tool.id } });
+  }
+  if (snapshot.status === "completed") {
+    return { done: true, state: "completed", value: snapshot.value };
+  }
+  if (snapshot.status === "cancelled") {
+    return { done: true, state: "cancelled", reason: snapshot.reason, failure: snapshot.failure };
+  }
+  const interactions = yield* host.interactions(tool, execution);
+  if (snapshot.occupied) {
+    return {
+      done: false,
+      state: "stopped",
+      stop: { state: "yielded", reason: "uncertain-effect" },
+      interactions,
+    };
+  }
+  const [first, ...others] = interactions.filter((item) => item.blocking);
+  if (first) {
+    const child =
+      snapshot.children?.find((link) => link.childId === first.target.execution) ??
+      (snapshot.children?.length === 1 ? snapshot.children[0] : undefined);
+    if (child) {
+      return {
+        done: false,
+        state: "waiting",
+        interactions: [first, ...others],
+        stop: { state: "child", reason: "waiting", childId: child.childId },
+      };
+    }
+    return { done: false, state: "waiting", interactions: [first, ...others] };
+  }
+  return {
+    done: false,
+    state: "stopped",
+    stop: { state: "yielded", reason: "accepted-pending" },
+    interactions,
+  };
+}
+
 /** Lazy scoped driver acquisition: opens nothing until the first `next()`. */
 export function* createInvocationDriver<Y, T extends InvocationProgram>(
   runtime: Runtime<Y>,
@@ -42,7 +91,10 @@ export function* createInvocationDriver<Y, T extends InvocationProgram>(
           resolved = true;
         }
         if (reply) {
-          yield* host.respond(tool, execution, reply);
+          const receipt = yield* host.respond(tool, execution, reply);
+          if (receipt.duplicate) {
+            return yield* inspectInvocation(host, tool, execution);
+          }
         }
         if (terminal) {
           return terminal;

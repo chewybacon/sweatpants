@@ -2,9 +2,10 @@ import type { z } from "zod";
 import type { toolSample } from "../sampling.ts";
 import type { toolDecision } from "../decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Operation } from "@standard-durability/core";
+import type { Operation, Outcome } from "@standard-durability/core";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { LogicalScope, ScopeInstruction } from "@sweatpan.ts/execution";
+import type { Operations } from "@sweatpan.ts/hosting/program";
 import type { EffectCapabilities } from "@sweatpan.ts/hosting";
 import type {
   DecisionAnswerFor,
@@ -64,35 +65,9 @@ export interface ToolContext<
 > {
   /** Calls declared capabilities, returning their domain Outcomes as data.
    * Rejection does not implicitly throw; the host separately grants authority. */
-  readonly capabilities: {
-    readonly [K in keyof UserCapabilities<D>]: UserCapabilities<D>[K]["call"];
-  };
-  /** Calls declared capabilities and unwraps the Outcome (throwing on domain failure).
-   * Use `ctx.capabilities` when you want to branch on `outcome.ok`. */
-  readonly call: {
-    readonly [K in keyof UserCapabilities<D>]: UserCapabilities<D>[K] extends EffectDefinition<
-      unknown,
-      infer R,
-      infer I,
-      unknown,
-      unknown
-    >
-      ? (context: I) => Operation<R, CapabilityRequest>
-      : never;
-  };
-  /** Requests declared elicitations and unwraps the Outcome (throwing on decline).
-   * Use `ctx.elicit` when you want to branch on `outcome.ok`. */
-  readonly ask: {
-    readonly [K in keyof L]: L[K] extends EffectDefinition<
-      unknown,
-      infer R,
-      infer I,
-      unknown,
-      unknown
-    >
-      ? (context: I) => Operation<R, CapabilityRequest>
-      : never;
-  };
+  readonly capabilities: Operations<UserCapabilities<D>>;
+  /** Apply the selected capability. Domain rejection remains data. */
+  readonly call: ToolContext<D, L, Y>["capabilities"];
   /** Logical scope owning the body's registered cleanup and critical regions. */
   readonly scope: LogicalScope;
   /** Record a side effect's result so replays return it without re-running. Omitted keys match by call order. */
@@ -108,7 +83,7 @@ export interface ToolContext<
   ): Operation<T, CapabilityRequest>;
   /** Request a declared external interaction, preserving its input and Outcome types.
    * Domain rejection is data for authored control flow, not a delivery failure. */
-  elicit<K extends keyof L>(key: K, ...args: Parameters<L[K]["call"]>): ReturnType<L[K]["call"]>;
+  readonly elicit: Operations<L>;
 }
 
 /**
@@ -121,13 +96,17 @@ export interface ToolDefinition<
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
   R,
+  Success = R,
+  Failure = never,
 > extends EffectDefinition<
   StandardSchemaV1.InferOutput<S>,
-  R,
+  Success,
   StandardSchemaV1.InferInput<S>,
-  R,
-  never
+  Success,
+  Failure
 > {
+  /** Only a declared outcome crosses an owned call without a domain success wrapper. */
+  readonly callResult: "value" | "outcome";
   /** Optional default model-facing tool name (independent of the versioned durable `id`). */
   readonly name?: string | undefined;
   /** Model-facing text; declaration alone does not expose the tool. */
@@ -146,6 +125,28 @@ export interface ToolDefinition<
     ctx: ToolContext<D, L, Y>,
   ) => Operation<R, CapabilityRequest | ScopeInstruction>;
 }
+
+/** A host runs the body to R. The parent call contract is separate. */
+export type ToolProgram<
+  S extends StandardSchemaV1,
+  D extends Record<string, EffectDefinition>,
+  L extends Record<string, EffectDefinition>,
+  R,
+> = ToolDefinition<S, D, L, R, unknown, unknown>;
+
+type ToolBody<
+  S extends StandardSchemaV1,
+  D extends Record<string, EffectDefinition>,
+  L extends Record<string, EffectDefinition>,
+  Sampled extends boolean,
+  Decided extends boolean,
+  R,
+> = <Y>(
+  input: StandardSchemaV1.InferOutput<S>,
+  ctx: ToolContext<D, L, Y> &
+    (Sampled extends true ? ToolSampler : unknown) &
+    (Decided extends true ? ToolDecider : unknown),
+) => Operation<R, CapabilityRequest | ScopeInstruction>;
 
 /**
  * Immutable builder retaining schema, capability, elicitation, sampling, and decision inference.
@@ -176,13 +177,18 @@ export interface ToolBuilder<
     : () => ToolBuilder<S, D & { decide: ToolDecisionEffect }, L, Sampled, true>;
   /** Refine the portable result. Native invocation still infers the body's return type. */
   output(schema: StandardSchemaV1): Pick<ToolBuilder<S, D, L, Sampled, Decided>, "execute">;
-  /** Finish the declaration, inferring the terminal result from the body. */
-  execute<R>(
-    body: <Y>(
-      input: StandardSchemaV1.InferOutput<S>,
-      ctx: ToolContext<D, L, Y> &
-        (Sampled extends true ? ToolSampler : unknown) &
-        (Decided extends true ? ToolDecider : unknown),
-    ) => Operation<R, CapabilityRequest | ScopeInstruction>,
-  ): ToolDefinition<S, D, L, R>;
+  /** Forward the declared domain result once. Direct execution still returns the body result. */
+  execute<R extends Outcome<unknown, unknown>>(
+    body: ToolBody<S, D, L, Sampled, Decided, R>,
+    options: { readonly result: "outcome" },
+  ): ToolDefinition<
+    S,
+    D,
+    L,
+    R,
+    Extract<R, { ok: true }>["value"],
+    Extract<R, { ok: false }>["error"]
+  >;
+  /** Treat the result as data, including objects with an ok property. */
+  execute<R>(body: ToolBody<S, D, L, Sampled, Decided, R>): ToolDefinition<S, D, L, R>;
 }

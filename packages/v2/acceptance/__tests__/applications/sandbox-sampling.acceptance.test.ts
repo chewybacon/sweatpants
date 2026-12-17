@@ -163,6 +163,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
     const host = () =>
       createSamplingHost(runtime, {
         program,
+        tool: language === "tool" ? (structured ? structuredTool : rpsTool) : undefined,
         journal: store.open(),
         model,
         provider: provider.operations,
@@ -324,7 +325,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         throw new Error("Expected move");
       }
       rig.store.reopen();
-      expect(await rig.run({ cancel: waiting.grant.requestId }).result).toMatchObject({
+      expect(await rig.run({ cancel: waiting.pending.id }).result).toMatchObject({
         state: "cancelled",
       });
       expect(rig.peer.requests).toHaveLength(1);

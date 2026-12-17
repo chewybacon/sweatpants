@@ -6,7 +6,7 @@ import { verifyOwner } from "@sweatpan.ts/durable/owned";
 import type { GuestPlacement } from "@sweatpan.ts/execution";
 import { childHostingResult, type EffectCapabilities } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolProgram } from "./contracts/authoring.ts";
 import type {
   InvocationProgram,
   ToolHostOptions,
@@ -137,7 +137,7 @@ export function createToolRunner<Y>(runtime: Runtime<Y>, options: Recipe<Y>) {
   }
 
   function select(
-    program: string,
+    { id: program, callResult }: { id: string; callResult: "value" | "outcome" },
     request: string,
     explicit?: OwnedBinding<Y>,
     existing?: ChildLink,
@@ -153,7 +153,7 @@ export function createToolRunner<Y>(runtime: Runtime<Y>, options: Recipe<Y>) {
     // The binding revision identifies an explicit deployment. For a default
     // placement the policy revision owns that same obligation.
     const binding = JSON.stringify([
-      "owned/1",
+      callResult === "outcome" ? "owned/outcome/1" : "owned/1",
       routing?.revision ?? null,
       routing?.fallback ?? "authored",
       options.simulation ? "simulation" : "normal",
@@ -165,6 +165,7 @@ export function createToolRunner<Y>(runtime: Runtime<Y>, options: Recipe<Y>) {
     if (existing && (existing.binding !== binding || (!explicit && routing?.fallback === "none"))) {
       if (
         existing.binding === undefined &&
+        callResult === "value" &&
         options.legacyLocal &&
         !explicit &&
         !routing &&
@@ -198,7 +199,7 @@ export function createToolRunner<Y>(runtime: Runtime<Y>, options: Recipe<Y>) {
     L extends Record<string, EffectDefinition>,
     R,
   >(
-    tool: ToolDefinition<S, D, L, R>,
+    tool: ToolProgram<S, D, L, R>,
     binding: Pick<ToolSessionOptions<unknown, unknown, NoInfer<R>, Y>, "journal" | "child"> & {
       configure?(
         context: ToolRunContext<Y, StandardSchemaV1.InferOutput<S>, NoInfer<R>>,
@@ -263,7 +264,7 @@ export function createToolRunner<Y>(runtime: Runtime<Y>, options: Recipe<Y>) {
         tool: child,
         *select(pending, existing) {
           const explicit = yield* slot.operations.selected();
-          const chosen = select(child.id, pending.id, explicit, existing);
+          const chosen = select(child, pending.id, explicit, existing);
           if (existing) {
             yield* verifyOwner(runtime.composition, journal, session.recovery, matches);
           }

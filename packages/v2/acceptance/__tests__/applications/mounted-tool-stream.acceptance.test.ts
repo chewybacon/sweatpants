@@ -8,16 +8,14 @@ import { createRecovery, type ResolutionGrant } from "@sweatpan.ts/durable";
 import {
   createEffectCapabilities,
   createHosting,
-  createJournalPresentation,
-  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { defineTool } from "@sweatpan.ts/tools";
 import {
+  respondToInteraction,
   createToolAcquisition,
   createToolAdmission,
   projectToolContract,
-  installElicitHandlers,
   type ElicitHandlers,
 } from "@sweatpan.ts/tools/internal";
 import {
@@ -92,7 +90,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           if (!marked.ok) {
             throw new Error("Stamp failed");
           }
-          const answer = yield* ctx.elicit("approval", `Approve ${input.topic}?`);
+          const answer = yield* ctx.elicit.approval(`Approve ${input.topic}?`);
           if (!answer.ok) {
             throw new Error("Declined");
           }
@@ -165,11 +163,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
 
       function mount() {
         const journal = store.open();
-        const presentation = createJournalPresentation(
-          runtime.composition,
-          "mount-presentation",
-          journal,
-        );
         const admission = createToolAdmission(runtime, "mount-admission", tool, journal);
         const effects = createEffectCapabilities(runtime, "streamed-effects");
         const acquisition = createToolAcquisition(runtime, effects, tool, "streamed-acquisition");
@@ -194,37 +187,32 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           journal,
           recovery: recovery.operations,
           attempts: journal.attempts,
-          interactions: journal.interactions,
+          local: acquisition.local(journal.resources),
           handle: acquisition.handle,
         });
         function* run() {
           yield* effects.install(stamp);
           yield* host.around(acquisition.admission);
-          yield* installElicitHandlers(host, effects, tool);
           yield* installGuestRetention(runtime.composition, host, recovery, journal);
           return yield* host.operations.run();
         }
         // Re-present existing registration/terminal state without acquiring a Guest.
         // Only a boundary that still needs advancement enters hosting.
         async function connect(connection: ResponseStreamRig<Frame>) {
-          let page = await start(() => presentation.operations.read()).result;
-          if (page.state.status === "running" && !page.state.interaction) {
+          let state = await start(journal.read).result;
+          if (state.status === "running" && !state.publications?.length) {
             await start(run).result;
-            page = await start(() => presentation.operations.read()).result;
+            state = await start(journal.read).result;
           }
           expect(acquisitions).toBe(disposals);
-          const state = page.state;
-          if (
-            state.status === "running" &&
-            state.interaction?.state === "waiting" &&
-            state.pending
-          ) {
+          const item = state.publications?.[0];
+          if (item) {
             connection.publish({
               kind: "elicitation",
               tool: tool.id,
-              effect: state.pending.request.effect,
-              grant: state.interaction.grant,
-              input: state.pending.request.input,
+              effect: item.request.effect,
+              grant: item.grant,
+              input: item.request.input,
             });
           } else if (state.status === "completed") {
             connection.publish({ kind: "completed", value: state.value });
@@ -240,12 +228,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           connect,
           answer(grant: ResolutionGrant, outcome: Outcome<unknown, unknown>) {
             return start(function* () {
-              const answers = yield* installEffectReplies(
-                host,
-                effects.grant(tool.elicits),
-                journal.interactions,
+              return yield* respondToInteraction(
+                runtime,
+                tool,
+                { grant, outcome },
+                journal.resources,
               );
-              return yield* answers.respond(grant, outcome);
             }).result;
           },
         };
@@ -340,7 +328,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           expect(event.value).toEqual(original);
         }
         original = event.value;
-        expect(contextParses).toBe(0); // Host forwarding did not execute or parse a handler.
+        expect(contextParses).toBe(1); // Submission normalized the input once before publication.
         const answer = await client(original);
         const beforeAnswer = acquisitions;
         await expect(mounted.answer(original.grant, { ok: true, value: 123 })).rejects.toThrow(
@@ -365,8 +353,8 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect({ records, clientCalls, contextParses, responseParses }).toEqual({
         records: 1,
         clientCalls: 1,
-        contextParses: 1,
-        responseParses: 2,
+        contextParses: 2, // One host normalization and one client decode.
+        responseParses: 1, // Exact retries bypass the resolver.
       });
       expect(stamped).toBe(1); // Original server default runs once, never during projection or replay.
       expect(defaultAnswers).toBe(0); // Participant policy does not install the elicitation default.

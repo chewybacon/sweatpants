@@ -177,7 +177,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.object({}))
       .elicits({ confirm })
       .execute(function* (_input, ctx) {
-        const answer = yield* ctx.elicit("confirm", { prompt: "Proceed?" });
+        const answer = yield* ctx.elicit.confirm({ prompt: "Proceed?" });
         if (!answer.ok) {
           throw new Error("Denied");
         }
@@ -376,7 +376,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.object({}))
       .elicits({ pickChoice })
       .execute(function* (_input, ctx) {
-        const res = yield* ctx.elicit("pickChoice", { slot: "A" });
+        const res = yield* ctx.elicit.pickChoice({ slot: "A" });
         if (!res.ok) {
           throw new Error("Denied");
         }
@@ -386,7 +386,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.object({}))
       .elicits({ pickChoice })
       .execute(function* (_input, ctx) {
-        const res = yield* ctx.elicit("pickChoice", { slot: "B" });
+        const res = yield* ctx.elicit.pickChoice({ slot: "B" });
         if (!res.ok) {
           throw new Error("Denied");
         }

@@ -36,7 +36,7 @@ export const referee = defineTool("lineup/referee/1")
     let seat: Seat = "X";
     while (true) {
       const legalPositions = board.flatMap((cell, i) => (cell === null ? [i] : []));
-      const answer = yield* ctx.elicit("pickMove", { board, seat, legalPositions });
+      const answer = yield* ctx.elicit.pickMove({ board, seat, legalPositions });
       if (!answer.ok) {
         throw new Error("Move request failed", { cause: answer.error });
       }
@@ -67,7 +67,7 @@ export const humanPlayer = defineTool("lineup/human/1")
   .parameters(turnSchema)
   .elicits({ pickMove })
   .execute(function* (input, ctx) {
-    const answer = yield* ctx.elicit("pickMove", input);
+    const answer = yield* ctx.elicit.pickMove(input);
     if (!answer.ok) {
       throw new Error("Player declined");
     }

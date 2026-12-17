@@ -1,3 +1,4 @@
+import type { Publication } from "@sweatpan.ts/durable/program";
 import type { BufferedStream, RuntimeExecution } from "@sweatpan.ts/runtime";
 import type { All, Branch, Race, CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { Api, Context, Handler, Operation, Outcome } from "@standard-durability/core";
@@ -137,6 +138,13 @@ export interface Hosting<R, Q, V, E, Y> extends Api<HostingMethods<R, Q, V, E, Y
 export interface HostingOptions<R, Q, V, E, S, Y> {
   readonly name: string;
   readonly recovery: RecoveryMethods<R, Q, Y, V, E, S>;
+  /** Locally committed instructions precede external attempts. */
+  local?(
+    pending: PendingRequest<Q>,
+  ): Operation<
+    "accepted" | (InteractionRegistration & { pending: PendingRequest<Q> }) | undefined,
+    Y
+  >;
   readonly journal: Journal<R, Q, V, E, S, Y>;
   /** Raw commands are bound once; a supplied API retains its identity and middleware. */
   readonly attempts: Attempts<Q, V, E, Y> | Api<Attempts<Q, V, E, Y>, Y>;
@@ -187,7 +195,9 @@ export type EffectGrant<D extends Record<string, EffectDefinition>, Y> = {
 
 /** Host-owned assembly; definitions themselves retain no installed runtime state. */
 export interface EffectCapabilities<Y> {
-  /** True only for an implementation installed in the current scope or an ancestor. */
+  /** Select interactive delivery over an inherited service for this scope. */
+  installInbox(definition: EffectDefinition): Operation<void, Y>;
+  /** True when an automatic handler is selected in this scope. */
   installed(effect: string): Operation<boolean, Y>;
   /** Install a compatible default in the current scope. */
   install<C, R, I, O, E>(
@@ -340,6 +350,7 @@ export type JournalPresentationState<R, Q> = { readonly revision: number } & (
  * No live-owner state, answer authority, authentication or redaction is inferred.
  */
 export interface JournalTreeObservation {
+  readonly publications?: readonly Publication[];
   readonly execution: string;
   readonly program: string;
   readonly parent?: { readonly execution: string; readonly requestId: string };

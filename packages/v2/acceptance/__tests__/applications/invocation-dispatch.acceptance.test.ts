@@ -8,6 +8,7 @@ import type { Runtime } from "@sweatpan.ts/runtime";
 import {
   createToolHost,
   defineTool,
+  unwrap,
   type InvocationStep,
   type ToolHostOptions,
 } from "@sweatpan.ts/tools";
@@ -108,12 +109,14 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       );
     }).result;
   });
-  it(`${runtime.name}: root waiting projects the run result without scanning`, async () => {
+  it(`${runtime.name}: root waiting projects the current submission inventory`, async () => {
     const host = rig();
     await runtime.start(function* () {
       yield* host.around({
-        *interactions() {
-          throw new Error("unexpected scan");
+        *interactions(args, next) {
+          const items = yield* next(...args);
+          expect(items).toMatchObject([{ blocking: true }]);
+          return items;
         },
       });
       const driver = yield* host.drive(playTtt, "A", { input: {} });
@@ -130,7 +133,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .parameters(z.string())
       .capabilities({ leaf })
       .execute(function* (s, ctx) {
-        return yield* ctx.call.leaf(s);
+        return yield* unwrap(ctx.call.leaf(s));
       });
     const path = databasePath();
     const host = rig(function* ({ effects, host, journal }) {

@@ -47,6 +47,7 @@ export function createJournalTreeStream<Y>(
               ? undefined
               : { execution: visit.owner.id, requestId: visit.requestId },
           state: projectJournalState(snapshot),
+          publications: snapshot.publications,
         },
       };
     };

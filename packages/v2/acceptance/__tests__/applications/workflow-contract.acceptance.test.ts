@@ -12,7 +12,7 @@ import {
 import { sendEmail } from "../fixtures/workflow-build/send-email.ts";
 import { draft, approval, send, remove } from "../fixtures/workflow-build/email-effects.ts";
 import { type CapabilityRequest } from "@sweatpan.ts/core";
-import { createToolAcquisition } from "@sweatpan.ts/tools/internal";
+import { createToolGuest } from "@sweatpan.ts/tools/internal";
 import { createEffectCapabilities } from "@sweatpan.ts/hosting";
 import { verifyWorkflowModule, type WorkflowModule } from "@sweatpan.ts/codemode-compiler";
 import { schemeWorkflowTarget } from "@sweatpan.ts/codemode-compiler-scheme";
@@ -220,10 +220,15 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           verifyWorkflowModule(portable);
           let recipe: PreparedProgram<unknown, CapabilityRequest, Y>;
           if (language === "typescript") {
-            const acquisition = createToolAcquisition(runtime, registry, sendEmail, "email-tool");
+            // This cross-language interpreter directly delivers every declared effect.
             recipe = {
               *acquire() {
-                return yield* acquisition.operations.acquire("hello");
+                return createToolGuest(
+                  sendEmail,
+                  "hello",
+                  undefined,
+                  new Set([effects.approval.id]),
+                );
               },
             };
           } else if (language === "scheme") {

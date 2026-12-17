@@ -16,6 +16,8 @@ import type {
   RootCancellation,
 } from "./contracts.ts";
 import { createJournalTree } from "./journal-tree.ts";
+import { createResources, publications } from "./resources.ts";
+import type { Publication } from "./resource-contracts.ts";
 
 /** Commands load only current state and the request facts needed by their decision. */
 export function createJournalCommands<R, Q, V, E, S, Y>(
@@ -27,6 +29,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
   OwnedJournal<R, Q, V, E, S, Y>,
   | "ensureChild"
   | "ensureChildren"
+  | "readSubmission"
   | "readChildren"
   | "openChild"
   | "openChildInteractions"
@@ -35,6 +38,7 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
 > & {
   read(): Operation<
     JournalSnapshot<R, Q, S> & {
+      readonly publications?: readonly Publication[];
       readonly interaction?: InteractionRegistration;
       readonly occupied?: true;
     },
@@ -101,6 +105,9 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
   };
   return {
     id: identity,
+    resources: createResources(records, identity, options.equals, read, (id, value) =>
+      accept(id, { ok: true, value: value as V }),
+    ),
     *admit(program, input) {
       const record = yield* read();
       const { snapshot } = record;
@@ -285,7 +292,10 @@ export function createJournalCommands<R, Q, V, E, S, Y>(
       },
     },
     *read() {
-      const snapshot = (yield* read()).snapshot;
+      const current = yield* read();
+      const snapshot = current.obligations?.length
+        ? { ...current.snapshot, publications: yield* publications(records, identity, current) }
+        : current.snapshot;
       const request =
         snapshot.status === "running" && snapshot.pending
           ? yield* records.request(identity, snapshot.pending.id)

@@ -152,7 +152,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       expect(snapshot?.interactionHistory[0]).toMatchObject({ state: "replied" });
       await runtime.start(function* () {
         const driver = yield* host.drive(playTtt, "game");
-        const resumed = yield* driver.operations.next(response);
+        const pending = yield* driver.operations.next(response);
+        expect(pending).toMatchObject({
+          state: "stopped",
+          stop: { state: "yielded", reason: "accepted-pending" },
+        });
+        const resumed = yield* driver.operations.next();
         if (resumed.done) {
           throw new Error("Expected successor question");
         }

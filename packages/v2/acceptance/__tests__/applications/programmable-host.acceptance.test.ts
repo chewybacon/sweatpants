@@ -948,15 +948,15 @@ it("uses the original grant and wire value after a committed reply loses its own
             ...journal,
             *openDescendantInteractions(id) {
               const child = yield* journal.openDescendantInteractions(id);
-              const { interactions } = child.journal;
+              const { responses } = child.journal;
               return {
                 ...child,
                 journal: {
                   ...child.journal,
-                  interactions: {
-                    ...interactions,
-                    *respond(grant, value) {
-                      yield* interactions.respond(grant, value);
+                  responses: {
+                    ...responses,
+                    *resolve(candidate, expected, value) {
+                      yield* responses.resolve(candidate, expected, value);
                       throw new Error("owner interrupted after commit");
                     },
                   },
@@ -1180,7 +1180,12 @@ it("stops on a lost airline response even under pcall and after reopen", async (
       "kind",
       "conflict",
     );
-    expect(await app.send("respond", delivery)).toHaveProperty("kind", "conflict");
+    // Busy excludes another advance, not independent recognition of an accepted reply.
+    expect(await app.send("respond", delivery)).toMatchObject({
+      accepted: true,
+      duplicate: true,
+      snapshot: { state: "pending", actions: [] },
+    });
     expect(await app.send("read", { runId })).toMatchObject({ state: "pending", actions: [] });
   } finally {
     cut.resolve();

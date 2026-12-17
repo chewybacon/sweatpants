@@ -10,7 +10,7 @@ export const sendEmail = defineTool("sendEmail")
     "use workflow";
     const draft = yield* ctx.capabilities.draft({ message: input });
     if (draft.ok) {
-      const approval = yield* ctx.elicit("approval", { message: draft.value });
+      const approval = yield* ctx.elicit.approval({ message: draft.value });
       if (approval.ok) {
         const sent = yield* ctx.capabilities.send({ message: draft.value });
         if (sent.ok) {

@@ -17,7 +17,8 @@ export function projectToolContract<
   D extends Record<string, EffectDefinition>,
   L extends Record<string, EffectDefinition>,
   R,
->(tool: ToolDefinition<S, D, L, R>): ToolContract<S, D, L, R> {
+  E,
+>(tool: ToolDefinition<S, D, L, unknown, R, E>): ToolContract<S, D, L, R, E> {
   return Object.freeze({
     ...projectEffect(tool),
     capabilities: projectDefinitions(tool.capabilities),

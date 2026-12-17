@@ -6,7 +6,7 @@ import { createGuestPlacement } from "@sweatpan.ts/execution";
 import { expect, it, onTestFinished } from "vitest";
 import { createNodeWorkerPlacement } from "@sweatpan.ts/execution-worker/node";
 import { createProviderChatSampling, type ChatCommand } from "@sweatpan.ts/chat";
-import { iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { createPiAiCatalogProvider } from "@sweatpan.ts/providers-pi-ai";
 import { plainChat } from "../../../../../apps/yo-chat-v2/src/server/plain-chat.ts";
 import { playTtt } from "../../../../../apps/yo-chat-v2/src/tools/play-ttt.ts";
@@ -79,7 +79,7 @@ forEachRuntime((runtime) => {
       after: null,
       prompt: "Play",
     });
-    const question = [...iterateChatPartQuestions(initial.turns[0].messages[0].parts)][0];
+    const question = [...iterateChatInteractions(initial.turns[0].messages[0].parts)][0];
     if (question.state !== "open") {
       throw new Error("Expected board");
     }
@@ -97,7 +97,7 @@ forEachRuntime((runtime) => {
       grant: question.grant,
       value: { position: 0 },
     });
-    const questions = [...iterateChatPartQuestions(next.turns[0].messages[0].parts)];
+    const questions = [...iterateChatInteractions(next.turns[0].messages[0].parts)];
     expect(questions.find((q) => q.state === "open")).toMatchObject({
       execution: question.execution,
       input: { seat: "O", board: ["X", null, null, null, null, null, null, null, null] },

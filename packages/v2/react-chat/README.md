@@ -33,7 +33,7 @@ export const shareTopic = defineTool("app/share/1")
   .parameters(z.object({ topic: z.string() }))
   .elicits({ confirm })
   .execute(function* (input, ctx) {
-    const reply = yield* ctx.elicit("confirm", { topic: input.topic });
+    const reply = yield* ctx.elicit.confirm({ topic: input.topic });
     return reply.ok ? { shared: true, reason: null } : { shared: false, reason: "declined" };
   });
 ```

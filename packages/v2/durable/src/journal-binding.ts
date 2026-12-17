@@ -13,6 +13,7 @@ import type {
   OwnedChildOptions,
   OwnedChildrenOptions,
 } from "./contracts.ts";
+import type { ResourceRequest } from "./resource-contracts.ts";
 import type { ChildBinding } from "./types.ts";
 import { JournalAuthorityError, JournalProgramMismatch } from "./conflict.ts";
 import { stageBindings } from "./bindings.ts";
@@ -96,6 +97,11 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         link,
         journal: {
           id: child.id,
+          responses: {
+            request: child.resources.request,
+            inspect: child.resources.inspect,
+            resolve: child.resources.resolve,
+          },
           interactions: {
             request: child.interactions.request,
             respond: child.interactions.respond,
@@ -105,6 +111,28 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
     }
     return {
       id,
+      readSubmission(receipt) {
+        return invoke(function* (_tree, records) {
+          const entry = yield* records.accepted(id, receipt);
+          const cmd = (entry?.request as ResourceRequest | undefined)?.resource;
+          if (cmd?.kind !== "send") {
+            return undefined;
+          }
+          const slot = (yield* records.request(id, cmd.ref.allocation))?.resource;
+          if (
+            !slot?.publication ||
+            slot.submission !== receipt ||
+            !options.equals(slot.ref, cmd.ref)
+          ) {
+            throw new Error("Missing submission evidence");
+          }
+          return {
+            item: { ...slot.publication, blocking: !!slot.dependency && !slot.winner },
+            winner: slot.winner,
+            closed: slot.invalidated !== undefined || !!slot.release,
+          };
+        });
+      },
       *readChildren(requestId) {
         return yield* invoke(function* (_tree, records) {
           const links = (yield* records.request(id, requestId))?.children ?? [];
@@ -127,6 +155,7 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         return {
           id: child.id,
           read: child.read,
+          readSubmission: child.readSubmission,
           readChildren: child.readChildren,
           openChild: child.openChild,
         };
@@ -230,6 +259,14 @@ export function createJournalBinding<R, Q, V, E, S = unknown, Y = never>(
         *invalidate(...args) {
           return yield* command((journal) => journal.attemptControl.invalidate(...args));
         },
+      },
+      resources: {
+        request: (grant) => command((journal) => journal.resources.request(grant)),
+        apply: (pending, context, authorize) =>
+          command((journal) => journal.resources.apply(pending, context, authorize)),
+        inspect: (candidate) => command((journal) => journal.resources.inspect(candidate)),
+        resolve: (candidate, expected, outcome) =>
+          command((journal) => journal.resources.resolve(candidate, expected, outcome)),
       },
       interactions: {
         *request(...args) {

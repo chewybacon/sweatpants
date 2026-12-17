@@ -169,7 +169,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         if (!risk.ok) {
           throw new Error("Prediction failed");
         }
-        const answer = yield* ctx.elicit("manualReview", risk.value);
+        const answer = yield* ctx.elicit.manualReview(risk.value);
         if (!answer.ok) {
           throw new Error("Review failed");
         }

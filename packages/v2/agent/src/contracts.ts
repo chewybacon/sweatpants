@@ -1,3 +1,4 @@
+import type { ReplyAcceptance } from "@sweatpan.ts/durable/program";
 import type { Api, Operation, OperationMiddleware, Outcome } from "@standard-durability/core";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type {
@@ -14,7 +15,7 @@ import type {
   ChatView,
 } from "@sweatpan.ts/chat";
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
-import type { Acceptance, JournalReader, OwnedChild, ResolutionGrant } from "@sweatpan.ts/durable";
+import type { JournalReader, OwnedChild, ResolutionGrant } from "@sweatpan.ts/durable";
 import type { Guest, GuestPlacement, GuestWork } from "@sweatpan.ts/execution";
 import type {
   ChildHostingResult,
@@ -341,7 +342,7 @@ export interface ChatExecution<R, Y> {
   respond(
     target: { readonly execution: string; readonly grant: ResolutionGrant },
     outcome: Outcome<unknown, unknown>,
-  ): Operation<Acceptance<CapabilityRequest, unknown, string>, Y>;
+  ): Operation<ReplyAcceptance, Y>;
   /** Fresh read-only pull stream, owned by the subscribing native scope. */
   interactions(): Stream<ToolInteraction, void, Y>;
 }

@@ -302,7 +302,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             },
             { key: "recorded-operation" },
           );
-          const selected = yield* ctx.elicit("choose", offered.value.path);
+          const selected = yield* ctx.elicit.choose(offered.value.path);
           if (!selected.ok) {
             throw new Error("Unexpected choice failure");
           }

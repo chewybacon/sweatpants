@@ -43,7 +43,10 @@ function sameScope(actual: ScopeBoundary | undefined, expected: ScopeBoundary | 
     actual?.scopeId === expected?.scopeId &&
     actual?.frameId === expected?.frameId &&
     actual?.phase === expected?.phase &&
-    actual?.critical === expected?.critical
+    actual?.critical === expected?.critical &&
+    actual?.maskOwner === expected?.maskOwner &&
+    actual?.ancestors?.length === expected?.ancestors?.length &&
+    (actual?.ancestors?.every((id, index) => id === expected?.ancestors?.[index]) ?? true)
   );
 }
 

@@ -4,13 +4,13 @@ import type { ChatHistoryMessage, ChatLoopRequest, ChatLoopSample } from "@sweat
 import type { CapabilityRequest, EffectDefinition } from "@sweatpan.ts/core";
 import type { JournalReader } from "@sweatpan.ts/durable";
 import type { ChatToolDefinition } from "@sweatpan.ts/providers";
-import type { ToolDefinition } from "@sweatpan.ts/tools";
+import type { ToolProgram } from "@sweatpan.ts/tools/internal";
 import type { ChatProgramOptions } from "./contracts.ts";
 
 type Effects = Record<string, EffectDefinition>;
 
 /** Erased local tool representation used internally by defineAgent and serveChatWorker. */
-export type BoundTool = ToolDefinition<z.ZodType, Effects, Effects, unknown>;
+export type BoundTool = ToolProgram<z.ZodType, Effects, Effects, unknown>;
 
 /** Stored sampling input: compact identity of the conversation and tool catalog. */
 export interface RecordedChatRequest {

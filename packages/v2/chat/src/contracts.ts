@@ -224,8 +224,10 @@ export type ChatCommand =
     }
   | { readonly type: "continue"; readonly root: string };
 
-/** One question's wire representation, before client schema decoding. */
-export type ChatQuestionView = {
+/** One declared interaction. Only open occurrences carry a grant.
+ * The wire carries caller input; the client decodes it for rendering. */
+export type ChatInteractionPartView = {
+  readonly type: "interaction";
   readonly id: string;
   readonly execution: string;
   readonly root: string;
@@ -233,10 +235,8 @@ export type ChatQuestionView = {
   readonly effect: string;
   readonly input: unknown;
 } & (
-  | { readonly state: "open"; readonly grant: ChatResolutionGrant }
-  | { readonly state: "answered"; readonly value: unknown }
-  /** Accepted domain decline: the tool received `{ ok: false, error }`. */
-  | { readonly state: "declined"; readonly error: unknown }
+  | { readonly state: "open"; readonly grant: ChatResolutionGrant; readonly blocking: boolean }
+  | { readonly state: "replied"; readonly outcome: Outcome<unknown, unknown> }
   | { readonly state: "blocked" }
   | { readonly state: "cancelled" }
 );
@@ -248,12 +248,6 @@ export type ChatToolInvocationView =
 
 /** One ordered child of a durable tool execution. */
 export type ChatToolChildView = ChatToolPartView | ChatInteractionPartView;
-
-/** One durable interaction nested inside its owning tool. */
-export type ChatInteractionPartView = {
-  readonly type: "interaction";
-  readonly question: ChatQuestionView;
-};
 
 /** One durable tool invocation with ordered nested children and discriminated state. */
 export type ChatToolPartView = {

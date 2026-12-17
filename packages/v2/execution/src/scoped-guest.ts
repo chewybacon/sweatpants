@@ -19,7 +19,10 @@ import { createScopeStack } from "./scope-stack.ts";
  * Registered cleanup already running is protected from repeated logical cancellation.
  */
 export function createScopedGuest<R, Q>(
-  work: (scope: LogicalScope) => Operation<R, Q>,
+  work: (
+    scope: LogicalScope,
+    active: () => { scope: LogicalScope; exiting: boolean },
+  ) => Operation<R, Q>,
 ): Guest<R, Exclude<Q, ScopeInstruction>, never> {
   type Request = Exclude<Q, ScopeInstruction>;
   const stack = createScopeStack();
@@ -69,7 +72,7 @@ export function createScopedGuest<R, Q>(
       if (state !== "new") {
         throw new Error(`Cannot start guest while ${state}`);
       }
-      stack.enter(work);
+      stack.enter((scope) => work(scope, stack.activeOwner));
       return advance({ ok: true, value: undefined });
     },
     *resume(outcome) {

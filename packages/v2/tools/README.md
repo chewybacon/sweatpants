@@ -6,16 +6,17 @@ Define a durable tool once and run it directly, inside an agent, or over MCP.
 
 `defineTool` declares an ordinary callable effect with a durable generator body.
 Parameters use Standard Schema (e.g. Zod). Capabilities are host-implemented effects
-(or other authored tools); elicits pause execution for an external participant.
+(or other authored tools). Elicitations can resolve independently of the executing guest.
 
-- Use `ctx.call.<key>(input)` and `ctx.ask.<key>(input)` to unwrap the domain value directly.
-- Use `ctx.capabilities.<key>(input)` and `ctx.elicit("<key>", input)` when you want the raw `Outcome` to branch on domain failures.
+- Use `ctx.call.<key>(input)` and `ctx.elicit.<key>(input)` for a domain `Outcome`. Check `ok` to handle rejection as data.
+- Use `yield* unwrap(operation)` only when a rejection should throw. This is a local composition, not another installed capability.
+- The earlier `ctx.capabilities.<key>` spelling aliases `ctx.call.<key>`.
 - Use `.named(...)` and `.description(...)` for model/MCP-facing metadata, `.samples()` when the tool needs plain-text or Zod-structured LLM sampling (`ctx.sample`), and `.decides()` when the tool needs durable structured classification (`ctx.decide` for `choice` / `score` / `bool` questions). With `@sweatpan.ts/vite`, browser UIs import the same `defineTool(...)` file directly and server bodies/capabilities are stripped at build time.
 
 ```ts
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 
 const readFile = defineEffect({
   key: "fs/read-file/1",
@@ -36,8 +37,8 @@ export const investigate = defineTool("tools/investigate/1")
   .capabilities({ readFile })
   .elicits({ clarify })
   .execute(function* (input, ctx) {
-    const text = yield* ctx.call.readFile({ path: input.path });
-    const reply = yield* ctx.ask.clarify({ question: `Include ${input.path}?` });
+    const text = yield* unwrap(ctx.call.readFile({ path: input.path }));
+    const reply = yield* unwrap(ctx.elicit.clarify({ question: `Include ${input.path}?` }));
     return { path: input.path, text, include: reply.include };
   });
 ```
@@ -46,6 +47,26 @@ Declare a nested tool with `.capabilities({ reserveSeat })` and request it with
 `yield* ctx.call.reserveSeat(flight)`. A product host runs the authored body
 by default. It gives the child its own journal and routes its questions to
 the caller. Discovery does not expose the child as a public entry or grant access.
+
+An owned call normally returns the child's result as success data. Even an object
+like `{ ok: false, error: "declined" }` is data. When the body implements the
+domain outcome itself, declare that contract:
+
+```ts
+const reserveSeat = defineTool("reserve-seat")
+  .parameters(flight)
+  .elicits({ chooseSeat })
+  .execute(
+    function* (input, ctx) {
+      return yield* ctx.elicit.chooseSeat(input);
+    },
+    { result: "outcome" },
+  );
+```
+
+Now `yield* ctx.call.reserveSeat(input)` returns the selection or decline directly.
+Direct invocation still returns the body result. Exceptions and cancellation are
+not domain declines.
 
 ## Running tools with `createToolHost`
 
@@ -145,16 +166,17 @@ Protocol adapters (HTTP, MCP) use `host.operations` directly, opening and closin
 | `read` / `interactions` | Yes           | No               | No                 |
 
 - `invoke(tool, execution, input)` delegates through `resolve` then `run`.
-- `run` and `invoke` return the same `InvocationStep` as `driver.operations.next()`: `completed`, `cancelled`, `waiting` (root or owned-child interactions, each with `{ target, key, grant, request }`), or `stopped`. Child waits are discovered through `interactions` after the run's storage closes, so `around({ interactions })` sees them.
+- `run` and `invoke` return the same `InvocationStep` as `driver.operations.next()`: `completed`, `cancelled`, `waiting` (root or owned-child interactions, each with `{ target, key, grant, request, context, blocking }`), or `stopped`. Root and child waits are discovered through `interactions` after the run's storage closes, so `around({ interactions })` sees them.
 - `respond(tool, execution, { target?, grant, outcome })` validates against the declared elicit schema and commits acceptance without advancing; omit `target` for root waits.
 - `read(tool, execution)` returns a detached `ToolHostSnapshot` (or `undefined` if never created) without acquiring a Guest or running `configure`.
-- `interactions(tool, execution)` discovers pending waits across the root and owned child tree.
+- `interactions(tool, execution)` discovers outstanding submissions and pending waits across the root and owned child tree. An item with `blocking: false` is available even while the owner does other work. `request.input` is the original caller value. `context` is the normalized value for forms and handlers.
+- A reply returns `{ occurrence, receipt, duplicate }`, not an execution history entry. A duplicate sent to the iterator only projects current state. If it reports `accepted-pending`, use a separate `next()` to continue.
 - Operational failures throw `InvocationError` with a stable `.code` and a transport-neutral `.kind` (`not-found`, `conflict`, `stale`, `invalid`, `forbidden`, or `usage` for local programming errors that should not reach a wire response).
 
 ### Key guarantees
 
 - **Placement ≠ grant ≠ exposure:** Installing a handler in `configure` never grants undeclared capabilities or exposes a tool.
-- **Durable grant authority:** A reply requires the exact `ResolutionGrant` of the pending wait. Foreign, forged, or conflicting replies throw `InvocationError`; identical retries return `{ duplicate: true }`.
+- **Durable grant authority:** A reply requires the exact `ResolutionGrant` of the original occurrence. Foreign, forged, or conflicting replies throw `InvocationError`; identical retries return `{ duplicate: true }`.
 - **Child routing:** The host installs declared routes at minimum precedence. It calls `configure(context)` in a fresh scope for each session. A bare low-level session does not install routes.
 - **No hidden runtime or scheduler:** Callers own their native task, abort signal, and authentication boundary.
 

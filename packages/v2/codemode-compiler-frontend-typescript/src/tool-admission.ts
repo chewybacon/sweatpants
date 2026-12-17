@@ -275,23 +275,12 @@ export function admitToolSource(input: TypeScriptToolBuildInput): AdmittedTool {
       ts.isPropertyAccessExpression(callee.expression) &&
       ts.isIdentifier(callee.expression.expression) &&
       callee.expression.expression.text === ctxName &&
-      callee.expression.name.text === "capabilities" &&
+      ["capabilities", "call", "elicit"].includes(callee.expression.name.text) &&
       invocation.arguments.length === 1
     ) {
       alias = callee.name.text;
-      kind = "capabilities";
+      kind = callee.expression.name.text === "elicit" ? "elicits" : "capabilities";
       request = invocation.arguments[0]!;
-    } else if (
-      ts.isPropertyAccessExpression(callee) &&
-      ts.isIdentifier(callee.expression) &&
-      callee.expression.text === ctxName &&
-      callee.name.text === "elicit" &&
-      invocation.arguments.length === 2 &&
-      ts.isStringLiteral(invocation.arguments[0]!)
-    ) {
-      alias = invocation.arguments[0].text;
-      kind = "elicits";
-      request = invocation.arguments[1]!;
     } else {
       return fail("unsupported context call");
     }

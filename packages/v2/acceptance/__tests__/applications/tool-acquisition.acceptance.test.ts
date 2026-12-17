@@ -11,11 +11,14 @@ import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import {
   createEffectCapabilities,
   createHosting,
-  installEffectReplies,
   installGuestRetention,
 } from "@sweatpan.ts/hosting";
 import { defineTool } from "@sweatpan.ts/tools";
-import { admitTool, createToolAcquisition } from "@sweatpan.ts/tools/internal";
+import {
+  admitTool,
+  respondToInteraction,
+  createToolAcquisition,
+} from "@sweatpan.ts/tools/internal";
 import type { Runtime } from "@sweatpan.ts/runtime";
 
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -76,7 +79,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           if (!contents.ok) {
             throw new Error("Read failed");
           }
-          const approved = yield* ctx.elicit("lookup", contents.value);
+          const approved = yield* ctx.elicit.lookup(contents.value);
           if (!approved.ok) {
             throw new Error("Approval failed");
           }
@@ -114,7 +117,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           journal,
           recovery: recovery.operations,
           attempts: journal.attempts,
-          interactions: journal.interactions,
+          local: acquisition.local(journal.resources),
           handle: acquisition.handle,
         });
         return { host, recovery };
@@ -138,11 +141,6 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           });
           const { host, recovery } = assemble();
           yield* host.around(acquisition.admission);
-          yield* host.around({
-            *deliveryMode([request], next) {
-              return request.effect === approve.id ? "wait" : yield* next(request);
-            },
-          });
           yield* installGuestRetention(runtime.composition, host, recovery, journal);
           return yield* host.operations.run();
         });
@@ -168,13 +166,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       } else {
         await start(function* () {
           // Participant ingress does not acquire a Guest or run its input schema.
-          const { host } = assemble();
-          const ingress = yield* installEffectReplies(
-            host,
-            effects.grant(tool.elicits),
-            journal.interactions,
+          yield* respondToInteraction(
+            runtime,
+            tool,
+            { grant: waiting.grant, outcome: { ok: true, value: "yes" } },
+            journal.resources,
           );
-          yield* ingress.respond(waiting.grant, { ok: true, value: "yes" });
         });
       }
       const expected = cancel

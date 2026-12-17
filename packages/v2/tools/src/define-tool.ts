@@ -2,20 +2,20 @@ import { assertUniqueElicitIds } from "./elicit-support.ts";
 import { runToolSample, toolSample } from "./sampling.ts";
 import { toolDecision } from "./decision.ts";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Operation, Outcome } from "@standard-durability/core";
+import type { Operation } from "@standard-durability/core";
 import { defineEffect, type EffectDefinition } from "@sweatpan.ts/core";
 import type { DecisionRequest } from "@sweatpan.ts/providers";
 import type {
   ToolBuilder,
   ToolContext,
   ToolDecider,
-  ToolDefinition,
+  ToolProgram,
   ToolSampler,
 } from "./contracts/authoring.ts";
 
 const authoredTools = new WeakSet<object>();
 
-type AuthoredTool = ToolDefinition<
+type AuthoredTool = ToolProgram<
   StandardSchemaV1,
   Record<string, EffectDefinition>,
   Record<string, EffectDefinition>,
@@ -168,14 +168,10 @@ function builder<
         input: StandardSchemaV1.InferOutput<S>,
         ctx: ToolContext<D, L, Y> & ToolSampler & ToolDecider,
       ) => Operation<R, any>,
-    ): ToolDefinition<S, D, L, R> {
-      const effect = defineEffect({ key: id, context: schema }, function* (): Operation<
-        Outcome<R, never>,
-        never
-      > {
-        throw new Error("Tool body requires Guest acquisition");
-      });
-      const wrappedBody: ToolDefinition<S, D, L, R>["body"] =
+      options?: { result: "outcome" },
+    ): ToolProgram<S, D, L, R> {
+      const effect = defineEffect<S, unknown, unknown>({ key: id, context: schema });
+      const wrappedBody: ToolProgram<S, D, L, R>["body"] =
         sampled || decided
           ? function* (input, ctx) {
               const nextCtx: Record<string, unknown> = { ...ctx };
@@ -187,13 +183,14 @@ function builder<
               }
               return yield* body(input, nextCtx as never);
             }
-          : (body as ToolDefinition<S, D, L, R>["body"]);
+          : (body as ToolProgram<S, D, L, R>["body"]);
       const tool = Object.freeze({
         id: effect.id,
         name: modelName,
         description,
         context: schema,
         call: effect.call,
+        callResult: options?.result ?? ("value" as const),
         capabilities,
         elicits,
         body: wrappedBody,

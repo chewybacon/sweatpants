@@ -11,7 +11,7 @@ import {
   type ChatRunEvent,
   type ChatSampling,
 } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import type { ModelResponse } from "@sweatpan.ts/providers";
 import { DiceChat } from "../../../../../apps/yo-chat-v2/src/dice/DiceChat.tsx";
@@ -197,9 +197,9 @@ forEachRuntime((runtime) => {
       .find((frame): frame is Extract<ChatRunEvent, { readonly view: unknown }> => "view" in frame);
     const view = chatView.parse(lastWithView?.view);
     expect(view.turns[0]?.status).toBe("completed");
-    const questions = [...iterateChatPartQuestions(view.turns[0]!.messages[0]!.parts)];
+    const questions = [...iterateChatInteractions(view.turns[0]!.messages[0]!.parts)];
     expect(questions).toHaveLength(1);
-    expect(questions[0]?.state).toBe("answered");
+    expect(questions[0]?.state).toBe("replied");
 
     reopened.unmount();
     expect(rollButton).toBeTruthy();

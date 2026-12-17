@@ -11,10 +11,10 @@ import type { ToolExecution, ToolExecutionResolution } from "./contracts/interna
  * drive work or supply a generic writable-child opener. Reads are separate snapshots.
  * Re-resolve through fresh connection-bound wiring after reopening storage.
  */
-export function* resolveToolExecution<Tool extends { readonly id: string }, E, Y>(
-  resolution: ToolExecutionResolution<Tool, E, Y>,
+export function* resolveToolExecution<Tool extends { readonly id: string }, Y>(
+  resolution: ToolExecutionResolution<Tool, Y>,
   execution: string,
-): Operation<ToolExecution<Tool, E, Y>, Y> {
+): Operation<ToolExecution<Tool, Y>, Y> {
   const reader = yield* resolution.owner.openChild(execution);
   const persisted = yield* reader.read();
   const tool = resolution.programs.get(persisted.program);
@@ -33,9 +33,6 @@ export function* resolveToolExecution<Tool extends { readonly id: string }, E, Y
   return {
     execution,
     tool,
-    interactions: {
-      request: child.journal.interactions.request,
-      respond: child.journal.interactions.respond,
-    },
+    responses: child.journal.responses,
   };
 }

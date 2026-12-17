@@ -590,7 +590,13 @@ for (const storage of ["memory", "sqlite"] as const) {
           *openChild(id) {
             opens.push(id);
             const child = yield* reader.openChild(id);
-            expect(Object.keys(child).sort()).toEqual(["id", "openChild", "read", "readChildren"]);
+            expect(Object.keys(child).sort()).toEqual([
+              "id",
+              "openChild",
+              "read",
+              "readChildren",
+              "readSubmission",
+            ]);
             return tracked(child);
           },
         };

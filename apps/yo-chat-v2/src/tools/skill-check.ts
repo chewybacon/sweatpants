@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 
 export const rollOutcome = z.enum(["critical-success", "success", "failure", "critical-failure"]);
 export type RollOutcome = z.infer<typeof rollOutcome>;
@@ -58,9 +58,9 @@ export const skillCheck = defineTool("yo-chat/dice/skill-check/1")
   .capabilities({ rollD20 })
   .elicits({ revealRoll })
   .execute(function* ({ skill, dc, modifier }, ctx) {
-    const roll = yield* ctx.call.rollD20({});
+    const roll = yield* unwrap(ctx.call.rollD20({}));
     const total = roll + modifier;
     const outcome = classifyRoll(roll, total, dc);
-    yield* ctx.ask.revealRoll({ skill, dc, modifier, roll, total, outcome });
+    yield* unwrap(ctx.elicit.revealRoll({ skill, dc, modifier, roll, total, outcome }));
     return { skill, dc, modifier, roll, total, outcome };
   });

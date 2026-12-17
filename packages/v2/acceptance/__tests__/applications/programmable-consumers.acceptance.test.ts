@@ -221,6 +221,7 @@ it("resolves one private owned seat through direct, MCP, an ordered chat batch a
     {
       parts: [
         { type: "tool", callId: "seat", name: "book", arguments: '{"route":"chat"}' },
+        { type: "tool", callId: "other-seat", name: "book", arguments: '{"route":"second"}' },
         { type: "tool", callId: "length", name: "echo", arguments: '{"text":"12345"}' },
       ],
     },
@@ -262,15 +263,22 @@ it("resolves one private owned seat through direct, MCP, an ordered chat batch a
   await chat.send("Book a flight");
   expect(chat.interactions.getSnapshot()).toMatchObject([
     { program: reserveSeat.id, canRespond: true },
+    { program: reserveSeat.id, canRespond: true },
   ]);
   expect(JSON.stringify(peer.requests[0]?.tools)).not.toContain(reserveSeat.id);
   await agent.close();
   agent = createNodeChatApp(open(), config);
   await chat.refresh();
-  await chat.interactions.getSnapshot()[0]!.respond(answer);
+  const [firstSeat, secondSeat] = chat.interactions.getSnapshot();
+  expect(firstSeat!.id).not.toBe(secondSeat!.id);
+  await secondSeat!.respond({ code: "3C" });
+  const remaining = chat.interactions.getSnapshot().filter((item) => item.canRespond);
+  expect(remaining.map((item) => item.id)).toEqual([firstSeat!.id]);
+  await remaining[0]!.respond(answer);
   const next = peer.requests[1]?.input as { type: string; call_id: string; output: string }[];
   expect(next.filter((item) => item.type === "function_call_output")).toMatchObject([
     { call_id: "seat", output: expect.stringContaining("T-chat:2b") },
+    { call_id: "other-seat", output: expect.stringContaining("T-second:3c") },
     { call_id: "length", output: expect.stringContaining("5") },
   ]);
 
@@ -308,7 +316,26 @@ it("resolves one private owned seat through direct, MCP, an ordered chat batch a
   expect(await program()("respond", reply)).toMatchObject({
     snapshot: { state: "completed", value: { seat: "2b", ticket: "T-lua:2b" } },
   });
-  expect(ledger).toEqual(["direct:2b", "mcp:2b", "chat:2b", "lua:2b"]);
+  const refused = await send("execute", {
+    commandId: "declined",
+    source: 'return book({route="declined"})',
+  });
+  const [choice] = await send("interactions", { runId: refused.receipt.runId });
+  expect(
+    await program()("respond", {
+      runId: refused.receipt.runId,
+      target: choice.target,
+      grant: choice.grant,
+      outcome: { ok: false, error: "declined" },
+    }),
+  ).toMatchObject({ snapshot: { state: "completed", value: { declined: true } } });
+  expect(ledger).toEqual(["direct:2b", "mcp:2b", "second:3c", "chat:2b", "lua:2b"]);
+  expect(await program()("respond", reply)).toMatchObject({
+    accepted: true,
+    duplicate: true,
+    snapshot: { state: "completed" },
+  });
+  expect(ledger).toHaveLength(5);
 });
 
 it("books through direct, MCP, chat and Lua with one declaration and streamed provider", async () => {

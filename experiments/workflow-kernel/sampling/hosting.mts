@@ -7,6 +7,8 @@ import {
   type OwnedJournal,
   type ResolutionGrant,
 } from "../../../packages/v2/durable/src/index.ts";
+import { createResourceHandler } from "../../../packages/v2/hosting/src/program.ts";
+import { respondToInteraction } from "../../../packages/v2/tools/src/internal.ts";
 import { createHosting, createEffectCapabilities } from "../../../packages/v2/hosting/src/index.ts";
 import type { PreparedProgram } from "../../../packages/v2/execution/src/index.ts";
 import type { Runtime } from "../../../packages/v2/runtime/src/index.ts";
@@ -20,6 +22,7 @@ export function createSamplingHost<Y>(
   runtime: Runtime<Y>,
   options: {
     program: string;
+    tool?: { id: string; elicits: { move: typeof move } } | undefined;
     journal: OwnedJournal<string, CapabilityRequest, unknown, unknown, unknown, Y>;
     prepare(): Operation<PreparedProgram<string, CapabilityRequest, Y>, Y>;
     model: SampleModel;
@@ -77,6 +80,15 @@ export function createSamplingHost<Y>(
         journal: options.journal,
         recovery: recovery.operations,
         attempts: options.journal.attempts,
+        local: options.tool
+          ? createResourceHandler(
+              runtime,
+              options.journal.resources,
+              [move],
+              options.tool.id,
+              () => {},
+            )
+          : undefined,
         interactions: options.journal.interactions,
         handle: grant.handle,
       });
@@ -89,7 +101,14 @@ export function createSamplingHost<Y>(
           return "unsafe";
         },
       });
-      if (command && "grant" in command) {
+      if (command && "grant" in command && options.tool) {
+        yield* respondToInteraction(
+          runtime,
+          options.tool,
+          { grant: command.grant, outcome: { ok: true, value: command.value } },
+          options.journal.resources,
+        );
+      } else if (command && "grant" in command) {
         const request = yield* options.journal.interactions.request(command.grant);
         const outcome = yield* grant.validateOutcome(request, { ok: true, value: command.value });
         // Match defineEffect.call and grant.handle: successful delivery carries a

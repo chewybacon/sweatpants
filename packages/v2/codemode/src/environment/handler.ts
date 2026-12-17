@@ -263,7 +263,34 @@ export function createHandler<Y>(framework: Environment<Y>, options: Options) {
             }
             return op === "interactions" ? view.interactions : view.snapshot;
           }
-          if (busy) {
+          if (op === "respond") {
+            const { target, grant, outcome } = reply.parse(body);
+            if (!access.can("interactions", runId)) {
+              return forbidden();
+            }
+            const before = yield* observe(busy);
+            const repeated = yield* respond(
+              framework,
+              journal,
+              before,
+              { target, grant, outcome },
+              bytes,
+              limits.requestBytes,
+            );
+            if (
+              repeated ||
+              busy ||
+              advancing.has(runId) ||
+              before.snapshot.state === "stopped" ||
+              !access.can("resume", runId)
+            ) {
+              return {
+                accepted: true,
+                duplicate: repeated,
+                snapshot: (yield* observe(advancing.has(runId))).snapshot,
+              };
+            }
+          } else if (busy) {
             return conflict();
           }
           advancing.add(runId);
@@ -277,23 +304,6 @@ export function createHandler<Y>(framework: Environment<Y>, options: Options) {
               expected !== viewTag(snapshot)
             ) {
               return conflict();
-            }
-            if (op === "respond") {
-              const { target, grant, outcome } = reply.parse(body);
-              if (!access.can("interactions", runId)) {
-                return forbidden();
-              }
-              const repeated = yield* respond(
-                framework,
-                journal,
-                before,
-                { target, grant, outcome },
-                bytes,
-                limits.requestBytes,
-              );
-              if (repeated) {
-                return { accepted: true, duplicate: true, snapshot };
-              }
             }
             if (op === "resume" && !snapshot.actions.includes("resume")) {
               return snapshot;

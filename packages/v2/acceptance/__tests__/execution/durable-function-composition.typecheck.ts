@@ -1,5 +1,5 @@
 import { configureFramework } from "@sweatpan.ts/agent/node";
-import { defineTool, type ToolInput, type ToolResult } from "@sweatpan.ts/tools";
+import { defineTool, unwrap, type ToolInput, type ToolResult } from "@sweatpan.ts/tools";
 import { defineEffect } from "@sweatpan.ts/core";
 import type { GuestPlacement } from "@sweatpan.ts/execution";
 import { expectTypeOf } from "vitest";
@@ -16,7 +16,7 @@ const parent = defineTool("parent/1")
   .parameters(z.string())
   .capabilities({ seat })
   .execute(function* (input, ctx) {
-    const code = yield* ctx.call.seat(input);
+    const code = yield* unwrap(ctx.call.seat(input));
     expectTypeOf(code).toEqualTypeOf<string>();
     // @ts-expect-error wire input is not normalized input
     yield* ctx.capabilities.seat({ code });

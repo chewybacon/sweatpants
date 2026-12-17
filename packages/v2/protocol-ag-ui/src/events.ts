@@ -1,6 +1,6 @@
 import { EventType, type RunFinishedEvent } from "@ag-ui/core";
 import {
-  iterateChatPartQuestions,
+  iterateChatInteractions,
   type ChatRunEvent,
   type ChatStreamUpdate,
   type ChatView,
@@ -8,15 +8,15 @@ import {
 import type { Stream } from "@sweatpan.ts/runtime";
 import { CHAT_VIEW_EVENT, type AgUiChatEvent } from "./contracts.ts";
 
-function openQuestionOutcome(view: ChatView): RunFinishedEvent["outcome"] {
+function blockingInteractionOutcome(view: ChatView): RunFinishedEvent["outcome"] {
   const interrupts = view.turns.flatMap((turn) =>
     turn.messages.flatMap((message) =>
-      [...iterateChatPartQuestions(message.parts)]
-        .filter((question) => question.state === "open")
-        .map((question) => ({
-          id: question.id,
+      [...iterateChatInteractions(message.parts)]
+        .filter((interaction) => interaction.state === "open" && interaction.blocking)
+        .map((interaction) => ({
+          id: interaction.id,
           reason: "input_required",
-          metadata: { "sweatpants/question": question },
+          metadata: { "sweatpants/interaction": interaction },
         })),
     ),
   );
@@ -79,7 +79,7 @@ function createAgUiChatEncoder(): (event: ChatRunEvent) => readonly AgUiChatEven
           type: EventType.RUN_FINISHED,
           threadId: event.thread,
           runId: event.runId,
-          outcome: openQuestionOutcome(event.view),
+          outcome: blockingInteractionOutcome(event.view),
         });
         break;
       case "error":

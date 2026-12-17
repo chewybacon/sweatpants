@@ -83,18 +83,55 @@ export function* inspect<Y>(
       }
       yield* descend(entry.receipt, entry.scope?.phase === "cleanup");
       const accepted = entry.outcome;
-      if ("reply" in accepted) {
-        receipts.push(accepted.reply as Reply);
-      }
+
       const outcome = accepted.ok ? accepted.value : undefined;
       const failed =
         !accepted.ok ||
         !!(outcome && typeof outcome === "object" && "ok" in outcome && outcome.ok === false);
       const request = entry.request as CapabilityRequest;
+      if ("resource" in request) {
+        if (!reader.readSubmission) {
+          throw new Error("Missing submission reader");
+        }
+        const message = yield* reader.readSubmission(entry.receipt);
+        if (message?.winner) {
+          receipts.push({
+            grant: message.item.grant,
+            target: { execution: reader.id, program: stored.program },
+            outcome: message.winner.raw,
+          });
+        }
+        continue;
+      }
       progress.push({
         sequence: progress.length,
         action: action(request.effect),
         outcome: failed ? "failed" : "accepted",
+      });
+    }
+    for (const item of stored.publications ?? []) {
+      const key = tool?.questions.get(item.request.effect);
+      if (!tool || !key) {
+        stop = incompatible;
+        continue;
+      }
+      if (canAdvance && !access.can("effect", item.request.effect)) {
+        stop = diagnostic("access-denied", "This effect is no longer permitted.");
+        continue;
+      }
+      if (item.blocking) {
+        waits.push({
+          child: reader.id,
+          tool: tool.name,
+          key,
+          phase: item.scope.phase === "cleanup" ? "cleanup" : phase,
+        });
+      }
+      interactions.push({
+        key,
+        request: { effect: item.request.effect, input: item.context },
+        target: { execution: reader.id, program: stored.program },
+        grant: item.grant,
       });
     }
     if (stored.status !== "running" || !stored.pending) {
@@ -126,25 +163,6 @@ export function* inspect<Y>(
         throw new Error("Child mismatch");
       }
       yield* descend(pending.id, cleanup);
-    }
-    if (stored.interaction?.state === "waiting" && tool) {
-      const key = tool.questions.get(request.effect);
-      if (!key) {
-        stop = incompatible;
-        return;
-      }
-      waits.push({
-        child: reader.id,
-        tool: tool.name,
-        key,
-        phase: cleanup ? "cleanup" : "body",
-      });
-      interactions.push({
-        key,
-        request,
-        target: { execution: reader.id, program: stored.program },
-        grant: stored.interaction.grant,
-      });
     }
   }
   try {
@@ -178,13 +196,15 @@ export function* inspect<Y>(
     if (root.status === "completed") {
       return { ...base, ...root.value };
     }
+    const canReply =
+      interactions.length && access.can("respond", runId) && access.can("interactions", runId);
+    if (canReply && (!stop || stop.code === "uncertain-effect")) {
+      actions.push("respond");
+    }
     if (stop) {
       return { ...base, state: "stopped", diagnostic: stop };
     }
     if (!busy) {
-      if (waits.length && access.can("respond", runId) && access.can("interactions", runId)) {
-        actions.push("respond");
-      }
       if (!waits.length && access.can("resume", runId)) {
         actions.push("resume");
       }
@@ -228,8 +248,9 @@ export function* respond<Y>(
     throw new Fault("stale", diagnostic("stale", "Refresh the current interaction."));
   }
 
-  if (!(yield* functions.respond(journal, reply))) {
+  const accepted = yield* functions.respond(journal, reply);
+  if (!accepted) {
     return invalid("invalid-reply", "Choose an available option.");
   }
-  return false;
+  return accepted.duplicate;
 }

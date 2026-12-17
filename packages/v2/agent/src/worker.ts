@@ -1,6 +1,6 @@
 import { createRuntime, type EffectionYield } from "@sweatpan.ts/runtime-effection";
 import { serveNodeGuestWorker } from "@sweatpan.ts/execution-worker/node";
-import { createToolGuest } from "@sweatpan.ts/tools/internal";
+import { createPlacedToolGuest } from "@sweatpan.ts/tools/internal";
 import type { CapabilityRequest } from "@sweatpan.ts/core";
 import { defineChatAppProgram } from "./chat-program.ts";
 import type { AgentTool, ChatGuestInput, ChatWorkerConfig } from "./contracts.ts";
@@ -34,7 +34,7 @@ export function serveChatWorker(config: ChatWorkerConfig): Promise<void> {
         program: tool.id,
         *acquire() {
           // Only authored definitions from this worker's trusted catalog are executable.
-          return createToolGuest(tool as AgentTool as BoundTool, input);
+          return createPlacedToolGuest(tool as AgentTool as BoundTool, input);
         },
       };
     },

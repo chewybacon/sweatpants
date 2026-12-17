@@ -3,7 +3,6 @@ import type {
   ChatCommand,
   ChatEventDecoder,
   ChatInteractionPartView,
-  ChatQuestionView,
   ChatResolutionGrant,
   ChatRunEvent,
   ChatSampleDelta,
@@ -21,7 +20,6 @@ export type {
   ChatCommand,
   ChatEventDecoder,
   ChatInteractionPartView,
-  ChatQuestionView,
   ChatResolutionGrant,
   ChatRunEvent,
   ChatSampleDelta,
@@ -65,7 +63,8 @@ export const chatCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("continue"), root: z.string() }),
 ]) satisfies z.ZodType<ChatCommand>;
 
-const question = {
+const interaction = {
+  type: z.literal("interaction"),
   id: z.string(),
   execution: z.string(),
   root: z.string(),
@@ -74,26 +73,23 @@ const question = {
   input: z.unknown(),
 };
 
-/** Durable question observation; only open questions carry answer authority. */
-export const chatQuestionView = z.discriminatedUnion("state", [
-  z.object({ ...question, state: z.literal("open"), grant }),
-  z.object({ ...question, state: z.literal("answered"), value: z.unknown() }),
-  z.object({ ...question, state: z.literal("declined"), error: z.unknown() }),
-  z.object({ ...question, state: z.literal("blocked") }),
-  z.object({ ...question, state: z.literal("cancelled") }),
-]) satisfies z.ZodType<ChatQuestionView>;
+const outcome = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), value: z.unknown() }),
+  z.object({ ok: z.literal(false), error: z.unknown() }),
+]);
+
+export const chatInteractionPartView = z.discriminatedUnion("state", [
+  z.object({ ...interaction, state: z.literal("open"), grant, blocking: z.boolean() }),
+  z.object({ ...interaction, state: z.literal("replied"), outcome }),
+  z.object({ ...interaction, state: z.literal("blocked") }),
+  z.object({ ...interaction, state: z.literal("cancelled") }),
+]) satisfies z.ZodType<ChatInteractionPartView>;
 
 /** Model-called or owned-child tool invocation identity. */
 export const chatToolInvocationView = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("model"), callId: z.string() }),
   z.object({ kind: z.literal("owned"), execution: z.string() }),
 ]) satisfies z.ZodType<ChatToolInvocationView>;
-
-/** Durable interaction nested inside its owning tool. */
-export const chatInteractionPartView: z.ZodType<ChatInteractionPartView> = z.object({
-  type: z.literal("interaction"),
-  question: chatQuestionView,
-});
 
 /** Durable tool invocation with ordered nested children and discriminated state. */
 export const chatToolPartView: z.ZodType<ChatToolPartView> = z.lazy(() => {
@@ -141,15 +137,15 @@ export const chatView = z.object({
   turns: z.array(chatTurnView),
 }) satisfies z.ZodType<ChatView>;
 
-/** Walk all durable questions inside a list of assistant or tool parts in recorded order. */
-export function* iterateChatPartQuestions(
+/** Walk all durable interactions inside a list of assistant or tool parts in recorded order. */
+export function* iterateChatInteractions(
   parts: readonly (ChatTurnPartView | ChatToolChildView)[],
-): IterableIterator<ChatQuestionView> {
+): IterableIterator<ChatInteractionPartView> {
   for (const part of parts) {
     if (part.type === "interaction") {
-      yield part.question;
+      yield part;
     } else if (part.type === "tool") {
-      yield* iterateChatPartQuestions(part.parts);
+      yield* iterateChatInteractions(part.parts);
     }
   }
 }

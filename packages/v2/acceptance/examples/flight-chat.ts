@@ -64,11 +64,11 @@ export const chooseFlight = defineTool("flight-choice-v1")
     if (!flights.ok) {
       throw new Error("Flight search unavailable");
     }
-    const flight = yield* ctx.elicit("pickFlight", flights.value);
+    const flight = yield* ctx.elicit.pickFlight(flights.value);
     if (!flight.ok || !flights.value.some((item) => item.id === flight.value)) {
       throw new Error("Flight selection unavailable");
     }
-    const seat = yield* ctx.elicit("pickSeat", { flight: flight.value, seats: ["2A", "2B"] });
+    const seat = yield* ctx.elicit.pickSeat({ flight: flight.value, seats: ["2A", "2B"] });
     if (!seat.ok) {
       throw new Error("Seat selection unavailable");
     }
@@ -84,7 +84,7 @@ export const saveItinerary = defineTool("save-itinerary-v1")
   .capabilities({ saveItineraryRecord })
   .elicits({ confirmSave })
   .execute(function* (input, ctx) {
-    const confirmation = yield* ctx.elicit("confirmSave", input);
+    const confirmation = yield* ctx.elicit.confirmSave(input);
     if (!confirmation.ok) {
       throw new Error("Itinerary save declined");
     }

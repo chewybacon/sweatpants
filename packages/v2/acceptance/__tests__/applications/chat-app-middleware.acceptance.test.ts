@@ -13,7 +13,7 @@ import {
   type ChatLoopRequest,
   type ChatRunEvent,
 } from "@sweatpan.ts/chat";
-import { chatView, iterateChatPartQuestions } from "@sweatpan.ts/chat/wire";
+import { chatView, iterateChatInteractions } from "@sweatpan.ts/chat/wire";
 import { readDurableStreamResponse } from "@sweatpan.ts/durable-streams/client";
 import { createAcceptanceChatApp } from "../../examples/chat-app.ts";
 import { forEachRuntime } from "../runtime/assembly.ts";
@@ -29,7 +29,7 @@ const privateReview = defineTool("demo/private-review/1")
   .parameters(z.object({}))
   .elicits({ confirm })
   .execute(function* (_, ctx) {
-    const answer = yield* ctx.elicit("confirm", { offered: ["approved"] });
+    const answer = yield* ctx.elicit.confirm({ offered: ["approved"] });
     if (!answer.ok) {
       throw new Error("Review denied");
     }
@@ -185,10 +185,10 @@ forEachRuntime((runtime) => {
         name: privateReview.id,
         invocation: { kind: "owned" },
         state: "running",
-        parts: [{ type: "interaction", question: { program: privateReview.id, state: "open" } }],
+        parts: [{ type: "interaction", program: privateReview.id, state: "open" }],
       },
     ]);
-    const [question] = [...iterateChatPartQuestions(tool.parts)];
+    const [question] = [...iterateChatInteractions(tool.parts)];
     expect(question.program).toBe(privateReview.id);
     expect(question.state).toBe("open");
     if (question.state !== "open") {

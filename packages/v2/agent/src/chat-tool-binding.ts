@@ -3,8 +3,11 @@ import type { EffectDefinition, CapabilityRequest } from "@sweatpan.ts/core";
 import type { OwnedChild } from "@sweatpan.ts/durable";
 import { childHostingResult } from "@sweatpan.ts/hosting";
 import type { Runtime } from "@sweatpan.ts/runtime";
-import { type ToolDefinition } from "@sweatpan.ts/tools";
-import { createToolRunner, projectToolContract } from "@sweatpan.ts/tools/internal";
+import {
+  createToolRunner,
+  projectToolContract,
+  type ToolProgram,
+} from "@sweatpan.ts/tools/internal";
 import type { ChatToolBinding, ChatToolBindingOptions } from "./contracts.ts";
 
 /** Capture one original tool's input/result types, hosting recipe and model metadata.
@@ -18,7 +21,7 @@ export function createChatToolBinding<
   Y,
 >(
   runtime: Runtime<Y>,
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   options: ChatToolBindingOptions<NoInfer<R>, Y, StandardSchemaV1.InferOutput<S>>,
   runTool = createToolRunner(runtime, {
     placement: options.placement,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect, reject } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 
 export const flight = z.object({
   id: z.string(),
@@ -90,13 +90,13 @@ export const bookFlight = defineTool("yo-chat/flights/book/1")
   .elicits({ pickFlight, pickSeat })
   .samples()
   .execute(function* (route, ctx) {
-    const flights = yield* ctx.call.searchFlights(route);
-    const flight = yield* ctx.ask.pickFlight({ route, flights });
-    const seatMap = yield* ctx.call.loadSeats(flight);
-    const seat = yield* ctx.ask.pickSeat({ flight, seatMap });
+    const flights = yield* unwrap(ctx.call.searchFlights(route));
+    const flight = yield* unwrap(ctx.elicit.pickFlight({ route, flights }));
+    const seatMap = yield* unwrap(ctx.call.loadSeats(flight));
+    const seat = yield* unwrap(ctx.elicit.pickSeat({ flight, seatMap }));
     const travelTip = yield* ctx.sample({
       prompt: `Give one brief travel tip for arriving in ${route.destination}.`,
     });
-    const ticket = yield* ctx.call.issueTicket({ flight, seat, route });
+    const ticket = yield* unwrap(ctx.call.issueTicket({ flight, seat, route }));
     return { ticket, flight, seat, route, travelTip };
   });

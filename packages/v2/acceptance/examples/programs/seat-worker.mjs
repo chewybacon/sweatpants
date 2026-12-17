@@ -1,6 +1,6 @@
 import { serveChatWorker } from "@sweatpan.ts/agent/worker";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 import { z } from "zod";
 
 // Independent worker deployment. Only program IDs and normalized data cross the port.
@@ -16,13 +16,13 @@ const reserve = defineTool("reserve-seat/1")
     if (flight === "failure") {
       throw new Error("Selected placement failed");
     }
-    return yield* ctx.ask.seat("worker:" + flight);
+    return yield* unwrap(ctx.elicit.seat("worker:" + flight));
   });
 const book = defineTool("book-flight/1")
   .parameters(z.string())
   .capabilities({ reserve, ticket })
   .execute(function* (flight, ctx) {
-    const resolved = yield* ctx.call.reserve(flight);
-    return yield* ctx.call.ticket(resolved);
+    const resolved = yield* unwrap(ctx.call.reserve(flight));
+    return yield* unwrap(ctx.call.ticket(resolved));
   });
 await serveChatWorker({ id: "travel-worker", tools: [book] });

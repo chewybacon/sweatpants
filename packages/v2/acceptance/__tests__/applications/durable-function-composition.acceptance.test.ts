@@ -9,6 +9,7 @@ import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import {
   createToolHost,
   defineTool,
+  unwrap,
   type ToolStorage,
   type ToolHostOptions,
 } from "@sweatpan.ts/tools";
@@ -32,14 +33,14 @@ function booking(normalize: (input: string) => Promise<string>) {
     .parameters(z.string().transform(async (input) => ({ flight: await normalize(input) })))
     .elicits({ chooseSeat })
     .execute(function* ({ flight }, ctx) {
-      return yield* ctx.ask.chooseSeat(flight);
+      return yield* unwrap(ctx.elicit.chooseSeat(flight));
     });
   const bookFlight = defineTool("book-flight/1")
     .parameters(z.string())
     .capabilities({ reserveSeat, alias: reserveSeat, ticket })
     .execute(function* (flight, ctx) {
-      const seat = yield* ctx.call.alias(flight);
-      return yield* ctx.call.ticket(seat);
+      const seat = yield* unwrap(ctx.call.alias(flight));
+      return yield* unwrap(ctx.call.ticket(seat));
     });
   return { reserveSeat, bookFlight };
 }
@@ -123,10 +124,10 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .elicits({ chooseSeat })
       .capabilities({ reserveSeat, ticket })
       .execute(function* (route, ctx) {
-        const first = yield* ctx.call.reserveSeat(route);
-        yield* ctx.call.ticket(first);
-        const second = yield* ctx.ask.chooseSeat("next");
-        return yield* ctx.call.reserveSeat(second);
+        const first = yield* unwrap(ctx.call.reserveSeat(route));
+        yield* unwrap(ctx.call.ticket(first));
+        const second = yield* unwrap(ctx.elicit.chooseSeat("next"));
+        return yield* unwrap(ctx.call.reserveSeat(second));
       });
     function deploy(revision: string) {
       return host({
@@ -177,7 +178,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       runtime,
       new URL("../../examples/programs/seat-worker.mjs", import.meta.url),
     );
-    for (const mode of ["local", "inner", "outer", "default"] as const) {
+    for (const mode of ["local", "inner", "outer", "default", "automatic"] as const) {
       const { host, reserveSeat, execution, bookFlight, issued } = fixture("sqlite");
       const open = () =>
         host({
@@ -185,6 +186,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
           routing: { fallback: "authored", revision: "worker/1" },
           *configure({ effects, host: session, tool }) {
             yield* effects.provide(ticket, (seat) => issued.push(seat));
+            if (mode === "automatic") {
+              if (tool === reserveSeat) {
+                yield* effects.provide(chooseSeat, () => ({ seat: "3C" }));
+              }
+              return;
+            }
             if (tool !== bookFlight || mode === "default") {
               return;
             }
@@ -207,6 +214,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       const first = await runtime.start(() =>
         open().operations.invoke(bookFlight, execution, " Y "),
       ).result;
+      if (mode === "automatic") {
+        expect(first).toMatchObject({ state: "completed" });
+        expect(issued).toEqual(["worker:Y:3C"]);
+        continue;
+      }
       if (first.state !== "waiting") {
         throw new Error("Expected a seat wait");
       }

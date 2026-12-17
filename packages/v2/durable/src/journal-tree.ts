@@ -1,4 +1,5 @@
 import { JournalConflict } from "./conflict.ts";
+import { fenceResources, liveResources } from "./resources.ts";
 import { requestJournalCancellation, settleOwnedChild } from "./transitions.ts";
 import type { Outcome, Operation } from "@standard-durability/core";
 import type {
@@ -54,6 +55,7 @@ function* cancel<Y>(
         continue;
       }
       if (!snapshot.pending) {
+        yield* fenceResources(records, item.id, current, reason, current.lastScope);
         current.queuedStop ??= reason;
         yield* records.set(item.id, current);
         continue;
@@ -72,6 +74,12 @@ function* cancel<Y>(
     );
     if (root && decision.revoke && decision.cancellation.attempt) {
       descendants.push(decision.cancellation.attempt);
+    }
+    if (
+      !current.snapshot.cancellation &&
+      !(current.snapshot.status === "running" && current.snapshot.cancellationRequested)
+    ) {
+      yield* fenceResources(records, item.id, current, reason, decision.cancellation.scope);
     }
     root ??= decision;
     current.snapshot = decision.snapshot;
@@ -156,6 +164,7 @@ export function createJournalTree<Y>(
         if (state.pending) {
           yield* cancel(records, revocations, sibling.childId, state.pending.id, "Race lost");
         } else {
+          yield* fenceResources(records, sibling.childId, loser, "Race lost", loser.lastScope);
           loser.queuedStop ??= "Race lost";
           yield* records.set(sibling.childId, loser);
         }
@@ -247,6 +256,9 @@ export function createJournalTree<Y>(
     },
     *commit<R, Q, S, T>(id: string, next: JournalRecord<R, Q, S>, result: T): Operation<T, Y> {
       const previous = yield* record(records, id);
+      if (next.snapshot.status !== "running" && next.obligations?.length) {
+        throw new Error("Cannot settle with outstanding resource obligations");
+      }
       const detached = next;
       yield* records.set(id, detached);
       if (previous.snapshot.status === "running" && detached.snapshot.status !== "running") {
@@ -261,6 +273,16 @@ export function createJournalTree<Y>(
       const current = yield* record(records, id);
       const refresh =
         current.snapshot.status === "running" && current.snapshot.pending?.id === pending.id;
+      if (current.obligations?.length) {
+        if (!pending.scope) {
+          throw new Error("Missing logical owner");
+        }
+        yield* liveResources(records, id, current, pending.scope);
+        if (snapshot.cancellation) {
+          yield* fenceResources(records, id, current, snapshot.cancellation.reason, pending.scope);
+        }
+      }
+      current.lastScope = pending.scope;
       current.snapshot = snapshot;
       // Recovery refreshes revision/checkpoint without creating new runnable work.
       yield* records.set(id, current, refresh ? "preserve" : undefined);

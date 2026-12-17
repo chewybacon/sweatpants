@@ -119,8 +119,8 @@ export function bindTurn<Y>(
       },
       matches: isDeepStrictEqual,
       recovery: (options) => createRecovery(runtime.composition, options),
-      *configure({ host, effects }) {
-        yield* installSelectedElicitHandlers(host, effects, chooseFlight, selection);
+      *configure({ effects }) {
+        yield* installSelectedElicitHandlers(effects, chooseFlight, selection);
       },
     }),
   );

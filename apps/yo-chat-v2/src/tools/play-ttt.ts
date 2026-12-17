@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineEffect } from "@sweatpan.ts/core";
-import { defineTool } from "@sweatpan.ts/tools";
+import { defineTool, unwrap } from "@sweatpan.ts/tools";
 
 export const tttSeat = z.enum(["X", "O"]);
 export const tttBoard = z.array(tttSeat.nullable()).length(9);
@@ -37,7 +37,7 @@ export const playTtt = defineTool("yo-chat/ttt/play/1")
     const board: TttBoard = Array.from({ length: 9 }, () => null);
     let seat: TttSeat = "X";
     while (true) {
-      const move = yield* ctx.ask.pickMove({ board: [...board], seat });
+      const move = yield* unwrap(ctx.elicit.pickMove({ board: [...board], seat }));
       if (board[move.position] !== null) {
         continue;
       }

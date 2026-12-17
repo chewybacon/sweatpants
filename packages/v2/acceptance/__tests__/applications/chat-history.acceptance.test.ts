@@ -43,7 +43,7 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
       .execute(function* (round, context) {
         bodyInputs.push(round);
         if (round === 3) {
-          const answer = yield* context.elicit("confirm", round);
+          const answer = yield* context.elicit.confirm(round);
           if (!answer.ok || !answer.value) {
             throw new Error("Approval required");
           }

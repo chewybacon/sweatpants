@@ -175,9 +175,9 @@ export function createChatExecution<R, D extends Record<string, EffectDefinition
         () =>
           respondToInteraction(
             runtime,
-            child.journal.interactions,
             { id: child.link.program, elicits: tool.elicits },
             { grant: target.grant, outcome },
+            child.journal.responses,
           ),
         function* (error) {
           if (error instanceof InteractionReplyInvalid) {

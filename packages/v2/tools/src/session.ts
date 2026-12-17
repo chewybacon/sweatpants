@@ -12,8 +12,7 @@ import { directTools } from "./invocation-catalog.ts";
 import { createToolAcquisition } from "./acquisition.ts";
 import { createToolAdmission } from "./apis.ts";
 import { respondToInteraction } from "./interaction-request.ts";
-import { installElicitHandlers } from "./middleware.ts";
-import type { ToolDefinition } from "./contracts/authoring.ts";
+import type { ToolProgram } from "./contracts/authoring.ts";
 import type { ToolSession, ToolSessionOptions } from "./contracts/internal.ts";
 
 /** Shared direct-tool/chat-child assembly. Construction acquires nothing. */
@@ -25,7 +24,7 @@ export function createToolSession<
   Y,
 >(
   runtime: Runtime<Y>,
-  tool: ToolDefinition<S, D, L, R>,
+  tool: ToolProgram<S, D, L, R>,
   options: ToolSessionOptions<
     StandardSchemaV1.InferInput<S>,
     StandardSchemaV1.InferOutput<S>,
@@ -67,9 +66,9 @@ export function createToolSession<
     name: `${name}:host`,
     journal,
     recovery: recovery.operations,
-    interactions: journal.interactions,
     attempts: journal.attempts,
     handle: acquisition.handle,
+    local: acquisition.local(journal.resources),
   });
   const session: ToolSession<
     StandardSchemaV1.InferInput<S>,
@@ -105,10 +104,15 @@ export function createToolSession<
       if (stored.program !== tool.id) {
         throw new Error("Tool session program does not match journal");
       }
-      return yield* respondToInteraction(runtime, journal.interactions, tool, {
-        grant,
-        outcome,
-      });
+      return yield* respondToInteraction(
+        runtime,
+        tool,
+        {
+          grant,
+          outcome,
+        },
+        journal.resources,
+      );
     },
   };
   function configured<T>(work: Work<T, Y>) {
@@ -133,7 +137,6 @@ export function createToolSession<
           },
         });
       }
-      yield* installElicitHandlers(host, effects, tool);
       if (options.defaults) {
         yield* options.defaults(effects);
       }

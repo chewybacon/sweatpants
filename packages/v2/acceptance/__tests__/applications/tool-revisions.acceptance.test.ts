@@ -10,7 +10,7 @@ import { expect, it, onTestFinished } from "vitest";
 import type { Operation, Work } from "@standard-durability/core";
 import { defineEffect, type CapabilityRequest } from "@sweatpan.ts/core";
 import type { ResolutionGrant } from "@sweatpan.ts/durable";
-import { createProgramExecution } from "@sweatpan.ts/execution";
+import { createProgramExecution, type ScopeInstruction } from "@sweatpan.ts/execution";
 import {
   createEffectCapabilities,
   createHosting,
@@ -19,8 +19,8 @@ import {
 import { defineTool } from "@sweatpan.ts/tools";
 import {
   admitTool,
+  respondToInteraction,
   createToolAcquisition,
-  installElicitHandlers,
   resolveToolExecution,
   type ToolInteraction,
 } from "@sweatpan.ts/tools/internal";
@@ -81,12 +81,12 @@ function authored(
     )
     .capabilities({ read })
     .elicits({ approval })
-    .execute(function* (input, ctx): Operation<Result, CapabilityRequest> {
+    .execute(function* (input, ctx): Operation<Result, CapabilityRequest | ScopeInstruction> {
       const reviewed = yield* ctx.capabilities.read(input);
       if (!reviewed.ok) {
         throw new Error("Review unavailable");
       }
-      const answer = yield* ctx.elicit("approval", `${revision}:${input}`);
+      const answer = yield* ctx.elicit.approval(`${revision}:${input}`);
       if (!answer.ok) {
         throw new Error("Approval unavailable");
       }
@@ -197,12 +197,12 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
         *answer(id: string, grant: ResolutionGrant, raw: string) {
           const current = journal(id);
           const { tool } = contract(pinned(id));
-          const effects = createEffectCapabilities(runtime, `answers:${id}`);
-          const request = yield* current.interactions.request(grant);
-          const outcome = yield* effects
-            .grant(tool.elicits)
-            .validateOutcome(request, { ok: true, value: raw });
-          return yield* current.interactions.respond(grant, { ok: true, value: outcome });
+          return yield* respondToInteraction(
+            runtime,
+            tool,
+            { grant, outcome: { ok: true, value: raw } },
+            current.resources,
+          );
         },
         *run(id: string) {
           const current = journal(id);
@@ -242,12 +242,11 @@ forEachRuntime(<Y>(runtime: Runtime<Y>) => {
             journal: current,
             recovery: recovery.operations,
             attempts: current.attempts,
-            interactions: current.interactions,
+            local: acquisition.local(current.resources),
             handle: acquisition.handle,
           });
           yield* installGuestRetention(runtime.composition, host, recovery, current);
           yield* host.around(acquisition.admission);
-          yield* installElicitHandlers(host, effects, tool);
           yield* effects.install(tool.capabilities.read, function* (input) {
             counts[revision].deliveries++;
             return { ok: true, value: `${revision} read ${input}` };
