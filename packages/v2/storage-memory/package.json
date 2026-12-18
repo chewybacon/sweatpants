@@ -15,6 +15,14 @@
       },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./cells": {
+      "development": {
+        "types": "./src/cells.ts",
+        "import": "./src/cells.ts"
+      },
+      "types": "./dist/cells.d.ts",
+      "import": "./dist/cells.js"
     }
   },
   "scripts": {

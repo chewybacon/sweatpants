@@ -31,6 +31,14 @@
       },
       "types": "./dist/inspection.d.ts",
       "import": "./dist/inspection.js"
+    },
+    "./cells": {
+      "development": {
+        "types": "./src/cells.ts",
+        "import": "./src/cells.ts"
+      },
+      "types": "./dist/cells.d.ts",
+      "import": "./dist/cells.js"
     }
   },
   "scripts": {

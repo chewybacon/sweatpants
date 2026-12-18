@@ -38,7 +38,7 @@ export function* validate<Q, V, E, S, Y>(program: string, plan: RecoveryPlan<Q, 
   }
 }
 
-function sameScope(actual: ScopeBoundary | undefined, expected: ScopeBoundary | undefined) {
+export function sameScope(actual: ScopeBoundary | undefined, expected: ScopeBoundary | undefined) {
   return (
     actual?.scopeId === expected?.scopeId &&
     actual?.frameId === expected?.frameId &&

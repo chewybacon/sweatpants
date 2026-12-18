@@ -31,6 +31,22 @@
       },
       "types": "./dist/owned.d.ts",
       "import": "./dist/owned.js"
+    },
+    "./cells": {
+      "development": {
+        "types": "./src/cells.ts",
+        "import": "./src/cells.ts"
+      },
+      "types": "./dist/cells.d.ts",
+      "import": "./dist/cells.js"
+    },
+    "./stdlib": {
+      "development": {
+        "types": "./src/stdlib.ts",
+        "import": "./src/stdlib.ts"
+      },
+      "types": "./dist/stdlib.d.ts",
+      "import": "./dist/stdlib.js"
     }
   },
   "scripts": {
